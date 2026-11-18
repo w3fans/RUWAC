@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Tabs 11 to 20 are numbered 11, 22, 33 … 99, 00 and reached by pressing
+  the same Alt+digit twice quickly: tab 11 is Alt+1 twice, tab 12 is Alt+2
+  twice, tab 19 is Alt+9 twice, tab 20 is Alt+0 twice. A single Alt+digit
+  still selects tabs 1 to 10.
+
 - Ctrl+S in a RUWAC pane now reaches the program (in bash: forward history
   search) instead of freezing the pane until Ctrl+Q. New panes start with
   XON/XOFF flow control off; run `stty ixon` to turn it back on. Panes that

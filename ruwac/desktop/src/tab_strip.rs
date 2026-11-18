@@ -671,13 +671,9 @@ impl TabStrip {
     }
     fn sync_hint_numbers(&self) {
         for (index, tab) in self.0.tabs.borrow().iter().enumerate() {
-            let shortcut = match index {
-                0..=8 => (index + 1).to_string(),
-                9 => "0".to_owned(),
-                _ => String::new(),
-            };
-            tab.number.set_text(&shortcut);
-            tab.hint.set_reveal_child(self.0.hints.get() && index < 10);
+            tab.number
+                .set_text(&crate::shortcuts::tab_number_label(index));
+            tab.hint.set_reveal_child(self.0.hints.get() && index < 20);
         }
     }
     fn set_hints(&self, shown: bool) {
@@ -685,7 +681,7 @@ impl TabStrip {
             return;
         }
         for (index, tab) in self.0.tabs.borrow().iter().enumerate() {
-            tab.hint.set_reveal_child(shown && index < 10);
+            tab.hint.set_reveal_child(shown && index < 20);
         }
     }
     fn layout(&self) {

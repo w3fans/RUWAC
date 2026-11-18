@@ -376,7 +376,7 @@ impl Windows {
             mode.press(key, code);
             if !mode.active() {
                 if let Some(index) = shortcuts::alt_tab_index(key, mods) {
-                    shortcuts::select_tab(&t, index);
+                    shortcuts::select_tab(&t, shortcuts::chord_tab_index(index));
                     return glib::Propagation::Stop;
                 }
             }

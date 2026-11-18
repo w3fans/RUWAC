@@ -52,6 +52,88 @@ pub fn select_tab(tabs: &adw::TabView, index: i32) {
         tabs.set_selected_page(&tabs.nth_page(index));
     }
 }
+/// The same Alt+digit pressed twice within this window selects the second
+/// row of tabs: tabs 11-20 are labelled 11, 22 … 99, 00.
+pub const DOUBLE_DIGIT_WINDOW: std::time::Duration = std::time::Duration::from_millis(800);
+thread_local! {
+    static LAST_TAB_DIGIT: Cell<Option<(i32, std::time::Instant)>> = const { Cell::new(None) };
+}
+/// Tab index for an Alt+digit press: 0-9 on the first press, 10-19 when the
+/// same digit is pressed again within DOUBLE_DIGIT_WINDOW.
+pub fn chord_tab_index(index: i32) -> i32 {
+    chord_tab_index_at(index, std::time::Instant::now())
+}
+fn chord_tab_index_at(index: i32, now: std::time::Instant) -> i32 {
+    LAST_TAB_DIGIT.with(|last| {
+        let repeated = last.get().is_some_and(|(digit, at)| {
+            digit == index && now.duration_since(at) < DOUBLE_DIGIT_WINDOW
+        });
+        if repeated {
+            last.set(None);
+            index + 10
+        } else {
+            last.set(Some((index, now)));
+            index
+        }
+    })
+}
+/// Label shown on tab `index`: 1-9, 0, then 11, 22 … 99, 00.
+pub fn tab_number_label(index: usize) -> String {
+    match index {
+        0..=8 => (index + 1).to_string(),
+        9 => "0".to_owned(),
+        10..=18 => (index - 9).to_string().repeat(2),
+        19 => "00".to_owned(),
+        _ => String::new(),
+    }
+}
+#[cfg(test)]
+mod double_digit_tests {
+    use super::*;
+    #[test]
+    fn labels_continue_with_doubled_digits() {
+        let labels: Vec<_> = (0..21).map(tab_number_label).collect();
+        assert_eq!(
+            &labels[..10],
+            ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+        );
+        assert_eq!(
+            &labels[10..20],
+            ["11", "22", "33", "44", "55", "66", "77", "88", "99", "00"]
+        );
+        assert_eq!(labels[20], "");
+    }
+    #[test]
+    fn same_digit_twice_quickly_selects_the_second_row() {
+        let t = std::time::Instant::now();
+        assert_eq!(chord_tab_index_at(1, t), 1);
+        assert_eq!(
+            chord_tab_index_at(1, t + std::time::Duration::from_millis(300)),
+            11
+        );
+        // A third press starts over; a slow or different second press does not double.
+        assert_eq!(
+            chord_tab_index_at(1, t + std::time::Duration::from_millis(400)),
+            1
+        );
+        assert_eq!(
+            chord_tab_index_at(1, t + std::time::Duration::from_millis(1400)),
+            1
+        );
+        assert_eq!(
+            chord_tab_index_at(2, t + std::time::Duration::from_millis(1500)),
+            2
+        );
+        assert_eq!(
+            chord_tab_index_at(9, t + std::time::Duration::from_millis(1600)),
+            9
+        );
+        assert_eq!(
+            chord_tab_index_at(9, t + std::time::Duration::from_millis(1700)),
+            19
+        );
+    }
+}
 /// Alt+digit (no other modifiers) selects a RUWAC tab unless keys are mapped.
 pub fn alt_tab_index(key: gdk::Key, mods: gdk::ModifierType) -> Option<i32> {
     let allowed = (gdk::ModifierType::ALT_MASK | gdk::ModifierType::LOCK_MASK).bits();

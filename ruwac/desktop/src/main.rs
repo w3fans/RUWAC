@@ -507,7 +507,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
       else{shell.view.set_show_sidebar(true);search.grab_focus();}
       return glib::Propagation::Stop;
     }
-    if !mode.active(){if let Some(index)=shortcuts::alt_tab_index(key,mods){shortcuts::select_tab(&tab_switch,index);return glib::Propagation::Stop;}}
+    if !mode.active(){if let Some(index)=shortcuts::alt_tab_index(key,mods){shortcuts::select_tab(&tab_switch,shortcuts::chord_tab_index(index));return glib::Propagation::Stop;}}
     if let Some(rdp)=shortcuts::local_new_tab(key,mods,mode.active()){if rdp{shell.view.set_show_sidebar(true);search.set_text("RDP");search.grab_focus();}else if shortcut_terminal.is_sensitive(){shortcut_terminal.emit_clicked();}return glib::Propagation::Stop;}if shortcuts::local_escape(key,mods){shortcut_controls.grab_focus();return glib::Propagation::Stop;}if shortcuts::fullscreen(key,mods){if let Some(w)=shortcut_window.upgrade(){if w.is_fullscreen(){w.unfullscreen();}else{w.fullscreen();}}return glib::Propagation::Stop;}if chrome::controls_shortcut(key,mods,mode.active()){shortcut_controls.popup();return glib::Propagation::Stop;}if key==gdk::Key::Escape&&shell.view.is_collapsed()&&shell.view.shows_sidebar(){shell.view.set_show_sidebar(false);return glib::Propagation::Stop;}glib::Propagation::Proceed});window.add_controller(keys);window.set_content(Some(&box_));
 
 
