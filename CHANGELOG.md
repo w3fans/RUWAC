@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Dragging a selection above or below a RUWAC window now keeps selecting
+  into history, also in a nested RUWAC session: the program sees the pointer
+  at the pane's edge instead of losing it. Releasing the button outside the
+  window completes the selection.
+
 - Tabs 11 to 20 are numbered 11, 22, 33 … 99, 00 and reached by pressing
   the same Alt+digit twice quickly: tab 11 is Alt+1 twice, tab 12 is Alt+2
   twice, tab 19 is Alt+9 twice, tab 20 is Alt+0 twice. A single Alt+digit

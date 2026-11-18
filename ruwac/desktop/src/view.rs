@@ -2635,6 +2635,26 @@ impl View {
         }
         self.focus();
     }
+    /// The target pane cell nearest to a pointer outside every pane.
+    fn clamped_point(&self, x: f64, y: f64) -> Option<(String, usize, usize)> {
+        let frame = self.frame.borrow();
+        let target = self.target.borrow();
+        let p = frame.as_ref()?["panes"]
+            .as_array()?
+            .iter()
+            .find(|p| p["id"].as_str() == Some(target.as_str()))?;
+        let rows = p["grid"]["rows"].as_u64()?.min(p["rect"]["rows"].as_u64()?) as f64;
+        let cols = p["grid"]["cols"].as_u64()?.min(p["rect"]["cols"].as_u64()?) as f64;
+        if rows < 1.0 || cols < 1.0 {
+            return None;
+        }
+        let (cw, ch) = (self.cell_width.get(), self.cell_height.get());
+        let px = p["rect"]["x"].as_f64().unwrap_or(0.0) * cw;
+        let py = p["rect"]["y"].as_f64().unwrap_or(0.0) * ch;
+        let row = ((y - py) / ch).floor().clamp(0.0, rows - 1.0);
+        let col = ((x - px) / cw).floor().clamp(0.0, cols - 1.0);
+        Some((target.clone(), row as usize, col as usize))
+    }
     fn point(&self, x: f64, y: f64) -> Option<(String, usize, usize)> {
         let frame = self.frame.borrow();
         let frame = frame.as_ref()?;
@@ -2708,7 +2728,15 @@ impl View {
             return;
         }
         self.mouse_position.set((x, y));
-        if let Some((pane, r, c)) = self.point(x, y) {
+        // While a button is held GTK keeps reporting the pointer outside the
+        // terminal (over the tab bar, below the window). Report it at the
+        // pane's edge, so a program - e.g. a nested RUWAC client - can scroll
+        // its selection into history and always sees the release.
+        let held = self.pressed.get().is_some() || release;
+        let hit = self
+            .point(x, y)
+            .or_else(|| held.then(|| self.clamped_point(x, y)).flatten());
+        if let Some((pane, r, c)) = hit {
             if pane != *self.target.borrow() {
                 return;
             }

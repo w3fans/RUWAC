@@ -167,6 +167,21 @@ try:
  got=clipboard_text()
  check('nested Shift+drag then Ctrl+Shift+C sets desktop CLIPBOARD',got=='SHIFTCOPY_delta_eps',{'clipboard':got})
 
+ # Drag above the window: the selection continues into history beyond the
+ # visible page, and a release outside the terminal still completes it.
+ rpc(inner,'pane.sendText',{'pane':inner_ids['pane'],'text':'clear; i=1; while [ $i -le 300 ]; do echo edge-$i; i=$((i+1)); done\r'})
+ locate('edge-300');time.sleep(.5)
+ visible=[int(n) for line in screen_lines() for n in __import__('re').findall(r'edge-(\d+)',line)]
+ row,col=locate('edge-%d'%max(visible));cw=pointer_to(col,row)
+ seat('NotifyPointerButton',GLib.Variant('(ib)',(272,True)));time.sleep(.1)
+ info=command('inspect',view=0);oy=info['area_origin'][1];ch=info['cell_metrics'][1]
+ for _ in range(row+4):
+  seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(0.,-ch)));time.sleep(.03)
+ time.sleep(1.5);seat('NotifyPointerButton',GLib.Variant('(ib)',(272,False)));time.sleep(.8)
+ selected=rpc(inner,'buffer.get',{'session':inner_ids['session']}).get('text') or ''
+ numbers=[int(n) for n in __import__('re').findall(r'edge-(\d+)',selected)]
+ check('drag above the window selects history beyond the visible page',bool(numbers) and min(numbers)<min(visible),
+  {'first_visible':min(visible),'selected_first':min(numbers) if numbers else None,'selected_lines':len(numbers)})
  set_clipboard('clipboard sentinel 3')
  rpc(inner,'pane.sendText',{'pane':inner_ids['pane'],'text':'clear; python3 '+str(producer)+' unsolicited\r'})
  locate('OSC52_PRODUCER_READY');time.sleep(3.5)
