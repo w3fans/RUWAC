@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Ctrl+S in a RUWAC pane now reaches the program (in bash: forward history
+  search) instead of freezing the pane until Ctrl+Q. New panes start with
+  XON/XOFF flow control off; run `stty ixon` to turn it back on. Panes that
+  were already running keep their setting (`stty -ixon` fixes one).
+
 ## v0.4.84 — 2026-11-18 — Stable source release
 
 - Opening a GNOME remote-login or desktop-sharing connection while another

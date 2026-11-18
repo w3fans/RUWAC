@@ -32,6 +32,12 @@ impl Pty {
                 pixel_height: 0,
             })
             .map_err(|e| e.to_string())?;
+        // XON/XOFF flow control off: Ctrl+S reaches the program (e.g. bash's
+        // forward history search) instead of silently freezing the pane's
+        // output until Ctrl+Q. Programs may still enable it with `stty ixon`.
+        if let Some(fd) = pair.master.as_raw_fd() {
+            disable_flow_control(fd);
+        }
         let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
         // Keep a separately owned descriptor for readiness checks. The master's
         // original descriptor may close/reuse when a pane is dropped.
@@ -234,6 +240,42 @@ impl Drop for Pty {
     }
 }
 
+fn disable_flow_control(fd: std::os::fd::RawFd) {
+    unsafe {
+        let mut t: libc::termios = std::mem::zeroed();
+        if libc::tcgetattr(fd, &mut t) == 0 {
+            t.c_iflag &= !(libc::IXON | libc::IXOFF);
+            libc::tcsetattr(fd, libc::TCSANOW, &t);
+        }
+    }
+}
+#[cfg(test)]
+mod flow_control_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+    #[test]
+    fn new_panes_start_without_xon_xoff() {
+        let (events, received) = mpsc::channel();
+        let _pty = Pty::spawn(
+            &["/bin/sh".into(), "-c".into(), "stty -a; sleep 1".into()],
+            24,
+            80,
+            move |data| {
+                let _ = events.send(data);
+            },
+        )
+        .unwrap();
+        let mut out = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && !String::from_utf8_lossy(&out).contains("ixon") {
+            if let Ok(data) = received.recv_timeout(Duration::from_millis(100)) {
+                out.extend(data);
+            }
+        }
+        let text = String::from_utf8_lossy(&out);
+        assert!(text.contains("-ixon") && text.contains("-ixoff"), "{text}");
+    }
+}
 #[cfg(test)]
 mod output_drain_tests {
     use super::*;
