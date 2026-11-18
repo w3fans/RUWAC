@@ -1,25 +1,22 @@
-RUWAC v0.4.84 — -wipe cleans every engine; Windows entries save cleanly; GNOME RDP reconnects
+RUWAC v0.4.85 — Ctrl+S no longer freezes panes; tabs 11 to 20; drag selection past the edge
 
-`ruwac -wipe` now removes dead sessions in every running engine. After an
-update the dead sessions usually live in a preserved older engine, so `-wipe`
-reported "Removed 0" while `ruwac -ls` still listed them. `ruwac -wipe NAME`
-cleans that session in whichever engine holds it.
+Ctrl+S in a RUWAC pane now reaches the program (in bash: forward history
+search) instead of freezing the pane until Ctrl+Q. New panes start with
+XON/XOFF flow control off; `stty ixon` turns it back on. Panes that were
+already running keep their setting, and `stty -ixon` fixes one.
 
-The machine editor no longer stores "wayland-0", a selection-sharing account
-or the "ruwac" agent backend in entries that do not use them, such as
-Windows hosts. Cleared values stay cleared after Save, and a save the editor
-refuses now scrolls its reason into view instead of looking like nothing
-happened.
+Tabs 11 to 20 are numbered 11, 22, 33 … 99, 00. Press the same Alt+digit
+twice quickly to reach them: tab 11 is Alt+1 twice, tab 12 is Alt+2 twice,
+tab 20 is Alt+0 twice. A single Alt+digit still selects tabs 1 to 10.
 
-Opening a GNOME remote-login or desktop-sharing connection while another
-RUWAC tab is still connected or connecting to the same machine now
-disconnects that tab first and then connects. Two connections at once left
-both stuck. Windows and other plain RDP connections are never disconnected.
+Dragging a selection above or below a RUWAC window keeps selecting into
+history, also in a nested RUWAC session, and releasing the button outside the
+window completes the selection.
 
-Verification covers headless and desktop unit tests, the cross-engine session
-suite with the new -wipe checks, and an isolated GTK machine-editor test in
-which the published 0.4.83 fails. The GNOME handover itself is covered by unit
-tests only. The desktop RSA advisory remains visible.
+Verification covers headless and desktop unit tests, real-PTY flow-control,
+nested mouse and session suites, and isolated GTK sessions in which the
+published 0.4.83 fails the new edge-drag and Ctrl+S checks. The desktop RSA
+advisory remains visible.
 
 Update a Fedora machine with:
 
