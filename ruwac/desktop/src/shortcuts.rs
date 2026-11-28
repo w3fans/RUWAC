@@ -100,6 +100,7 @@ mod double_digit_tests {
         let alt = gdk::ModifierType::ALT_MASK;
         assert_eq!(mode.number_press(gdk::Key::_1, 10, alt, 12), Some(Some(0)));
         mode.press(gdk::Key::_1, 10);
+        mode.cancel_focus_chord();
         assert_eq!(mode.number_press(gdk::Key::_1, 10, alt, 12), Some(None));
         mode.release(10);
         assert_eq!(mode.number_press(gdk::Key::_1, 10, alt, 12), Some(Some(10)));
@@ -123,6 +124,7 @@ pub fn alt_tab_index(key: gdk::Key, mods: gdk::ModifierType) -> Option<i32> {
 pub struct LocalMode {
     active: Cell<bool>,
     last_tab_digit: Cell<Option<(i32, std::time::Instant)>>,
+    tab_keys_held: RefCell<HashSet<u32>>,
     held: Cell<Option<u32>>,
     other_held: RefCell<HashSet<u32>>,
     chorded: Cell<bool>,
@@ -143,7 +145,7 @@ impl LocalMode {
     ) -> Option<Option<i32>> {
         if !self.active() {
             if let Some(index) = alt_tab_index(key, mods) {
-                if self.other_held.borrow().contains(&code) {
+                if !self.tab_keys_held.borrow_mut().insert(code) {
                     return Some(None);
                 }
                 return Some(Some(chord_tab_index(
@@ -193,6 +195,10 @@ impl LocalMode {
     }
     pub fn cancel(&self) {
         self.last_tab_digit.set(None);
+        self.tab_keys_held.borrow_mut().clear();
+        self.cancel_focus_chord();
+    }
+    fn cancel_focus_chord(&self) {
         self.held.set(None);
         self.other_held.borrow_mut().clear();
         self.buttons.set(0);
@@ -200,6 +206,7 @@ impl LocalMode {
     }
     /// Only the physical release of a clean AltGr tap toggles the host mode.
     pub fn release(&self, code: u32) -> Option<bool> {
+        self.tab_keys_held.borrow_mut().remove(&code);
         self.other_held.borrow_mut().remove(&code);
         if self.held.get() != Some(code) {
             return None;
@@ -224,7 +231,9 @@ pub fn bind_mode(window: &gtk::Window, mode: &std::rc::Rc<LocalMode>) {
         }
     });
     let cancelled = mode.clone();
-    window.connect_focus_widget_notify(move |_| cancelled.cancel());
+    // Selecting a tab moves focus within this window. Keep the number chord
+    // through that transition while cancelling pending AltGr routing.
+    window.connect_focus_widget_notify(move |_| cancelled.cancel_focus_chord());
     let pointer_mode = mode.clone();
     let pointer = gtk::EventControllerLegacy::new();
     pointer.set_propagation_phase(gtk::PropagationPhase::Capture);
