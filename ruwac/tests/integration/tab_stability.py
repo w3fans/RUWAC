@@ -84,9 +84,9 @@ try:
   if not compact:normal_fonts=fonts
   else:assert fonts==normal_fonts,'COMPACT_CHANGED_FONT_SIZE'
   assert all(t['icon_size']==16 and t['indicator_size']==16 and t['close_visible']for t in tabs())
-  key(56,True);eventually(lambda:all(t['hint_visible']for t in tabs()[:10]))
+  key(56,True);eventually(lambda:all(t['hint_visible']for t in tabs()))
   assert [t['hint']for t in tabs()[:10]]==[str(n)for n in range(1,10)]+['0']
-  assert not any(t['hint_visible']for t in tabs()[10:]);time.sleep(.2);assert positions()==before,'ALT_HINTS_MOVED_TABS'
+  assert [t['hint']for t in tabs()[10:]]==['11','22'];time.sleep(.2);assert positions()==before,'ALT_HINTS_MOVED_TABS'
   shot=command('snapshot');assert shot['saved'];(r/'native-rust.png').replace(r/('alt-hints-'+str(compact)+'.png'))
   press(4);assert selected()['id']==tabs()[2]['id'];key(56,False);eventually(lambda:not any(t['hint_visible']for t in tabs()))
   assert positions()==before;assert set(baseline.items())<=set(panes().items());mark('native-Alt-hints-and-tab-switch-keep-geometry',compact=compact)
