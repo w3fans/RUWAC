@@ -247,29 +247,24 @@ pub fn bind_mode(window: &gtk::Window, mode: &std::rc::Rc<LocalMode>) {
 }
 
 #[cfg(test)]
-mod new_tab_tests {
+mod application_key_tests {
     use super::*;
+
     #[test]
-    fn new_tabs_require_exact_host_chords() {
-        let chord = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK;
-        assert_eq!(new_tab(gdk::Key::T, chord), Some(false));
-        assert_eq!(
-            new_tab(gdk::Key::t, chord | gdk::ModifierType::LOCK_MASK),
-            Some(false)
-        );
-        // Ctrl+Shift+R belongs to the program, never to the Machines panel.
-        for key in [gdk::Key::r, gdk::Key::R] {
-            assert_eq!(new_tab(key, chord), None);
+    fn former_window_shortcuts_are_not_tab_or_machine_actions() {
+        use gdk::{Key, ModifierType as Mod};
+        let mode = LocalMode::default();
+        for (key, modifiers) in [
+            (Key::t, Mod::CONTROL_MASK | Mod::SHIFT_MASK),
+            (Key::n, Mod::CONTROL_MASK | Mod::SHIFT_MASK),
+            (Key::F10, Mod::empty()),
+            (Key::period, Mod::CONTROL_MASK),
+            (Key::Home, Mod::CONTROL_MASK | Mod::ALT_MASK),
+            (Key::Return, Mod::CONTROL_MASK | Mod::ALT_MASK),
+        ] {
+            assert_eq!(mode.number_press(key, 1, modifiers, 20), None);
+            assert_eq!(host_menu(key, modifiers), None);
         }
-        assert_eq!(new_tab(gdk::Key::t, gdk::ModifierType::CONTROL_MASK), None);
-        assert_eq!(
-            new_tab(gdk::Key::R, chord | gdk::ModifierType::ALT_MASK),
-            None
-        );
-        assert_eq!(
-            new_tab(gdk::Key::R, chord | gdk::ModifierType::SUPER_MASK),
-            None
-        );
     }
 }
 
