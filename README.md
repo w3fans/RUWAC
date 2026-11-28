@@ -417,7 +417,7 @@ presentation settings also apply to detached windows and preserve running
 sessions. When a tab header has keyboard focus, arrow keys, Home and End move
 between headers; Space or Enter activates one. Shift+F10 opens its tab menu.
 
-Launch `ruwac gui`. By default, Alt+1–9 select workspace tabs 1–9 and Alt+0 selects tab 10; system shortcuts such as Alt+Tab stay on this computer. Tap AltGr (Right Alt) on its own to enable **Map keys**, shown in the header: those keys then go to the terminal program or remote desktop. A current RUWAC attached client receiving Alt+digits selects its own windows. Tap AltGr again to return to workspace tabs and local system shortcuts. AltGr held with another key always types keyboard-layout characters. The shortcuts work from terminal, RDP and Files views. Missing tabs are a no-op. Other unbound Ctrl+Alt and Shift+Alt shortcuts remain available to applications. Use `ruwac gui --theme system` to follow the desktop color preference, or `--theme light` / `--theme dark` explicitly.
+Launch `ruwac gui`. By default, Alt+1–9 select workspace tabs 1–9 and Alt+0 selects tab 10. Hold Alt to see the labels. Tap the same digit twice within 800 ms for tabs 11–20, labelled 11, 22, 33 through 00. The first tap switches immediately. System shortcuts such as Alt+Tab stay on this computer. Tap AltGr (Right Alt) on its own to enable **Map keys**, shown in the header: those keys then go to the terminal program or remote desktop. A current RUWAC attached client receiving Alt+digits selects its own windows. Tap AltGr again to return to workspace tabs and local system shortcuts. AltGr held with another key always types keyboard-layout characters. The shortcuts work from terminal, RDP and Files views. Missing tabs are a no-op. Other unbound Ctrl+Alt and Shift+Alt shortcuts remain available to applications. Use `ruwac gui --theme system` to follow the desktop color preference, or `--theme light` / `--theme dark` explicitly.
 
 `ruwac doctor --desktop` checks local runtime availability without changing it. `ruwac doctor --terminal` inspects the current terminal. After a crashed client leaves raw/no-echo attributes, run `ruwac doctor --terminal --repair` directly in that affected foreground terminal. Repair never targets another terminal and does not reset emulator mouse/private modes. Remote read-only checks use `ruwac --host SSH_HOST doctor`; remote terminal repair is refused.
 
@@ -617,8 +617,7 @@ read-only; selecting a profile previews metadata, then **Import selected profile
 imports it explicitly. Passwords are never imported.
 
 
-The default single-row header keeps tabs beside collapsible actions. **Controls** (F10 or
-Ctrl+.) opens the selected session's actions without changing its viewport. An
+The default single-row header keeps tabs beside collapsible actions. The **Controls** button opens the selected session's actions without changing its viewport. An
 optional dock occupies a normal row. Appearance offers six palettes, terminal fonts,
 size and line spacing. See [desktop controls and remote shortcuts](spec/RUWAC_DESKTOP_CHROME.md).
 
@@ -678,7 +677,7 @@ RUWAC is authored by **Denis Zvegelj**. [Support development](https://idz.si/bs/
 
 Machine shortcuts share one row: the machine button opens its saved protocol, with SSH and configured Codex/Claude actions alongside it. For an RDP-only bookmark, SSH/agent actions first open a separate SSH endpoint editor; the RDP service username and password are not reused. New SSH setup defaults to the current local username. Save an explicit username or selected identity-file path to override it. The private key stays on your computer; key passphrases belong in Secret Service. After saving a key, **Authorize SSH public key on machine** opens a confirmed `ssh-copy-id` operation in a terminal, preserving ordinary host-key verification and interactive authentication.
 
-The header's agent menu lists saved hosts and configured agent actions. Terminal right-click offers recent saved SSH connections followed by saved bookmarks; use Shift+right-click when the foreground application handles mouse events. Ctrl+Shift+T creates a terminal tab and is handled before remote terminal/RDP input; Ctrl+Shift+R is left to the program. Alt+M opens Machines.
+The header's agent menu lists saved hosts and configured agent actions. Terminal right-click offers recent saved SSH connections followed by saved bookmarks; use Shift+right-click when the foreground application handles mouse events. Use **+** to create a terminal tab. Window shortcuts for creating tabs or windows, fullscreen, and session controls stay with the focused program. Alt+M opens Machines.
 
 Enable **Share one remote RUWAC session** in a machine's agent settings to put Codex, Claude and Kimi in separate named windows of one persistent session. Enter an existing session name (for example the previously created `codex` session) or a new shared name. Reopening an agent reuses its named window and process; a changed command applies only when creating that window. Separate sessions remain the default. Update the remote CLI first; shared windows require independent client focus from its engine. `ruwac attach --session session_ID --window window_ID` selects the initial window only for that client. An explicitly launched agent view exits when that agent ends, keeping other agents running.
 

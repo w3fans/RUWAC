@@ -371,29 +371,14 @@ impl Windows {
                 g.set_local(!mapped);
             }
         });
-        let (t, w, c) = (tabs.clone(), window.downgrade(), controls.clone());
+        let t = tabs.clone();
         keys.connect_key_pressed(move |_, key, code, mods| {
+            let numbered = mode.number_press(key, code, mods, t.n_pages());
             mode.press(key, code);
-            if !mode.active() {
-                if let Some(index) = shortcuts::alt_tab_index(key, mods) {
-                    shortcuts::select_tab(&t, shortcuts::chord_tab_index(index));
-                    return glib::Propagation::Stop;
+            if let Some(selection) = numbered {
+                if let Some(index) = selection {
+                    shortcuts::select_tab(&t, index);
                 }
-            }
-            if shortcuts::fullscreen(key, mods) {
-                if let Some(w) = w.upgrade() {
-                    if w.is_fullscreen() {
-                        w.unfullscreen();
-                    } else {
-                        w.fullscreen();
-                    }
-                }
-                return glib::Propagation::Stop;
-            }
-            if shortcuts::local_escape(key, mods)
-                || crate::chrome::controls_shortcut(key, mods, mode.active())
-            {
-                c.popup();
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed

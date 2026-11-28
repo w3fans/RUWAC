@@ -8,7 +8,7 @@ Full titles remain in tooltips. Header layout never recreates session content.
 
 The default is one row. Collapse actions at
 its left edge to give tabs more room. Labels adapt to narrow windows. Controls opens
-session, clipboard and layout actions for the selected view. F10 or Ctrl+. opens it;
+session, clipboard and layout actions for the selected view. Click **Controls** to open it;
 Dock makes it a normal row below the header. There are no hover toggles over session
 content. Opening the popover does not resize a terminal or remote desktop. Explicit
 docking, fullscreen and window resizing can change the available viewport.
@@ -49,10 +49,10 @@ agent forwarding and port forwarding are disabled for agent/bootstrap commands.
 New RDP profiles default to Dynamic resolution; saved explicit fit/native/stretch
 preferences remain respected. Select Dynamic in Controls to update an existing
 profile. Display Control support is negotiated with the server, with local fit as a
-fallback. Fullscreen is available in Controls and with Ctrl+Alt+Enter.
-Ctrl+Alt+Home moves keyboard focus to local controls and releases remote held keys;
-click the remote desktop to resume input. Right Alt/AltGr remains available for
-international keyboard layouts.
+fallback. Fullscreen is available in RDP Controls. Click the local toolbar to
+move focus out of the remote desktop and release held keys. Click the remote
+desktop to resume input. Right Alt/AltGr remains available for international
+keyboard layouts.
 
 UI preferences migrate schema 1 to 2 on save, preserving sidebar width/pinning and
 collapsed groups. The existing bounded 1 MiB limit is retained for large collapsed-

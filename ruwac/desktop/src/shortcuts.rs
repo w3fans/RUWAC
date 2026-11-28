@@ -5,25 +5,6 @@ use std::{
     collections::HashSet,
 };
 
-/// Ctrl+Shift+T creates a terminal. Ctrl+Shift+R is not claimed: it belongs
-/// to the program (reverse search, browser reload in a remote desktop).
-pub fn new_tab(key: gdk::Key, mods: gdk::ModifierType) -> Option<bool> {
-    if (mods - gdk::ModifierType::LOCK_MASK)
-        != (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK)
-    {
-        return None;
-    }
-    match key.to_unicode()?.to_ascii_lowercase() {
-        't' => Some(false),
-        _ => None,
-    }
-}
-
-/// Application tab chords belong to the focused child while keys are mapped.
-pub fn local_new_tab(key: gdk::Key, mods: gdk::ModifierType, map_keys: bool) -> Option<bool> {
-    if map_keys { None } else { new_tab(key, mods) }
-}
-
 /// Quick host menus remain available even while keys are mapped to a remote.
 pub fn host_menu(key: gdk::Key, mods: gdk::ModifierType) -> Option<bool> {
     if (mods - gdk::ModifierType::LOCK_MASK) != gdk::ModifierType::ALT_MASK {
@@ -55,27 +36,22 @@ pub fn select_tab(tabs: &adw::TabView, index: i32) {
 /// The same Alt+digit pressed twice within this window selects the second
 /// row of tabs: tabs 11-20 are labelled 11, 22 … 99, 00.
 pub const DOUBLE_DIGIT_WINDOW: std::time::Duration = std::time::Duration::from_millis(800);
-thread_local! {
-    static LAST_TAB_DIGIT: Cell<Option<(i32, std::time::Instant)>> = const { Cell::new(None) };
-}
-/// Tab index for an Alt+digit press: 0-9 on the first press, 10-19 when the
-/// same digit is pressed again within DOUBLE_DIGIT_WINDOW.
-pub fn chord_tab_index(index: i32) -> i32 {
-    chord_tab_index_at(index, std::time::Instant::now())
-}
-fn chord_tab_index_at(index: i32, now: std::time::Instant) -> i32 {
-    LAST_TAB_DIGIT.with(|last| {
-        let repeated = last.get().is_some_and(|(digit, at)| {
-            digit == index && now.duration_since(at) < DOUBLE_DIGIT_WINDOW
-        });
-        if repeated {
-            last.set(None);
-            index + 10
-        } else {
-            last.set(Some((index, now)));
-            index
-        }
-    })
+fn chord_tab_index(
+    last: &Cell<Option<(i32, std::time::Instant)>>,
+    index: i32,
+    pages: i32,
+    now: std::time::Instant,
+) -> i32 {
+    let repeated = last.get().is_some_and(|(digit, at)| {
+        digit == index && now.saturating_duration_since(at) < DOUBLE_DIGIT_WINDOW
+    });
+    if repeated && index + 10 < pages {
+        last.set(None);
+        index + 10
+    } else {
+        last.set((index + 10 < pages).then_some((index, now)));
+        index
+    }
 }
 /// Label shown on tab `index`: 1-9, 0, then 11, 22 … 99, 00.
 pub fn tab_number_label(index: usize) -> String {
@@ -104,34 +80,29 @@ mod double_digit_tests {
         assert_eq!(labels[20], "");
     }
     #[test]
-    fn same_digit_twice_quickly_selects_the_second_row() {
+    fn doubled_tabs_require_the_same_digit_in_the_same_window() {
         let t = std::time::Instant::now();
-        assert_eq!(chord_tab_index_at(1, t), 1);
-        assert_eq!(
-            chord_tab_index_at(1, t + std::time::Duration::from_millis(300)),
-            11
-        );
-        // A third press starts over; a slow or different second press does not double.
-        assert_eq!(
-            chord_tab_index_at(1, t + std::time::Duration::from_millis(400)),
-            1
-        );
-        assert_eq!(
-            chord_tab_index_at(1, t + std::time::Duration::from_millis(1400)),
-            1
-        );
-        assert_eq!(
-            chord_tab_index_at(2, t + std::time::Duration::from_millis(1500)),
-            2
-        );
-        assert_eq!(
-            chord_tab_index_at(9, t + std::time::Duration::from_millis(1600)),
-            9
-        );
-        assert_eq!(
-            chord_tab_index_at(9, t + std::time::Duration::from_millis(1700)),
-            19
-        );
+        let first = Cell::new(None);
+        let second = Cell::new(None);
+        let at = |ms| t + std::time::Duration::from_millis(ms);
+        assert_eq!(chord_tab_index(&first, 1, 20, at(0)), 1);
+        assert_eq!(chord_tab_index(&second, 1, 20, at(150)), 1);
+        assert_eq!(chord_tab_index(&first, 1, 20, at(300)), 11);
+        assert_eq!(chord_tab_index(&first, 1, 12, at(400)), 1);
+        assert_eq!(chord_tab_index(&first, 1, 11, at(500)), 1);
+        assert_eq!(chord_tab_index(&first, 1, 12, at(600)), 1);
+        assert_eq!(chord_tab_index(&first, 1, 12, at(1500)), 1);
+    }
+
+    #[test]
+    fn key_repeat_cannot_count_as_a_second_tap() {
+        let mode = LocalMode::default();
+        let alt = gdk::ModifierType::ALT_MASK;
+        assert_eq!(mode.number_press(gdk::Key::_1, 10, alt, 12), Some(Some(0)));
+        mode.press(gdk::Key::_1, 10);
+        assert_eq!(mode.number_press(gdk::Key::_1, 10, alt, 12), Some(None));
+        mode.release(10);
+        assert_eq!(mode.number_press(gdk::Key::_1, 10, alt, 12), Some(Some(10)));
     }
 }
 /// Alt+digit (no other modifiers) selects a RUWAC tab unless keys are mapped.
@@ -151,6 +122,7 @@ pub fn alt_tab_index(key: gdk::Key, mods: gdk::ModifierType) -> Option<i32> {
 #[derive(Default)]
 pub struct LocalMode {
     active: Cell<bool>,
+    last_tab_digit: Cell<Option<(i32, std::time::Instant)>>,
     held: Cell<Option<u32>>,
     other_held: RefCell<HashSet<u32>>,
     chorded: Cell<bool>,
@@ -159,6 +131,33 @@ pub struct LocalMode {
 impl LocalMode {
     pub fn active(&self) -> bool {
         self.active.get()
+    }
+    /// Call before recording the press. A repeated key is consumed without
+    /// switching tabs. Release the digit, then tap again to select 11–20.
+    pub fn number_press(
+        &self,
+        key: gdk::Key,
+        code: u32,
+        mods: gdk::ModifierType,
+        pages: i32,
+    ) -> Option<Option<i32>> {
+        if !self.active() {
+            if let Some(index) = alt_tab_index(key, mods) {
+                if self.other_held.borrow().contains(&code) {
+                    return Some(None);
+                }
+                return Some(Some(chord_tab_index(
+                    &self.last_tab_digit,
+                    index,
+                    pages,
+                    std::time::Instant::now(),
+                )));
+            }
+        }
+        if !matches!(key, gdk::Key::Alt_L | gdk::Key::Alt_R) {
+            self.last_tab_digit.set(None);
+        }
+        None
     }
     pub fn press(&self, key: gdk::Key, code: u32) {
         if altgr(key) {
@@ -193,6 +192,7 @@ impl LocalMode {
         }
     }
     pub fn cancel(&self) {
+        self.last_tab_digit.set(None);
         self.held.set(None);
         self.other_held.borrow_mut().clear();
         self.buttons.set(0);
@@ -208,6 +208,7 @@ impl LocalMode {
         if self.chorded.get() {
             return None;
         }
+        self.last_tab_digit.set(None);
         self.active.set(!self.active.get());
         Some(self.active.get())
     }
@@ -243,36 +244,6 @@ pub fn bind_mode(window: &gtk::Window, mode: &std::rc::Rc<LocalMode>) {
         gtk::glib::Propagation::Proceed
     });
     window.add_controller(pointer);
-}
-
-/// Explicit host chords leave Right Alt/AltGr available to the remote layout.
-pub fn local_escape(key: gdk::Key, mods: gdk::ModifierType) -> bool {
-    key == gdk::Key::Home
-        && (mods - gdk::ModifierType::LOCK_MASK)
-            == (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK)
-}
-pub fn fullscreen(key: gdk::Key, mods: gdk::ModifierType) -> bool {
-    key == gdk::Key::Return
-        && (mods - gdk::ModifierType::LOCK_MASK)
-            == (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK)
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn host_chords_do_not_steal_altgr() {
-        let chord = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK;
-        assert!(local_escape(gdk::Key::Home, chord));
-        assert!(fullscreen(gdk::Key::Return, chord));
-        for k in [
-            gdk::Key::Alt_R,
-            gdk::Key::ISO_Level3_Shift,
-            gdk::Key::a,
-            gdk::Key::F11,
-        ] {
-            assert!(!local_escape(k, chord) && !fullscreen(k, chord));
-        }
-    }
 }
 
 #[cfg(test)]
@@ -367,28 +338,6 @@ mod menu_tests {
             gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK,
         ] {
             assert_eq!(host_menu(gdk::Key::m, mods), None);
-        }
-    }
-}
-
-#[cfg(test)]
-mod mapped_tab_tests {
-    use super::*;
-    #[test]
-    fn mapped_tab_chords_are_not_host_actions() {
-        let mods = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK;
-        for key in [gdk::Key::t, gdk::Key::T] {
-            assert_eq!(local_new_tab(key, mods, true), None);
-            assert_eq!(
-                local_new_tab(key, mods | gdk::ModifierType::LOCK_MASK, true),
-                None
-            );
-            assert!(local_new_tab(key, mods, false).is_some());
-        }
-        // Ctrl+Shift+R is never a host action, mapped or not.
-        for key in [gdk::Key::r, gdk::Key::R] {
-            assert_eq!(local_new_tab(key, mods, true), None);
-            assert_eq!(local_new_tab(key, mods, false), None);
         }
     }
 }
