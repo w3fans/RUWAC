@@ -296,7 +296,7 @@ again; late clipboard replies are ignored until then.
 
 ## Pasting images into SSH terminals
 
-The existing Ctrl+V image workflow is retained: when an SSH bookmark's terminal
+Use Ctrl+Shift+V to attach an image. When an SSH bookmark's terminal
 is focused and the clipboard contains only a PNG, RUWAC copies it to the same
 SSH endpoint and pastes its remote path into that original pane. Continue typing
 in the same pane while it uploads. Ordinary local Codex clipboard behavior and
@@ -825,20 +825,23 @@ Examples: `ruwac update -i -p -H` installs the verified headless prebuilt update
 endpoint; `ruwac gui -S SESSION_ID` opens a terminal tab. Use `ruwac -h`,
 `ruwac gui -h` and `ruwac update -h` for their full short/long option pairs.
 
-Desktop terminal shortcuts default to selection-aware Ctrl+C and clipboard
-Ctrl+V. With no terminal selection Ctrl+C still interrupts the application.
-Preferences can restore traditional Ctrl+C/V control bytes. Ctrl+Shift+C/V remain
-available, and protected image-only SSH paste keeps its original destination
-checks. Mouse selection publishes PRIMARY; separately opt in to also copy a
-terminal selection to CLIPBOARD. No desktop-wide PRIMARY mirroring is enabled.
+Ctrl+V goes to the focused terminal program or RDP application. In a native
+terminal tab, Ctrl+Shift+V pastes from the clipboard or attaches an image. In an
+RDP tab, Ctrl+Shift+V goes to the remote application too, so GNOME terminal
+shortcuts work. Ctrl+Alt+Shift+V shares the clipboard and requests a remote paste. Ctrl+C copies a terminal selection or interrupts the program when
+there is no selection. Preferences can disable selection-aware Ctrl+C.
+Mouse selection publishes PRIMARY, with a separate option to copy to CLIPBOARD.
 
 ## Web Preview
 
 New Web Preview opens an ephemeral native WebKitGTK browser in the normal mixed
 workspace. It supports back/forward/reload, Ctrl+L, browser copy/paste, inspector,
-and the existing tab/split/move actions. Ctrl+click an HTTP/HTTPS terminal URL, or
-use its context menu, to open it. Terminal mouse-reporting programs retain their
-clicks; use Shift+Ctrl+click to deliberately override that routing.
+and the existing tab/split/move actions.
+
+Ctrl+click an HTTP or HTTPS link in the native terminal to open it in your
+browser. Loopback links open in Web Preview. Ctrl+click also follows OSC 8
+links emitted by terminal programs and opens absolute local file paths in the
+default app. You can also right-click for link actions.
 
 An SSH terminal's localhost link requires its original bound pane, process,
 saved endpoint and verified SSH master. The preview forwards only that explicit

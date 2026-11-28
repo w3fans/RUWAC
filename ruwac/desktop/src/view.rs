@@ -2783,11 +2783,7 @@ impl View {
         if button == 1 && release && self.link_click.replace(false) {
             return;
         }
-        if button == 1
-            && !release
-            && mods.contains(gdk::ModifierType::CONTROL_MASK)
-            && (!self.mouse_enabled() || mods.contains(gdk::ModifierType::SHIFT_MASK))
-        {
+        if button == 1 && !release && mods.contains(gdk::ModifierType::CONTROL_MASK) {
             if let Some(url) = self.url_at(x, y) {
                 self.link_click.set(true);
                 self.open_url(&url);
@@ -2862,6 +2858,19 @@ impl View {
             return None;
         }
         let grid = self.grid()?;
+        if let Some(link) = grid["links"].as_array().and_then(|links| {
+            links.iter().find_map(|span| {
+                let target = span.get(3)?.as_str()?;
+                (span[0].as_u64()? == row as u64
+                    && span[1].as_u64()? <= column as u64
+                    && (column as u64) < span[2].as_u64()?
+                    && (crate::web_route::parse(target).is_ok()
+                        || crate::web_route::local_file(target).is_some()))
+                .then(|| target.to_owned())
+            })
+        }) {
+            return Some(link);
+        }
         let rows = grid["cells"].as_array()?;
         let mut first = row;
         while first > 0 && grid["wrapped"][first - 1] == true {
@@ -2889,6 +2898,22 @@ impl View {
     }
     pub fn link_menu(self: &Rc<Self>, x: f64, y: f64) -> Option<gtk::Box> {
         let url = self.url_at(x, y)?;
+        if crate::web_route::local_file(&url).is_some() {
+            if crate::launches::is_remote(&self.session, &self.target.borrow()) {
+                return None;
+            }
+            let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            let button = gtk::Button::with_label("Open local file");
+            button.add_css_class("flat");
+            let weak = Rc::downgrade(self);
+            button.connect_clicked(move |_| {
+                if let Some(view) = weak.upgrade() {
+                    view.open_url(&url);
+                }
+            });
+            body.append(&button);
+            return Some(body);
+        }
         let source = crate::web::Source::capture(self);
         let remote = crate::launches::is_remote(&self.session, &self.target.borrow());
         let tabs = self
@@ -2980,6 +3005,35 @@ impl View {
         Some(button)
     }
     fn open_url(self: &Rc<Self>, url: &str) {
+        if let Some(path) = crate::web_route::local_file(url) {
+            use std::os::unix::fs::PermissionsExt;
+            if crate::launches::is_remote(&self.session, &self.target.borrow()) {
+                self.status
+                    .set_text("This file link belongs to a remote terminal");
+                return;
+            }
+            if !std::fs::metadata(&path)
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 == 0)
+                || path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("desktop"))
+            {
+                self.status
+                    .set_text("This link does not point to an openable local file");
+                return;
+            }
+            let uri = gtk::gio::File::for_path(path).uri();
+            self.open_external(&uri);
+            return;
+        }
+        if crate::web_route::parse(url)
+            .ok()
+            .and_then(|uri| crate::web_route::destination(&uri).ok())
+            == Some(crate::web_route::Destination::Public)
+        {
+            self.open_external(url);
+            return;
+        }
         let source = crate::web::Source::capture(self);
         if source.is_none()
             && crate::launches::is_remote(&self.session, &self.target.borrow())
@@ -3002,6 +3056,20 @@ impl View {
         } else {
             self.status.set_text("Web Preview requires a workspace tab");
         }
+    }
+    fn open_external(self: &Rc<Self>, uri: &str) {
+        let weak = Rc::downgrade(self);
+        gtk::gio::AppInfo::launch_default_for_uri_async(
+            uri,
+            None::<&gtk::gio::AppLaunchContext>,
+            None::<&gtk::gio::Cancellable>,
+            move |result| {
+                if let (Err(error), Some(view)) = (result, weak.upgrade()) {
+                    view.status
+                        .set_text(&format!("Could not open link: {error}"));
+                }
+            },
+        );
     }
     pub fn paste_desktop(self: &Rc<Self>) {
         if !crate::remote_paste::try_paste(self) {
@@ -3366,21 +3434,8 @@ impl View {
             self.copy_clipboard(false);
             return;
         }
-        // An image pasted into an SSH tab is sent to the host as a file.
-        if matches!(key, gdk::Key::v | gdk::Key::V)
-            && mods.contains(gdk::ModifierType::CONTROL_MASK)
-            && !mods.contains(gdk::ModifierType::ALT_MASK)
-            && crate::remote_paste::try_paste(self)
-        {
-            return;
-        }
         if self.binding(key, mods, "paste", "<Control><Shift>v") {
-            self.paste_clipboard(false);
-            return;
-        }
-        if self.desktop_shortcuts.get() && plain_control && matches!(key, gdk::Key::v | gdk::Key::V)
-        {
-            self.paste_clipboard(false);
+            self.paste_desktop();
             return;
         }
         if !self.prefix.get() && self.binding(key, mods, "prefix", "<Control><Alt>a") {

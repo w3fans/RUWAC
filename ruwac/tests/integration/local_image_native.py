@@ -55,14 +55,19 @@ try:
  def diagnostic(label):
   (root/(label+'.json')).write_text(json.dumps({'agent_hex':receipt.read_bytes().hex(),'gui':command('gui','inspect'),'peer':command('peer','inspect'),'outer_job':rpc(outer,'job.query',{'pane':nested['pane']}),'outer_frame':rpc(outer,'pane.capture',{'pane':nested['pane'],'lines':40})},indent=2)+'\n')
  diagnostic('before-focus')
- focus('peer');command('peer','set-png',file='generated.png');focus('gui');diagnostic('before-paste');command('gui','key',key='v',mods=4);time.sleep(.3);diagnostic('after-paste')
+ focus('peer');command('peer','set-png',file='generated.png');focus('gui');diagnostic('before-paste')
+ command('gui','key',key='v',mods=4)
+ eventually(lambda:receipt.read_bytes()==b'\x16',5)
+ if not a.baseline:
+  command('gui','key',key='v',mods=5)
+ time.sleep(.3);diagnostic('after-paste')
  if a.baseline:
   eventually(lambda:receipt.read_bytes()==b'\x16',5)
   assert not list((root/'stage').rglob('*.png'))or not b'\x1b[200~'in receipt.read_bytes()
   checks=[{'id':'published-GUI-negative-control-forwards-native-key-no-image','PASS':True}]
  else:
   def attached():
-   data=receipt.read_bytes()
+   data=receipt.read_bytes().removeprefix(b'\x16')
    if not data.startswith(b'\x1b[200~')or not data.endswith(b'\x1b[201~'):return False
    assert data.count(b'\x1b[200~')==data.count(b'\x1b[201~')==1
    path=Path(data[6:-6].decode());assert path.is_file()and hashlib.sha256(path.read_bytes()).hexdigest()==digest;assert path.stat().st_mode&0o777==0o600

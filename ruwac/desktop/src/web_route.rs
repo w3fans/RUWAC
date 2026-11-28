@@ -114,6 +114,23 @@ pub fn service_url(port: &str, path: &str, https: bool) -> Result<Url, String> {
         _ => Err("Enter a path on this machine, such as /app".into()),
     }
 }
+/// Convert an explicit local path or file URI to an opener target.
+pub fn local_file(text: &str) -> Option<std::path::PathBuf> {
+    if text.len() > MAX_URL || text.chars().any(char::is_control) {
+        return None;
+    }
+    if text.starts_with('/') && !text.starts_with("//") {
+        return Some(text.into());
+    }
+    let uri = Url::parse(text).ok()?;
+    if uri.scheme() != "file"
+        || uri.host_str().is_some_and(|host| host != "localhost")
+        || uri.query().is_some()
+    {
+        return None;
+    }
+    uri.to_file_path().ok()
+}
 /// Conservative fallback for terminals without exported OSC 8 attributes.
 /// The caller supplies the clicked character index, never executes the text.
 pub fn link_at(line: &str, at: usize) -> Option<String> {
@@ -146,11 +163,33 @@ pub fn link_at(line: &str, at: usize) -> Option<String> {
         }
         candidate = &candidate[..candidate.len() - last.len_utf8()];
     }
-    parse(candidate).ok().map(|u| u.to_string())
+    parse(candidate)
+        .ok()
+        .map(|u| u.to_string())
+        .or_else(|| local_file(candidate).map(|_| candidate.to_owned()))
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_file_targets_accept_local_uris_and_absolute_paths() {
+        assert_eq!(
+            local_file("file:///tmp/file%20name").unwrap(),
+            std::path::Path::new("/tmp/file name")
+        );
+        assert_eq!(
+            link_at("Read (/tmp/report.txt).", 10).as_deref(),
+            Some("/tmp/report.txt")
+        );
+        for target in [
+            "file://another-host/tmp/report.txt",
+            "//another-host/report",
+            "javascript:x",
+            "relative.txt",
+        ] {
+            assert!(local_file(target).is_none(), "{target}");
+        }
+    }
     #[test]
     fn balanced_paths_and_ipv6_hosts_survive_prose_delimiters() {
         assert_eq!(

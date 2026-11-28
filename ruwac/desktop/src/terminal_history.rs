@@ -258,7 +258,7 @@ impl History {
             live.as_object()
                 .into_iter()
                 .flatten()
-                .filter(|(key, _)| key.as_str() != "cells" && key.as_str() != "wrapped")
+                .filter(|(key, _)| !matches!(key.as_str(), "cells" | "wrapped" | "links"))
                 .map(|(key, value)| (key.clone(), value.clone()))
                 .collect(),
         );

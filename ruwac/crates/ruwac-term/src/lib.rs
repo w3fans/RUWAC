@@ -940,6 +940,40 @@ impl Terminal {
             true,
         )
     }
+    /// Export only live OSC 8 ranges. Archive and cell-palette formats stay separate.
+    pub fn visible_links(&self) -> Vec<Value> {
+        if self.archived.is_some() {
+            return Vec::new();
+        }
+        let grid = self.term.grid();
+        let mut links = Vec::new();
+        for row in 0..self.rows as usize {
+            let mut col = 0;
+            while col < self.cols as usize {
+                let Some(link) = grid[Point::new(Line(row as i32), Column(col))].hyperlink() else {
+                    col += 1;
+                    continue;
+                };
+                let start = col;
+                col += 1;
+                while col < self.cols as usize
+                    && grid[Point::new(Line(row as i32), Column(col))]
+                        .hyperlink()
+                        .as_ref()
+                        == Some(&link)
+                {
+                    col += 1;
+                }
+                if link.uri().len() <= 2048 {
+                    links.push(json!([row, start, col, link.uri()]));
+                    if links.len() == 256 {
+                        return links;
+                    }
+                }
+            }
+        }
+        links
+    }
     fn snapshot_grid(&self, g: &Grid<Cell>, alternate: bool) -> Value {
         self.grid_encoded(g, alternate, false)
     }
@@ -1217,6 +1251,18 @@ fn color(c: Color) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn osc8_targets_are_exported_as_live_ranges() {
+        let mut term = Terminal::new(4, 40);
+        term.feed(b"pre \x1b]8;;https://example.test/a\x1b\\label\x1b]8;;\x1b\\ post");
+        assert_eq!(
+            term.visible_links(),
+            vec![json!([0, 4, 9, "https://example.test/a"])]
+        );
+        assert!(term.snapshot().get("links").is_none());
+        term.feed(b"\x1b[2J");
+        assert!(term.visible_links().is_empty());
+    }
     #[test]
     fn narrow_terminal_keeps_wide_characters_and_valid_cursor() {
         for initial in [1, 2, 80] {

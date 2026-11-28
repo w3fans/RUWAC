@@ -1401,6 +1401,7 @@ impl State {
                 Ok(json!({"resized":!non_sizing,"viewport_resized":non_sizing}))
             }
             "client.render" => {
+                let links = v["links"] == true;
                 let compact = match v.get("cell_encoding") {
                     None => false,
                     Some(Value::String(s)) if s == "palette-v1" => true,
@@ -1423,9 +1424,9 @@ impl State {
                 let active = self.focused_pane(client, w);
                 let zoom = self.focused_zoom(client, w);
                 if v.get("revision").and_then(Value::as_u64) == Some(self.revision)
-                    && c.render_stamp
-                        .as_ref()
-                        .is_some_and(|(_, stamp)| stamp["compact_cells"] == compact)
+                    && c.render_stamp.as_ref().is_some_and(|(_, stamp)| {
+                        stamp["compact_cells"] == compact && stamp["links"] == links
+                    })
                 {
                     return Ok(json!({"revision":self.revision,"unchanged":true}));
                 }
@@ -1467,7 +1468,7 @@ impl State {
                 // Include every field of the projected frame and each visible
                 // terminal's epoch, foreground identity and selection serials.
                 let stamp = json!({
-                    "compact_cells":compact,
+                    "compact_cells":compact,"links":links,
                     "session":s.id,"session_name":s.name,"window":w.id,
                     "window_index":s.windows.iter().position(|id|id==&w.id),
                     "windows":s.windows.iter().filter_map(|id|self.windows.get(id)).enumerate().map(|(index,w)|json!({"id":w.id,"index":index,"name":w.name})).collect::<Vec<_>>(),
@@ -1489,7 +1490,7 @@ impl State {
                 }) {
                     return Ok(json!({"revision":self.revision,"unchanged":true}));
                 }
-                let panes=rects.iter().filter_map(|(id,r)|self.panes.get(id).map(|p|json!({"id":p.id,"grid":p.term.render_snapshot(compact),"selection_offer":p.term.selection_serials().0,"selection_request":p.term.selection_serials().1,"clipboard_offer":p.term.clipboard_serial(),"ended":p.ended,"restored":p.pty.is_none(),"exit_code":p.exit_code.or_else(||p.pty.as_ref().and_then(Pty::exit_code)),"rect":{"x":r.x,"y":r.y,"rows":r.rows,"cols":r.cols}}))).collect::<Vec<_>>();
+                let panes=rects.iter().filter_map(|(id,r)|self.panes.get(id).map(|p|{ let mut grid = p.term.render_snapshot(compact); if links { let ranges = p.term.visible_links(); if !ranges.is_empty() { grid["links"] = json!(ranges); } } json!({"id":p.id,"grid":grid,"selection_offer":p.term.selection_serials().0,"selection_request":p.term.selection_serials().1,"clipboard_offer":p.term.clipboard_serial(),"ended":p.ended,"restored":p.pty.is_none(),"exit_code":p.exit_code.or_else(||p.pty.as_ref().and_then(Pty::exit_code)),"rect":{"x":r.x,"y":r.y,"rows":r.rows,"cols":r.cols}})})).collect::<Vec<_>>();
                 let frame = json!({"revision":self.revision,"session":s.id,"session_name":s.name,"window":w.id,"window_index":s.windows.iter().position(|id|id==&w.id),"windows":s.windows.iter().filter_map(|id|self.windows.get(id)).enumerate().map(|(index,w)|json!({"id":w.id,"index":index,"name":w.name})).collect::<Vec<_>>(),"name":w.name,"rows":s.rows,"cols":s.cols,"active_pane":active,"layout":w.layout.json(),"zoom":zoom,"size_role":if c.non_sizing {"viewer"} else if s.size_policy.is_legacy() {"legacy"} else {"size_controller"},"size_policy":s.size_policy,"sizing":self.size_status(&s.id)?,"viewport":{"rows":c.rows,"cols":c.cols},"panes":panes});
                 self.clients.get_mut(client).unwrap().render_stamp = Some((self.revision, stamp));
                 Ok(frame)

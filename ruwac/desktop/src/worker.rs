@@ -159,6 +159,9 @@ impl Rpc {
         Ok(v["result"].take())
     }
     pub fn call(&mut self, method: &str, mut params: Value) -> io::Result<Value> {
+        if method == "client.render" && params.is_object() {
+            params["links"] = json!(true);
+        }
         if method == "client.sizeControl" {
             let action = params["action"]
                 .as_str()

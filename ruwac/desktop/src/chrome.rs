@@ -525,7 +525,7 @@ impl Chrome {
         )));
         let desktop = gtk::Switch::new();
         desktop.set_active(self.prefs.borrow().terminal_shortcuts == "desktop");
-        desktop.set_tooltip_text(Some("Copy selected text with Ctrl+C; without selection interrupt. Ctrl+V pastes. Off retains traditional terminal control keys."));
+        desktop.set_tooltip_text(Some("Copy selected text with Ctrl+C; without selection interrupt. Ctrl+Shift+V pastes. Off retains traditional terminal control keys."));
         row.append(&desktop);
         body.append(&row);
         let weak = Rc::downgrade(self);

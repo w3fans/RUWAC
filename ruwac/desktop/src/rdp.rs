@@ -2271,6 +2271,7 @@ impl RdpView {
             });
         });
         let paste = gtk::Button::with_label("Paste clipboard into remote");
+        paste.set_tooltip_text(Some("Ctrl+Alt+Shift+V"));
         tools.insert(&paste, -1);
         let w = Rc::downgrade(&v);
         paste.connect_clicked(move |_| {
@@ -2347,13 +2348,12 @@ impl RdpView {
                 if v.auto_gdm.borrow_mut().notice.take().is_some() {
                     v.area.queue_draw();
                 }
-                if k == gdk::Key::v
-                    && modifiers.contains(gdk::ModifierType::CONTROL_MASK)
-                    && !modifiers.intersects(
-                        gdk::ModifierType::ALT_MASK
+                let mods = modifiers - gdk::ModifierType::LOCK_MASK;
+                if matches!(k, gdk::Key::v | gdk::Key::V)
+                    && mods
+                        == (gdk::ModifierType::CONTROL_MASK
                             | gdk::ModifierType::SHIFT_MASK
-                            | gdk::ModifierType::SUPER_MASK,
-                    )
+                            | gdk::ModifierType::ALT_MASK)
                 {
                     v.consumed_keys.borrow_mut().insert(code);
                     v.paste();
