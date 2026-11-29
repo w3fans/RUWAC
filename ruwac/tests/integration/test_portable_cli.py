@@ -88,8 +88,21 @@ class PortablePackages(unittest.TestCase):
                  'binary_sha256': info['binary_sha256']}
         # Metadata fixtures exercise the verifier; actual OS acceptance is a
         # separate mandatory Docker runtime job before release publication.
-        P['finish'](root, output, [{**target, **flags} for target in targets])
+        rows = [{**target, **flags, 'os_version': target['version']} for target in targets]
+        for first in ({**rows[0], 'os_version': rows[1]['os_version']},
+                      {**rows[0], 'distribution': 'ubuntu'}, rows[1]):
+            with self.assertRaisesRegex(ValueError, 'Incomplete OS matrix'):
+                P['finish'](root, output, [first, *rows[1:]])
+        P['finish'](root, output, rows)
         P['verify'](root, output, 'a' * 40)
+        receipt_path = output / P['names']('0.4.71')[2]
+        original_receipt = receipt_path.read_text()
+        receipt = json.loads(original_receipt)
+        del receipt['OS_tests'][0]['os_version']
+        receipt_path.write_text(json.dumps(receipt))
+        with self.assertRaisesRegex(ValueError, 'Incomplete OS matrix'):
+            P['verify'](root, output, 'a' * 40)
+        receipt_path.write_text(original_receipt)
         with self.assertRaises(ValueError):
             P['verify'](root, output, 'b' * 40)
         name = P['names']('0.4.71')[0] + '.sha256'

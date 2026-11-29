@@ -1,8 +1,9 @@
-RUWAC v0.4.92 release changes.
+RUWAC v0.4.93 release changes.
 
-- Reuse unchanged scrollback when assembling recovery checkpoints, reducing
-  occasional typing stalls in busy sessions with long history.
-- Update the RDP authentication dependencies to use curve25519-dalek 5.1.0,
-  which fixes RUSTSEC-2026-0620.
+- Release terminal output subscriptions promptly after their clients disconnect,
+  including when the engine is idle. Send only revisions newer than the
+  subscription acknowledgment.
+- Record and validate each Debian and Ubuntu version in the portable package
+  test receipt.
 
 See README.md and the acceptance documentation for qualification scope and dependency advisories.

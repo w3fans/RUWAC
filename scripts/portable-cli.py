@@ -209,11 +209,17 @@ def pack(root, work, output, commit):
     return artifacts(output, binary.read_bytes(), documents, version, commit, epoch)
 
 
+def check_os_matrix(root, results):
+    expected = json.loads((root / 'scripts/portable-cli-targets.json').read_text())
+    targets = {(row['distribution'], row['version'], row['image']) for row in expected}
+    observed = {(row.get('distribution'), row.get('os_version'), row.get('image')) for row in results}
+    if len(results) != len(expected) or observed != targets:
+        raise ValueError('Incomplete OS matrix')
+
+
 def finish(root, output, results):
     build_receipt = json.loads((output / 'build.json').read_text())
-    expected = json.loads((root / 'scripts/portable-cli-targets.json').read_text())
-    if len(results) != len(expected) or {v['image'] for v in results} != {v['image'] for v in expected}:
-        raise ValueError('Incomplete OS matrix')
+    check_os_matrix(root, results)
     for row in results:
         if not row['PASS'] or row['binary_sha256'] != build_receipt['binary_sha256'] or row['version'] != build_receipt['version']:
             raise ValueError('Portable runtime qualification failed')
@@ -237,10 +243,8 @@ def verify(root, output, commit):
         raise ValueError('Portable receipt source differs')
     if receipt['actual_Proxmox_host_tested'] is not False or receipt['GUI_tested'] is not False:
         raise ValueError('Unsupported physical/GUI acceptance claim')
-    expected = json.loads((root / 'scripts/portable-cli-targets.json').read_text())
     rows = receipt['OS_tests']
-    if len(rows) != 4 or {v['image'] for v in rows} != {v['image'] for v in expected}:
-        raise ValueError('Incomplete portable OS qualification')
+    check_os_matrix(root, rows)
     required = ['PASS', 'deb_install_verify_remove', 'archive_exec', 'Unicode_echo',
                 'reinstall_preserves_engine_and_shell', 'restore_preserves_ids_and_history_without_process_resurrection']
     for row in rows:

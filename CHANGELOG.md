@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v0.4.93 — 2026-11-29 — Stable source release
+
+- Release terminal output subscriptions promptly after their clients disconnect,
+  including when the engine is idle. Send only revisions newer than the
+  subscription acknowledgment.
+- Record and validate each Debian and Ubuntu version in the portable package
+  test receipt.
+
 ## v0.4.92 — 2026-11-29 — Stable source release
 
 - Reuse unchanged scrollback when assembling recovery checkpoints, reducing

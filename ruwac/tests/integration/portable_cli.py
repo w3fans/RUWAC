@@ -148,7 +148,9 @@ def qualify(target, artifacts, evidence, build, backend):
         rpc('daemon.stop')
         ex(['dpkg', '--remove', 'ruwac'], root=True)
         assert ex(['/bin/sh', '-c', 'test ! -e /usr/bin/ruwac']).returncode == 0
-        return {**target, 'PASS': True, 'version': build['version'], 'binary_sha256': build['binary_sha256'],
+        return {'distribution': os_release['ID'], 'os_version': os_release['VERSION_ID'],
+                'image': target['image'], 'PASS': True, 'version': build['version'],
+                'binary_sha256': build['binary_sha256'],
                 'deb_install_verify_remove': True, 'archive_exec': True, 'Unicode_echo': True,
                 'native_TUI_attach_detach_cycles': 2, 'reinstall_preserves_engine_and_shell': True,
                 'restore_preserves_ids_and_history_without_process_resurrection': True,
