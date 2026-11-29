@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.4.91 — 2026-11-29 — Stable source release
+
+- Acknowledge newer render revisions when the visible terminal is unchanged,
+  reducing repeat render checks after background terminal output in the TUI
+  and desktop.
+
 ## v0.4.90 — 2026-11-29 — Stable source release
 
 - Preserve the default engine while its desktop is open, including when

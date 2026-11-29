@@ -776,6 +776,14 @@ fn same_frame(a: &Value, b: &Value) -> bool {
 /// Otherwise every later poll asks for the same full, unchanged view again.
 fn accept_render_frame(snapshot: &mut Value, mut fresh: Value) -> bool {
     if fresh["unchanged"] == true {
+        if let Some(revision) = fresh["revision"].as_u64() {
+            if snapshot["revision"]
+                .as_u64()
+                .is_none_or(|old| revision >= old)
+            {
+                snapshot["revision"] = json!(revision);
+            }
+        }
         return false;
     }
     // Client-only status metadata must not turn every daemon poll into a full
@@ -3068,6 +3076,21 @@ mod tests {
         server["panes"][0]["grid"]["cells"][0][0] = json!("y");
         assert!(accept_render_frame(&mut snapshot, server));
         assert_eq!(snapshot["panes"][0]["grid"]["cells"][0][0], "y");
+    }
+    #[test]
+    fn unchanged_render_acknowledges_new_revision_and_preserves_the_view() {
+        let original = json!({"revision":1,"panes":[{"id":"p","grid":{"cells":[["x"]]}}],"_commands":{"w":"sleep"}});
+        let mut snapshot = original.clone();
+        for fresh in [
+            json!({"unchanged":true,"revision":4}),
+            json!({"unchanged":true,"revision":3}),
+            json!({"unchanged":true}),
+        ] {
+            assert!(!accept_render_frame(&mut snapshot, fresh));
+            assert_eq!(snapshot["revision"], 4);
+        }
+        snapshot["revision"] = original["revision"].clone();
+        assert_eq!(snapshot, original);
     }
     #[test]
     fn alt_digit_selects_windows_by_status_bar_number() {

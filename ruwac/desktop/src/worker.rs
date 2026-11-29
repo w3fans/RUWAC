@@ -1008,24 +1008,28 @@ impl Worker {
                                 st.lock().unwrap().session_ended = true;
                             }
                         }
-                        let r = frame["revision"]
-                            .as_u64()
-                            .ok_or_else(|| io::Error::other("missing render revision"))?;
-                        if revision.is_some_and(|old| r < old) {
-                            return Err(io::Error::other("stale render revision"));
+                    }
+                    let r = frame["revision"]
+                        .as_u64()
+                        .ok_or_else(|| io::Error::other("missing render revision"))?;
+                    if revision.is_some_and(|old| r < old) {
+                        return Err(io::Error::other("stale render revision"));
+                    }
+                    // A quiet view can have a newer revision when output
+                    // changes a different window or session.
+                    revision = Some(r);
+                    if frame["unchanged"] != true
+                        && !shown.as_ref().is_some_and(|last| same_frame(last, &frame))
+                    {
+                        active = Instant::now();
+                        shown = Some(frame.clone());
+                        let mut s = st.lock().unwrap();
+                        if s.frame.is_some() {
+                            s.coalesced += 1;
                         }
-                        revision = Some(r);
-                        if !shown.as_ref().is_some_and(|last| same_frame(last, &frame)) {
-                            active = Instant::now();
-                            shown = Some(frame.clone());
-                            let mut s = st.lock().unwrap();
-                            if s.frame.is_some() {
-                                s.coalesced += 1;
-                            }
-                            s.frame = Some(frame);
-                            drop(s);
-                            notify_view(&wake_writer);
-                        }
+                        s.frame = Some(frame);
+                        drop(s);
+                        notify_view(&wake_writer);
                     }
                     // Tabs out of view poll slowly; a quiet screen polls at 10 Hz.
                     // Any command (typing, resize) ends the wait immediately.

@@ -1,6 +1,7 @@
-RUWAC v0.4.90 release changes.
+RUWAC v0.4.91 release changes.
 
-- Preserve the default engine while its desktop is open, including when
-  only RDP tabs are active. New terminals can start on the updated engine.
+- Acknowledge newer render revisions when the visible terminal is unchanged,
+  reducing repeat render checks after background terminal output in the TUI
+  and desktop.
 
 See README.md and the acceptance documentation for qualification scope and dependency advisories.

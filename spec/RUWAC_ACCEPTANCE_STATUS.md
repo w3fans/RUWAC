@@ -1,5 +1,30 @@
 # RUWAC acceptance status
 
+## Published reconciliation — v0.4.90, 2026-11-29
+
+Release v0.4.90, commit `2050643c1a2633cccf5cbb14f4bc17cb414695cb`, passed
+all 19 required source gates and 33 engine lifecycle checks. Automatic
+retirement preserves the default engine when its desktop is open, including
+an RDP-only workspace. The verified Fedora 45 update preserved the running
+engine and all five live terminal process identities. A new local session
+can use the installed engine while existing panes continue on the old one.
+[GitHub release](https://github.com/w3fans/RUWAC/releases/tag/v0.4.90) ·
+[COPR build](https://copr.fedorainfracloud.org/coprs/build/11405798/)
+
+Both RPMs reached Fedora 43, 44, 45, and Rawhide. The 18 GitHub asset files
+matched their digests and six attestations verified. The version controller
+automatically advances the stable line from `0.4.99` to `0.6.0`. Controller
+and package metadata checks covered this rollover. A downstream mOS
+installation through the rollover remains untested.
+
+The v0.4.89 TUI optimization reduced terminal output per keystroke in a
+controlled one-pane comparison from about 681 to 169 bytes. Measured median
+key echo was 2.65 ms with RUWAC, 0.30 ms with Screen, and 0.42 ms with tmux.
+These measurements cover generated local terminal input and output.
+Physical clipboard, external Windows RDP and Proxmox host acceptance remain
+open. The desktop dependency audit still reports the RSA advisory.
+[v0.4.89 release](https://github.com/w3fans/RUWAC/releases/tag/v0.4.89)
+
 ## Published reconciliation — v0.4.88, 2026-11-29
 
 Release v0.4.88, commit `a1f6992f63f318d853eecd0abcb3c8b05c17e1ac`, passed
