@@ -2,8 +2,8 @@
 """Real compositor key presses: every Ctrl+letter chord reaches the terminal
 program as its control byte (isolated Mutter display, generated receiver).
 
-Desktop shortcuts keep Ctrl+V (paste) and, with a selection, Ctrl+C (copy);
-every other chord, including Ctrl+X Ctrl+S, belongs to the program.
+Without a selection, all Ctrl+letter chords, including Ctrl+V and
+Ctrl+X Ctrl+S, belong to the program.
 """
 from pathlib import Path
 import argparse,json,os,subprocess,sys,tempfile,time
@@ -61,10 +61,10 @@ try:
  eventually(lambda:(log.read_bytes()if log.exists()else b'')[len(before):]==b'x',5)
  for letter in sorted(KEYS):received[letter]=chord(letter).hex()
  (r/'received.json').write_text(json.dumps(received,indent=1))
- wrong={l:h for l,h in received.items() if l!='v' and h!=bytes([ord(l)&31]).hex()}
+ wrong={l:h for l,h in received.items() if h!=bytes([ord(l)&31]).hex()}
  print('RECEIVED',json.dumps(received),flush=True);print('WRONG',json.dumps(wrong),flush=True)
  assert not wrong,wrong
- checks.append('every-Ctrl-letter-except-desktop-paste-reaches-the-program')
+ checks.append('every-Ctrl-letter-reaches-the-program-without-selection')
  before=log.read_bytes();key(29,True);key(KEYS['x'],True);key(KEYS['x'],False);key(KEYS['s'],True);key(KEYS['s'],False);key(29,False)
  eventually(lambda:log.read_bytes()[len(before):]==b'\x18\x13',5)
  checks.append('Ctrl-X-Ctrl-S-chord-with-Control-held-reaches-the-program')

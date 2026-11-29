@@ -168,7 +168,11 @@ try:
  def chord(key):
   for value,state in [(29,True),(42,True),(key,True),(key,False),(42,False),(29,False)]:
    call('NotifyKeyboardKeycode',GLib.Variant('(ub)',(value,state)));time.sleep(.04)
- eventually(lambda:command('inspect')['active']);before=command('inspect')['tabs'];chord(20);eventually(lambda:command('inspect')['tabs']==before+1)
+ eventually(lambda:command('inspect')['active']);before=command('inspect')['tabs']
+ chord(20);time.sleep(.3)
+ assert command('inspect')['tabs']==before,'Ctrl+Shift+T opened a host tab'
+ assert command('new-terminal')['clicked']
+ eventually(lambda:command('inspect')['tabs']==before+1)
  def keys(*events,gap=.04):
   for value,state in events:call('NotifyKeyboardKeycode',GLib.Variant('(ub)',(value,state)));time.sleep(gap)
  # Default: Alt+1…9 switch RUWAC tabs. An AltGr tap turns Map keys on (Alt+digit goes to the
@@ -211,7 +215,7 @@ try:
  checks.append('idle-selected-canvas-does-not-redraw-for-other-session-output')
  # Ctrl+Shift+R is the program's key: the Machines panel must stay closed.
  command('focus-view');chord(19);time.sleep(.6);assert not command('sidebar-shell')['shown'],'Ctrl+Shift+R opened the Machines panel'
- call('Stop');checks.append('real-GDK-Ctrl-Shift-T-new-terminal-and-Ctrl-Shift-R-left-to-the-program')
+ call('Stop');checks.append('real-GDK-Ctrl-Shift-T-and-R-stay-with-the-program-and-New-terminal-remains-available')
  command('snapshot')
  command('sidebar-shell',shown=False)
  command('chrome',width=1240,height=880)

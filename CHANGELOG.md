@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v0.4.85 — 2026-11-18 — Stable source release
+
+- Ctrl+V reaches the terminal application or remote desktop. Use Ctrl+Shift+V
+  in a terminal to paste from the desktop clipboard. Ctrl+click opens web
+  links and existing local files from terminal output.
+
+- Alt+M and Alt+digits remain desktop shortcuts. Other application shortcuts
+  reach the focused session. Switching tabs preserves the second-tap shortcut
+  for tabs 11 to 20, and holding a digit does not count as two taps.
+
+- Update the desktop URL parser to address RUSTSEC-2026-0592.
+
 - Dragging a selection above or below a RUWAC window now keeps selecting
   into history, also in a nested RUWAC session: the program sees the pointer
   at the pane's edge instead of losing it. Releasing the button outside the

@@ -494,7 +494,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
   shortcuts::bind_mode(window.upcast_ref(),&mode);
   let menu_chrome=chrome.clone();let menu_epoch=Rc::new(Cell::new(0u64));
-  keys.connect_key_pressed(move|_,key,code,mods|{
+  keys.connect_key_pressed(move|controller,key,code,mods|{
     // Host menu chords precede application input, in either Map keys mode.
     let numbered=mode.number_press(key,code,mods,tab_switch.n_pages());
     mode.press(key,code);
@@ -509,7 +509,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
       return glib::Propagation::Stop;
     }
     if let Some(selection)=numbered {if let Some(index)=selection {shortcuts::select_tab(&tab_switch,index);}return glib::Propagation::Stop;}
-    if key==gdk::Key::Escape&&search.has_focus()&&shell.view.is_collapsed()&&shell.view.shows_sidebar(){shell.view.set_show_sidebar(false);return glib::Propagation::Stop;}
+    if key==gdk::Key::Escape && shell.view.is_collapsed() && shell.view.shows_sidebar() {
+      let search_focused = controller.widget()
+        .and_downcast::<gtk::Window>()
+        .and_then(|window| gtk::prelude::GtkWindowExt::focus(&window))
+        .is_some_and(|focus| tiles::contains(&search, &focus));
+      if search_focused {
+        shell.view.set_show_sidebar(false);
+        return glib::Propagation::Stop;
+      }
+    }
     glib::Propagation::Proceed});window.add_controller(keys);window.set_content(Some(&box_));
 
 

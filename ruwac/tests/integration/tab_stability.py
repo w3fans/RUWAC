@@ -100,8 +100,10 @@ try:
  command('chrome',two_tab_rows=True);time.sleep(.2);before=positions();key(56,True);eventually(lambda:tabs()[0]['hint_visible']);assert positions()==before;key(56,False)
  assert set(baseline.items())<=set(panes().items());mark('two-rows-preserve-geometry-and-original-PTYs')
  # Exercise a permanently visible inactive X through the real native pointer.
+ click(tabs()[0]);eventually(lambda:selected()['id']==tabs()[0]['id'])
  save('before-X',chrome());shot=command('snapshot');assert shot['saved'];(r/'native-rust.png').replace(r/'before-X.png')
  victim=tabs()[-1];active=selected()['id'];cx,cy=victim['close_origin']
+ assert victim['id']!=active
  pointer(cx+victim['close_width']/2,cy+victim['close_height']/2);button();pointer(900,300);button(down=False);time.sleep(.2)
  assert len(tabs())==12 and selected()['id']==active,'Releasing outside X must cancel close'
  pointer(cx+victim['close_width']/2,cy+victim['close_height']/2);button();button(down=False)

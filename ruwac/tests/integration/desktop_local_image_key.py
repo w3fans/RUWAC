@@ -122,22 +122,29 @@ try:
  eventually(lambda:(root/'consumer0/raw').read_bytes().endswith(b'\x14'))
  mark('MAPPED-CTRL-SHIFT-T-REACHES-CHILD-WITHOUT-OPENING-HOST-TAB')
  key(100,True);key(100,False)
- chord(20,shift=True);eventually(lambda:command('inspect')['tabs']==4)
+ baseline=(root/'consumer0/raw').read_bytes()
+ chord(20,shift=True)
+ eventually(lambda:(root/'consumer0/raw').read_bytes()==baseline+b'\x14')
+ assert command('inspect')['tabs']==3, 'Application shortcut opened a host tab'
+ new_tab=command('chrome')['tab_new_terminal']
+ x,y=new_tab['origin']
+ move(x+new_tab['width']/2,y+new_tab['height']/2);button(272,True);button(272,False)
+ eventually(lambda:command('inspect')['tabs']==4)
  command('tab-select',tab=0);command('focus-view',view=0)
  for n,mode in enumerate(['desktop','traditional'],1):
   command('chrome',terminal_shortcuts=mode)
   image=root/('image'+str(n)+'.png');png(image,n)
   focus('peer');peer('set-png',file=image.name);focus('gui')
-  chord(47)
+  chord(47,shift=True)
   def attached():
    p=root/'consumer0/image.json'
    return p.exists() and json.loads(p.read_text())['count']==n and ('[Image #%d]'%n)in rpc('pane.capture',{'pane':rows[0]['pane'],'lines':100})['text']
   eventually(attached,15)
   receipt=json.loads((root/'consumer0/image.json').read_text());assert receipt['sha256']==hashlib.sha256(image.read_bytes()).hexdigest()
   assert not any(c in (root/'consumer0/raw').read_bytes() for c in [b'\r',b'\n'])
-  mark('LOCAL-PNG-CTRL-V-'+mode.upper()+'-GUARDED-DRAFT-NO-SUBMIT')
+  mark('LOCAL-PNG-CTRL-SHIFT-V-'+mode.upper()+'-GUARDED-DRAFT-NO-SUBMIT')
  focus('peer');peer('set-png',file='image1.png');focus('gui',view=1);command('tab-select',tab=1);command('focus-view',view=1)
- chord(47)
+ chord(47,shift=True)
  eventually(lambda:'required'in command('inspect',view=1)['status'],15)
  assert (root/'consumer1/raw').read_bytes()==b''
  mark('FORGED-MODEL-TITLE-CANNOT-AUTHORIZE-IMAGE-INPUT')
@@ -145,7 +152,7 @@ try:
   command('chrome',terminal_shortcuts=mode)
   focus('peer');peer('set-png',file='image'+str(n)+'.png');focus('gui',view=2)
   command('tab-select',tab=2);command('focus-view',view=2)
-  chord(47)
+  chord(47,shift=True)
   def nested_attached():
    p=root/'consumer2/image.json'
    return p.exists() and json.loads(p.read_text())['count']==n
@@ -165,7 +172,7 @@ try:
    assert raw==b'\x16'*n,'Legacy nested route injected a path or submitted a draft'
    route='NATIVE-CLIPBOARD'
   assert b'\r'not in raw and b'\n'not in raw
-  mark('REAL-NESTED-TUI-CTRL-V-'+mode.upper()+'-'+route+'-NO-SUBMIT')
+  mark('REAL-NESTED-TUI-CTRL-SHIFT-V-'+mode.upper()+'-'+route+'-NO-SUBMIT')
 finally:
  for child in reversed(children):
   if child.poll() is None:child.terminate()

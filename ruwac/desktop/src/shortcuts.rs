@@ -105,6 +105,15 @@ mod double_digit_tests {
         mode.release(10);
         assert_eq!(mode.number_press(gdk::Key::_1, 10, alt, 12), Some(Some(10)));
     }
+
+    #[test]
+    fn window_deactivation_clears_the_pending_digit_and_held_key() {
+        let mode = LocalMode::default();
+        let alt = gdk::ModifierType::ALT_MASK;
+        assert_eq!(mode.number_press(gdk::Key::_1, 10, alt, 12), Some(Some(0)));
+        mode.cancel();
+        assert_eq!(mode.number_press(gdk::Key::_1, 10, alt, 12), Some(Some(0)));
+    }
 }
 /// Alt+digit (no other modifiers) selects a RUWAC tab unless keys are mapped.
 pub fn alt_tab_index(key: gdk::Key, mods: gdk::ModifierType) -> Option<i32> {

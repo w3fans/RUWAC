@@ -94,7 +94,9 @@ def front(who,call):
   alt_tab(call)
  raise AssertionError('Private GUI focus precondition failed: '+who)
 def fullscreen(who,call):
- front(who,call);key(call,29,True);key(call,56,True);tap(call,28);key(call,56,False);key(call,29,False);time.sleep(.3)
+ front(who,call)
+ command(who,'chrome',fullscreen=True)
+ eventually(lambda:command(who,'chrome')['fullscreen'])
 def select_source(history=False):
  front('source',local_input);command('source','switch')
  if history:

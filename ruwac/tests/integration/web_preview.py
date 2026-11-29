@@ -41,8 +41,12 @@ def mark(name):checks.append(name);print(name,'PASS',flush=True)
 bus=Gio.bus_get_sync(Gio.BusType.SESSION,None);service='org.gnome.Mutter.RemoteDesktop'
 def seat(method,args=None):return bus.call_sync(service,session,service+'.Session',method,args,None,Gio.DBusCallFlags.NONE,5000,None)
 def key(code,down):seat('NotifyKeyboardKeycode',GLib.Variant('(ub)',(code,down)));time.sleep(.04)
-def chord(code):
- key(29,True);key(code,True);key(code,False);key(29,False);time.sleep(.15)
+def chord(code,shift=False):
+ key(29,True)
+ if shift:key(42,True)
+ key(code,True);key(code,False)
+ if shift:key(42,False)
+ key(29,False);time.sleep(.15)
 def move(x,y):
  seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(-10000.,-10000.)));seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(float(x),float(y))));time.sleep(.1)
 def button(down):seat('NotifyPointerButton',GLib.Variant('(ib)',(272,down)));time.sleep(.08)
@@ -80,7 +84,7 @@ try:
  eventually(lambda:js('document.getElementById("text").value')==text);mark('native-Ctrl-V-pastes-terminal-selection-into-browser')
  browser_text='BROWSER_CLIPBOARD_žółć'
  js('let t=document.getElementById("text");t.value='+json.dumps(browser_text)+';t.focus();t.select();true');chord(46)
- command('focus-view',view=0);chord(47);expected=b'\x1b[200~'+browser_text.encode()+b'\x1b[201~';eventually(lambda:output.exists()and output.read_bytes()==expected);mark('native-browser-Ctrl-C-to-terminal-Ctrl-V-is-one-bracketed-payload')
+ command('focus-view',view=0);chord(47,shift=True);expected=b'\x1b[200~'+browser_text.encode()+b'\x1b[201~';eventually(lambda:output.exists()and output.read_bytes()==expected);mark('native-browser-Ctrl-C-to-terminal-Ctrl-Shift-V-is-one-bracketed-payload')
  command('web-preview',operation='focus');chord(38);assert command('web-preview')['address_focused'];key(58,True);key(58,False);command('web-preview',operation='focus');chord(38);assert command('web-preview')['address_focused'];key(58,True);key(58,False);assert output.read_bytes()==expected;mark('Ctrl-L-with-Caps-Lock-focuses-address-without-terminal-input')
  command('web-preview',operation='focus');joined=command('mixed-join',tab=0);assert 'error'not in joined,joined
  assert rpc('pane.list',{'session':row['session']})[0]['pid']==pid

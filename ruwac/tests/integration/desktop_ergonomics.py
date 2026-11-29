@@ -64,13 +64,16 @@ try:
  button(272,False);text=command('copy-state',view=0)['selection'];assert text and 'SELECT'in text,repr(text)
  chord(46);assert not outputs[0].exists()or not outputs[0].read_bytes(), 'Selected Ctrl+C emitted a PTY control byte'
  command('focus-view',view=1);chord(47)
+ literal_ctrl_v=b'\x16'
+ eventually(lambda:outputs[1].exists() and outputs[1].read_bytes()==literal_ctrl_v)
+ chord(47,shift=True)
  expected=b'\x1b[200~'+text.encode()+b'\x1b[201~'
- eventually(lambda:outputs[1].exists()and outputs[1].read_bytes()==expected)
- mark('selected-Ctrl-C-and-text-Ctrl-V-use-exact-one-bracketed-payload-without-ETX-or-SYN')
+ eventually(lambda:outputs[1].read_bytes()==literal_ctrl_v+expected)
+ mark('selected-Ctrl-C-copies-plain-Ctrl-V-uses-SYN-and-Ctrl-Shift-V-pastes-exactly-once')
  command('focus-view',view=2);chord(46);eventually(signalled.exists);assert signalled.read_text()=='SIGINT';mark('unselected-Ctrl-C-delivers-real-PTY-SIGINT')
- command('focus-view',view=0);chord(46,shift=True);command('focus-view',view=1);chord(47,shift=True);eventually(lambda:outputs[1].read_bytes()==expected*2);mark('Ctrl-Shift-C-V-remain-available')
+ command('focus-view',view=0);chord(46,shift=True);command('focus-view',view=1);chord(47,shift=True);eventually(lambda:outputs[1].read_bytes()==literal_ctrl_v+expected*2);mark('Ctrl-Shift-C-V-remain-available')
  command('chrome',terminal_shortcuts='traditional');eventually(lambda:command('chrome')['terminal_shortcuts']=='traditional')
- time.sleep(.2);command('focus-view',view=1);chord(47);eventually(lambda:outputs[1].read_bytes()==expected*2+b'\x16');mark('traditional-mode-retains-literal-Ctrl-V')
+ time.sleep(.2);command('focus-view',view=1);chord(47);eventually(lambda:outputs[1].read_bytes()==literal_ctrl_v+expected*2+literal_ctrl_v);mark('traditional-mode-retains-literal-Ctrl-V')
  command('chrome',terminal_shortcuts='desktop');time.sleep(.2)
  # nano's cut key must reach the PTY; only Alt+M opens Machines.
  command('focus-view',view=1);before=outputs[1].read_bytes();chord(37)

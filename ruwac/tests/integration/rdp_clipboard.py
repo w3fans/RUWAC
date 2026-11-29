@@ -732,9 +732,6 @@ try:
   answer=command('peer','read-text',timeout=15);assert answer.get('sha256')==digest(text.encode()),answer
   focus('gui');command('gui','rdp-switch',rdp=0)
 
-  def chord(key):
-   for k in [65507,65513,key]:mutter_input('NotifyKeyboardKeysym',GLib.Variant('(ub)',(k,True)))
-   for k in [key,65513,65507]:mutter_input('NotifyKeyboardKeysym',GLib.Variant('(ub)',(k,False)))
   def keys():
    try:return json.loads((root/f"input-{ready['ports'][0]}.keys.json").read_text())['events']
    except (OSError,ValueError):return []
@@ -801,7 +798,7 @@ try:
   for code,down in [(100,True),(47,True),(47,False)]:
    mutter_input('NotifyKeyboardKeycode',GLib.Variant('(ub)',(code,down)));time.sleep(.06)
   spike.eventually(lambda:any(k['code']==0x38 and k['extended'] and k['down'] for k in keys()[baseline:]))
-  chord(65360)
+  command('gui','rdp-switch',rdp=1)
   spike.eventually(lambda:not command('gui','rdp-inspect',rdp=0)['gnome_auto']['guards']['canvas_focus'])
   mutter_input('NotifyKeyboardKeycode',GLib.Variant('(ub)',(100,False)))
   spike.eventually(lambda:len([k for k in keys()[baseline:] if k['code']==0x38 and k['extended']])==2)
@@ -814,18 +811,18 @@ try:
   native_chord([65507],118)
   time.sleep(.3)
   events=keys()[baseline:];v=[k['down']for k in events if k['code']==47]
-  assert v in [[],[True,False]],events
+  assert v==[True,False],events
   for modifiers in [[65507,65513],[65507,65505]]:
    baseline=len(keys());native_chord(modifiers,118)
    spike.eventually(lambda:len([k for k in keys()[baseline:]if k['code']==47])>=2)
    assert [k['down']for k in keys()[baseline:]if k['code']==47]==[True,False],keys()[baseline:]
-  chord(65360)
-  spike.eventually(lambda:not command('gui','rdp-inspect',rdp=0)['gnome_auto']['guards']['canvas_focus'])
   local=command('gui','chrome')
-  chord(65293)
-  large=spike.eventually(lambda:r if (r:=command('gui','chrome'))['window_height']>local['window_height']else False,8)
-  chord(65293)
-  spike.eventually(lambda:command('gui','chrome')['window_height']==local['window_height'],8)
+  for symbol,code in [(65360,0x47),(65293,0x1c)]:
+   baseline=len(keys());native_chord([65507,65513],symbol)
+   spike.eventually(lambda:len([k for k in keys()[baseline:]if k['code']==code])>=2)
+   assert [k['down']for k in keys()[baseline:]if k['code']==code]==[True,False]
+   assert command('gui','rdp-inspect',rdp=0)['gnome_auto']['guards']['canvas_focus']
+   assert command('gui','chrome')['window_height']==local['window_height']
   assert command('gui','rdp-inspect',rdp=0)['transport_id']==before['transport_id']
   command('gui','rdp-switch',rdp=0)
   # The same host-only tap rule applies after a live tab is moved to a new window.
@@ -851,7 +848,7 @@ try:
   assert command('gui','rdp-inspect',rdp=0)['transport_id']==before['transport_id']
   # Later RPC-only pointer cases must not inherit a live hover over the canvas.
   mutter_input('NotifyPointerMotionRelative',GLib.Variant('(dd)',(-10000.,-10000.)));time.sleep(.2)
-  return {'right_alt_tap_host_only':True,'altgr_chord_and_focus_cancel_balanced':True,'native_pointer_motion_and_button_chord':True,'detached_mapping_independent':True,'mapped_Ctrl_Shift_T_R_reach_authenticated_RDP_peer_balanced':True,'no_host_tab_or_sidebar_action':True,'real_GDK_key_events':True,'paste_key_down_up_balanced':True,'simultaneous_text_PNG_lazy_read_from_independent_GTK_peer':True,'Ctrl_Alt_V_and_Ctrl_Shift_V_forwarded':True,'Ctrl_Alt_Home_releases_remote_focus':True,'Ctrl_Alt_Enter_fullscreen_and_restore':True,'transport_preserved':True,'physical_keyboard':False}
+  return {'right_alt_tap_host_only':True,'altgr_chord_and_focus_cancel_balanced':True,'native_pointer_motion_and_button_chord':True,'detached_mapping_independent':True,'mapped_Ctrl_Shift_T_R_reach_authenticated_RDP_peer_balanced':True,'no_host_tab_or_sidebar_action':True,'real_GDK_key_events':True,'paste_key_down_up_balanced':True,'simultaneous_text_PNG_lazy_read_from_independent_GTK_peer':True,'Ctrl_Alt_V_and_Ctrl_Shift_V_forwarded':True,'Ctrl_Alt_Home_and_Ctrl_Alt_Enter_forwarded_without_host_action':True,'transport_preserved':True,'physical_keyboard':False}
  if mutter_input:case('RDP-NATIVE-HOST-SHORTCUTS',host_shortcuts)
 
  def pointer_drag():
