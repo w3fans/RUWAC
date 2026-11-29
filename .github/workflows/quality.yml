@@ -24,6 +24,11 @@ jobs:
           CANDIDATE: ${{ github.sha }}
         run: |
           if test -n "$PR_BASE"; then
+            if ! git cat-file -e "$PR_BASE:engineering/verify.py"; then
+              python3 -c 'import json, os; print(json.dumps({"PASS": False, "candidate": os.environ["CANDIDATE"], "verifier": os.environ["PR_BASE"], "errors": ["BOOTSTRAP_REVIEW: no reviewed engineering policy on the base"]}))' > "$RUNNER_TEMP/engineering-policy.json"
+              echo 'Independent bootstrap review is required before the new verification policy can be trusted.'
+              exit 1
+            fi
             mkdir "$RUNNER_TEMP/trusted-policy"
             git archive "$PR_BASE" engineering | tar -x -C "$RUNNER_TEMP/trusted-policy"
             python3 "$RUNNER_TEMP/trusted-policy/engineering/verify.py" check --base "$PR_BASE" --candidate "$CANDIDATE" --report "$RUNNER_TEMP/engineering-policy.json"
