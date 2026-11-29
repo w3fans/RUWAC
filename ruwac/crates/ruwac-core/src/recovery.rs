@@ -62,7 +62,14 @@ impl Pane {
             .as_ref()
             .is_none_or(|(saved, _)| *saved != epoch)
         {
-            self.checkpoint = Some((epoch, Arc::new(self.term.checkpoint_archive())));
+            let previous = self
+                .checkpoint
+                .as_ref()
+                .map(|(_, archive)| archive.as_ref());
+            self.checkpoint = Some((
+                epoch,
+                Arc::new(self.term.checkpoint_archive_reusing(previous)),
+            ));
         }
         Arc::clone(&self.checkpoint.as_ref().unwrap().1)
     }

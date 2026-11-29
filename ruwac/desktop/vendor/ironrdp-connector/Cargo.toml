@@ -65,7 +65,7 @@ features = ["std"]
 version = "0.8"
 
 [dependencies.picky]
-version = "=7.0.0-rc.25"
+version = "=7.0.0-rc.26"
 
 [dependencies.picky-asn1-der]
 version = "0.5"
@@ -78,7 +78,7 @@ version = "0.9"
 features = ["std"]
 
 [dependencies.sspi]
-version = "0.21"
+version = "0.22"
 
 [dependencies.tracing]
 version = "0.1"

@@ -263,6 +263,46 @@ impl HistorySnapshot {
     }
 }
 
+// History row tokens point into the previous immutable primary checkpoint.
+// Widening or reusing a grid row clears its token before mutation.
+struct CheckpointHistory<'a> {
+    epoch: u64,
+    previous: Option<(u64, &'a [(String, bool)])>,
+}
+
+fn checkpoint_epoch_token(epoch: u64) -> Option<u64> {
+    // Reserve zero for rows without a token. Never recycle an epoch token.
+    (epoch < (u64::MAX >> 16)).then(|| (epoch + 1) << 16)
+}
+
+impl<'a> CheckpointHistory<'a> {
+    fn new(epoch: u64, previous: Option<&'a Archive>) -> Option<Self> {
+        let epoch = checkpoint_epoch_token(epoch)?;
+        let previous = previous.and_then(|archive| {
+            let previous_epoch = checkpoint_epoch_token(archive.epoch)?;
+            if previous_epoch >= epoch {
+                return None;
+            }
+            let history = match &archive.primary {
+                Some(primary) => &primary.history,
+                None if archive.grid["alternate_screen"] != true => &archive.history,
+                None => return None,
+            };
+            Some((previous_epoch, history.as_slice()))
+        });
+        Some(Self { epoch, previous })
+    }
+
+    fn row(&self, token: u64) -> Option<&(String, bool)> {
+        let (epoch, history) = self.previous?;
+        if token & !u64::from(u16::MAX) != epoch {
+            return None;
+        }
+        let offset = usize::from(token as u16) + 1;
+        history.get(history.len().checked_sub(offset)?)
+    }
+}
+
 pub struct Terminal {
     archived: Option<Archive>,
     term: Term<Events>,
@@ -401,13 +441,17 @@ impl Terminal {
     /// Persist canonical cells/text, never raw terminal escape sequences or input.
     /// Each pane gets a bounded tail; truncation is explicit on restored history.
     pub fn archive(&self) -> Archive {
-        self.archive_encoded(false)
+        self.archive_encoded(false, None)
     }
     /// Compact durable grids; canonical state and the public render format stay unchanged.
     pub fn checkpoint_archive(&self) -> Archive {
-        self.archive_encoded(true)
+        self.archive_encoded(true, None)
     }
-    fn archive_encoded(&self, compact: bool) -> Archive {
+    /// Reuse rows from the previous checkpoint of this terminal.
+    pub fn checkpoint_archive_reusing(&self, previous: Option<&Archive>) -> Archive {
+        self.archive_encoded(true, CheckpointHistory::new(self.history_epoch, previous))
+    }
+    fn archive_encoded(&self, compact: bool, reuse: Option<CheckpointHistory<'_>>) -> Archive {
         if let Some(a) = &self.archived {
             let mut archive = a.clone();
             archive.epoch = self.history_epoch;
@@ -420,8 +464,13 @@ impl Terminal {
             return archive;
         }
         let alternate = self.term.mode().contains(TermMode::ALT_SCREEN);
-        let mut active =
-            self.archive_grid_encoded(self.term.grid(), alternate, 512 * 1024, compact);
+        let mut active = self.archive_grid_with_history(
+            self.term.grid(),
+            alternate,
+            512 * 1024,
+            compact,
+            if alternate { None } else { reuse.as_ref() },
+        );
         if alternate {
             // Read the actual hidden canonical grid; no buffer swap, parser replay
             // or second live model. The text budget is shared by both buffers.
@@ -430,11 +479,12 @@ impl Terminal {
                 .iter()
                 .map(|(row, _)| row.len())
                 .sum::<usize>();
-            let primary = self.archive_grid_encoded(
+            let primary = self.archive_grid_with_history(
                 self.term.primary_grid(),
                 false,
                 (512_usize * 1024).saturating_sub(used),
                 compact,
+                reuse.as_ref(),
             );
             active.primary = Some(PrimaryArchive::from_archive(primary));
         }
@@ -467,6 +517,16 @@ impl Terminal {
         budget: usize,
         compact: bool,
     ) -> Archive {
+        self.archive_grid_with_history(g, alternate, budget, compact, None)
+    }
+    fn archive_grid_with_history(
+        &self,
+        g: &Grid<Cell>,
+        alternate: bool,
+        budget: usize,
+        compact: bool,
+        reuse: Option<&CheckpointHistory<'_>>,
+    ) -> Archive {
         let top = g.topmost_line().0;
         let bottom = g.bottommost_line().0;
         let mut history = Vec::new();
@@ -476,27 +536,36 @@ impl Terminal {
         // terminal-width allocation in every checkpoint.
         let mut row = String::with_capacity(self.cols as usize);
         for r in (top..=bottom).rev().take(50000) {
-            row.clear();
-            for c in 0..self.cols as usize {
-                let cell = &g[Point::new(Line(r), Column(c))];
-                if !cell
-                    .flags
-                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
-                {
-                    row.push(if cell.c == '\t' { ' ' } else { cell.c });
-                    if let Some(z) = cell.zerowidth() {
-                        row.extend(z.iter());
+            let cells = &g[Line(r)];
+            let rows = reuse.filter(|_| r < 0);
+            let prior = rows.and_then(|reuse| reuse.row(cells.checkpoint_token()));
+            let (text, wrap) = if let Some((text, wrap)) = prior {
+                (text.as_str(), *wrap)
+            } else {
+                row.clear();
+                for cell in &cells[..Column(self.cols as usize)] {
+                    if !cell
+                        .flags
+                        .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                    {
+                        row.push(if cell.c == '\t' { ' ' } else { cell.c });
+                        if let Some(z) = cell.zerowidth() {
+                            row.extend(z.iter());
+                        }
                     }
                 }
-            }
-            let wrap = g[Point::new(Line(r), Column(self.cols as usize - 1))]
-                .flags
-                .contains(Flags::WRAPLINE);
-            let text = if wrap { row.as_str() } else { row.trim_end() };
+                let wrap = cells[Column(self.cols as usize - 1)]
+                    .flags
+                    .contains(Flags::WRAPLINE);
+                (if wrap { row.as_str() } else { row.trim_end() }, wrap)
+            };
             if bytes + text.len() > budget {
                 break;
             }
             bytes += text.len();
+            if let Some(rows) = rows {
+                cells.set_checkpoint_token(rows.epoch | history.len() as u64);
+            }
             history.push((text.to_owned(), wrap));
         }
         history.reverse();
@@ -1833,6 +1902,77 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn checkpoint_history_reuse_matches_fresh_encoding_after_reflow_reset_and_buffer_switch() {
+        let mut t = Terminal::new(8, 67);
+        t.term.set_options(Config {
+            scrolling_history: 174,
+            osc52: Osc52::CopyPaste,
+            ..Config::default()
+        });
+        for line in 0..170 {
+            t.feed(format!("{line} name\t界 e\u{301}\r\n").as_bytes());
+        }
+        let mut previous = t.checkpoint_archive_reusing(None);
+        assert_ne!(t.term.grid()[Line(-12)].checkpoint_token(), 0);
+        for step in 0..120 {
+            let clean = |t: &Terminal, snapshot: &Archive| {
+                assert_eq!(
+                    serde_json::to_vec(snapshot).unwrap(),
+                    serde_json::to_vec(&t.checkpoint_archive()).unwrap(),
+                    "mutation step {step}"
+                );
+            };
+            match step % 12 {
+                0 => {
+                    assert!(
+                        CheckpointHistory::new(t.history_epoch + 1, Some(&previous))
+                            .unwrap()
+                            .row(t.term.primary_grid()[Line(-1)].checkpoint_token())
+                            .is_some()
+                    );
+                    for _ in 0..20 {
+                        t.feed(b"scrolling\r\n");
+                    }
+                }
+                1 => {
+                    t.feed(b"\x1b[?1049hALT\r\n\x1b[38;2;2;3;4m");
+                }
+                2 => t.resize(10, 19),
+                3 => {
+                    t.feed(b"\x1b[?1049l");
+                }
+                4 => t.resize(7, 70),
+                5 => {
+                    t.feed(b"\x1b[3J\x1b[2J");
+                }
+                6 => {
+                    for line in 0..100 {
+                        t.feed(format!("{line} text\r\n").as_bytes());
+                    }
+                }
+                7 => {
+                    t.feed(b"\x1b[1;4r\x1b[1;1H\x1b[12S\x1b[3T\x1b[r");
+                }
+                8 => t.resize(13, 70),
+                9 => {
+                    t.feed(b"\x1bc");
+                }
+                10 => {
+                    for line in 0..100 {
+                        t.feed(format!("{line} refill\r\n").as_bytes());
+                    }
+                }
+                _ => {
+                    t.feed(b"\x1b[1;1H\x1b[2K");
+                }
+            }
+            let next = t.checkpoint_archive_reusing(Some(&previous));
+            clean(&t, &next);
+            previous = next;
+        }
+    }
+
     #[test]
     fn compact_unique_cells_keep_plain_encoding() {
         let mut t = Terminal::new(4, 20);

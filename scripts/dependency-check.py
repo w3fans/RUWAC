@@ -33,11 +33,30 @@ def verify_vendor():
   if raw.is_symlink():raise ValueError('Terminal library symlink: '+name)
   path=raw.resolve()
   if not path.is_relative_to(base.resolve()) or path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest()!=digest:raise ValueError('Terminal library checksum changed: '+name)
- return {'crate':d['crate'],'version':d['version'],'registry_archive_sha256':d['registry_archive_sha256'],'verified_library_files':len(expected),'patch':'Read-only canonical primary_grid accessor; no parser/mutation replacement'}
+ return {'crate':d['crate'],'version':d['version'],'registry_archive_sha256':d['registry_archive_sha256'],'verified_library_files':len(expected),'patch':'Read-only primary_grid accessor and transient checkpoint row tokens'}
 def main():
  p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);a=p.parse_args()
- result={'connector_source':verify_connector(),'pdu_source':verify_pdu(),'graphics_sources':verify_graphics(),'terminal_library_source':verify_vendor(),'headless':inspect('headless',ROOT/'ruwac/Cargo.toml'),'desktop':inspect('desktop',ROOT/'ruwac/desktop/Cargo.toml'),'scope':'Locked declaration/checksum and graphical-dependency exclusion checks; not legal approval, binary notice clearance or a vulnerability scan'}
+ result={'connector_source':verify_connector(),'acceptor_source':verify_acceptor(),'pdu_source':verify_pdu(),'graphics_sources':verify_graphics(),'terminal_library_source':verify_vendor(),'headless':inspect('headless',ROOT/'ruwac/Cargo.toml'),'desktop':inspect('desktop',ROOT/'ruwac/desktop/Cargo.toml'),'scope':'Locked declaration/checksum and graphical-dependency exclusion checks; not legal approval, binary notice clearance or a vulnerability scan'}
  a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(json.dumps(result,indent=2)+'\n');print('Dependency declarations and headless graph PASS',flush=True)
+def verify_acceptor():
+ base=ROOT/'ruwac/desktop/vendor/ironrdp-acceptor';d=json.loads((base/'UPSTREAM.json').read_text())
+ if (d['crate'],d['version'],d['registry_archive_sha256'])!=('ironrdp-acceptor','0.10.0','30885a3bdbd0fcf2b9aa27ae9298d8858b9e101c4ac795d3d47ff917efaee63f'):
+  raise ValueError('Unexpected RDP test-peer provenance')
+ original={row['file']:row['sha256'] for row in d['original_files']}
+ patched={row['file']:row['sha256'] for row in d['patched_files']}
+ expected=original|patched
+ actual={str(p.relative_to(base)) for p in base.rglob('*') if p.is_file() and p.name!='UPSTREAM.json'}
+ if len(original)!=len(d['original_files']) or len(patched)!=len(d['patched_files']):
+  raise ValueError('Duplicate RDP test-peer provenance entry')
+ if set(expected)!=actual or set(patched)!={'src/credssp.rs'}:
+  raise ValueError('RDP test-peer file inventory changed')
+ for name, digest in expected.items():
+  path=base/name
+  if path.is_symlink() or not path.resolve().is_relative_to(base.resolve()):
+   raise ValueError('Unsafe RDP test-peer source: '+name)
+  if hashlib.sha256(path.read_bytes()).hexdigest()!=digest:
+   raise ValueError('RDP test-peer checksum changed: '+name)
+ return {'version':d['version'],'verified_library_files':len(expected),'patch':d['patch']}
 def verify_connector():
  base=ROOT/'ruwac/desktop/vendor/ironrdp-connector';d=json.loads((base/'UPSTREAM.json').read_text())
  if d['crate']!='ironrdp-connector' or d['version']!='0.10.0' or d['modified_files']!=['Cargo.toml','src/connection.rs','src/connection_finalization.rs','src/credssp.rs','src/lib.rs']:raise ValueError('Unexpected connector patch provenance')

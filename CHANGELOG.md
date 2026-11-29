@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v0.4.92 — 2026-11-29 — Stable source release
+
+- Reuse unchanged scrollback when assembling recovery checkpoints, reducing
+  occasional typing stalls in busy sessions with long history.
+- Update the RDP authentication dependencies to use curve25519-dalek 5.1.0,
+  which fixes RUSTSEC-2026-0620.
+
 ## v0.4.91 — 2026-11-29 — Stable source release
 
 - Acknowledge newer render revisions when the visible terminal is unchanged,

@@ -2,6 +2,7 @@
 
 use std::cmp::{max, min};
 use std::ops::{Index, IndexMut, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::{ptr, slice};
 
 #[cfg(feature = "serde")]
@@ -12,7 +13,7 @@ use crate::index::Column;
 use crate::term::cell::ResetDiscriminant;
 
 /// A row in the grid.
-#[derive(Default, Clone, Debug)]
+#[derive(Default, Debug)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Row<T> {
     inner: Vec<T>,
@@ -22,6 +23,17 @@ pub struct Row<T> {
     /// This is the upper bound on the number of elements in the row, which have been modified
     /// since the last reset. All cells after this point are guaranteed to be equal.
     pub(crate) occ: usize,
+
+    // A checkpoint reader may mark unchanged history rows by archive epoch
+    // and index. This associates no additional text allocation with the row.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    checkpoint_token: AtomicU64,
+}
+
+impl<T: Clone> Clone for Row<T> {
+    fn clone(&self) -> Self {
+        Self::from_vec(self.inner.clone(), self.occ)
+    }
 }
 
 impl<T: PartialEq> PartialEq for Row<T> {
@@ -52,7 +64,7 @@ impl<T: Default> Row<T> {
             inner.set_len(columns);
         }
 
-        Row { inner, occ: 0 }
+        Row::from_vec(inner, 0)
     }
 
     /// Increase the number of columns in the row.
@@ -114,7 +126,23 @@ impl<T: Default> Row<T> {
 impl<T> Row<T> {
     #[inline]
     pub fn from_vec(vec: Vec<T>, occ: usize) -> Row<T> {
-        Row { inner: vec, occ }
+        Row {
+            inner: vec,
+            occ,
+            checkpoint_token: AtomicU64::new(0),
+        }
+    }
+
+    pub fn checkpoint_token(&self) -> u64 {
+        self.checkpoint_token.load(Ordering::Relaxed)
+    }
+
+    pub fn set_checkpoint_token(&self, token: u64) {
+        self.checkpoint_token.store(token, Ordering::Relaxed);
+    }
+
+    pub(crate) fn clear_checkpoint_token(&mut self) {
+        *self.checkpoint_token.get_mut() = 0;
     }
 
     #[inline]

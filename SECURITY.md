@@ -20,6 +20,8 @@ The control protocol uses private Unix sockets and same-UID peer checks. Process
 
 ## Known dependency findings
 
+The v0.4.92 desktop lockfile resolves `curve25519-dalek` to 5.1.0, the upstream fix for RUSTSEC-2026-0620. The connector uses updated SSPI and Picky dependencies. The same CredSSP request-sizing API is exercised by the pinned RDP test peer. [Upstream advisory and fix](https://github.com/dalek-cryptography/curve25519-dalek/issues/934)
+
 The v0.4.89 desktop lockfile includes `rsa 0.10.0-rc.18` through IronRDP's `picky` and `sspi` dependencies. RustSec lists stable RSA 0.10.0 and later as patched for its timing advisory. Published versions of the relevant upstream dependencies still pin the affected release candidate, so RUWAC's desktop audit reports the advisory and the stable-security gate remains open. The default desktop uses password-based RDP sign-in. That limits the configured authentication modes, and whole-binary reachability remains unverified. [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) · [Dependency assessment](spec/RUWAC_DEPENDENCY_SECURITY.md)
 
 The v0.4.89 desktop scan also reports maintenance warnings for `pin-utils` and `rustls-pemfile`. The unsuppressed headless scan was clean on the same advisory snapshot. [Release advisory results](https://github.com/w3fans/RUWAC/actions/runs/46253988066/job/141318356665)
