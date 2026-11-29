@@ -15,6 +15,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--root', type=Path, default=Path.cwd())
     p.add_argument('--binary', type=Path, required=True)
+    p.add_argument('--binary-source', required=True, help='Git commit identified by the binary provenance')
+    p.add_argument('--toolchain', required=True, help='Toolchain recorded in the build receipt')
     p.add_argument('--evidence', type=Path, required=True)
     p.add_argument('--repeats', type=int, choices=range(3, 11), default=3)
     p.add_argument('--keys', type=int, choices=range(60, 501), default=120,
@@ -30,12 +32,13 @@ def main():
     digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
     harness = {str(path.relative_to(root)):digest(path) for path in sources}
     binary_hash = digest(binary)
-    commit = git(root,'rev-parse','HEAD').decode().strip()
+    harness_commit = git(root,'rev-parse','HEAD').decode().strip()
+    commit = git(root,'rev-parse','--verify',a.binary_source+'^{commit}').decode().strip()
     dirty = bool(git(root, 'status','--porcelain'))
     cpu = next((line.split(':',1)[1].strip() for line in Path('/proc/cpuinfo').read_text().splitlines()
                 if line.startswith('model name')), platform.machine())
     identity = {'cpu':cpu,'kernel':platform.release(),'os':platform.platform(),'python':platform.python_version(),
-                'harness':harness,'workload':{'topologies':'ruwac','keys':a.keys,'panes':1,'pacing':'active'}}
+                'toolchain':a.toolchain,'harness':harness,'workload':{'topologies':'ruwac','keys':a.keys,'panes':1,'pacing':'active'}}
     rows = []
     for n in range(a.repeats):
         evidence = out/f'run-{n+1}'
@@ -53,7 +56,7 @@ def main():
                      'fixture_cpu_seconds':report['fixture_cpu_seconds'],'benchmark_sha256':digest(receipt)})
     if binary_hash != digest(binary) or harness != {str(path.relative_to(root)):digest(path) for path in sources}:
         raise ValueError('Benchmark inputs changed during measurement')
-    result = {'identity':identity,'source':{'commit':commit,'dirty':dirty},'artifact_sha256':binary_hash,'runs':rows}
+    result = {'identity':identity,'source':{'binary_commit':commit,'harness_commit':harness_commit,'dirty_harness':dirty},'artifact_sha256':binary_hash,'runs':rows}
     (out/'measurements.json').write_text(json.dumps(result,indent=2)+'\n')
 
 

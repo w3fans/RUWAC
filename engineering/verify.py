@@ -171,12 +171,14 @@ def main():
     check.add_argument('--report', type=Path)
     check.add_argument('--mode', choices=('review', 'integrated'), default='review')
     suite = actions.add_parser('run')
-    suite.add_argument('suite', choices=('fast', 'headless'))
+    suite.add_argument('suite')
     suite.add_argument('--binary', type=Path)
+    suite.add_argument('--binary-source', help='Full Git commit bound to the binary, when different from the test checkout')
     suite.add_argument('--evidence', type=Path, required=True)
     perf = actions.add_parser('performance')
     perf.add_argument('reference', type=Path)
     perf.add_argument('candidate', type=Path)
+    perf.add_argument('--report', type=Path)
     a = p.parse_args()
     root, policy = a.root.resolve(), a.policy.resolve()
     if a.action == 'check':
@@ -197,15 +199,20 @@ def main():
         evidence = a.evidence.resolve()
         if evidence == root or root in evidence.parents:
             raise ValueError('Keep evidence outside the source tree')
-        if a.suite=='headless' and not a.binary:
-            p.error('headless requires --binary')
+        specification = json.loads((policy/'engineering/policy.json').read_text())
+        if a.suite not in specification['suites']:
+            p.error('Unknown suite: '+a.suite)
+        if not a.binary and any('{binary}' in arg for name in specification['suites'][a.suite]
+                                for arg in specification['checks'][name]['argv']):
+            p.error('This suite requires --binary')
         evidence.mkdir(mode=0o700)
         binary = a.binary.resolve(strict=True) if a.binary else None
         before = sha(binary.read_bytes()) if binary else None
         source = {'commit': git(root,'rev-parse','HEAD').decode().strip(),
                   'dirty': bool(git(root,'status','--porcelain','--untracked-files=normal'))}
         outcome = run_suite(root, policy, a.suite, binary, evidence)
-        outcome.update(source=source, verifier_sha256=sha(Path(__file__).read_bytes()),
+        binary_source = git(root,'rev-parse','--verify',a.binary_source+'^{commit}').decode().strip() if a.binary_source else None
+        outcome.update(source=source, binary_source=binary_source, verifier_sha256=sha(Path(__file__).read_bytes()),
                        policy_sha256=sha((policy/'engineering/policy.json').read_bytes()),
                        environment={'platform': platform.platform(),'machine':platform.machine(),
                                     'python':platform.python_version()}, artifact_sha256=before)
@@ -214,9 +221,12 @@ def main():
         (evidence/'results.json').write_text(json.dumps(outcome, indent=2)+'\n')
     else:
         data = json.loads((policy/'engineering/policy.json').read_text())
-        metrics = median_regressions(json.loads(a.reference.read_text()),json.loads(a.candidate.read_text()),
-                                     data['performance'])
-        outcome = {'PASS': all(row['PASS'] for row in metrics.values()), 'metrics': metrics}
+        reference, candidate = [json.loads(path.read_text()) for path in (a.reference, a.candidate)]
+        metrics = median_regressions(reference,candidate,data['performance'])
+        outcome = {'PASS': all(row['PASS'] for row in metrics.values()), 'metrics': metrics,
+                   'environment_and_workload': reference['identity'],
+                   'input_sha256': {'reference':sha(a.reference.read_bytes()),'candidate':sha(a.candidate.read_bytes())},
+                   'verifier_sha256':sha(Path(__file__).read_bytes())}
     if getattr(a,'report',None):
         a.report.write_text(json.dumps(outcome,indent=2)+'\n')
     print(json.dumps(outcome,sort_keys=True))

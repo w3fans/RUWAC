@@ -230,6 +230,25 @@
       "recovery",
       "history",
       "agent"
+    ],
+    "full": [
+      "inventory",
+      "privacy",
+      "portable",
+      "updates",
+      "release",
+      "protocol",
+      "policy-fixtures",
+      "protocol-live",
+      "pty",
+      "focus",
+      "screen",
+      "paste",
+      "mouse",
+      "styles",
+      "recovery",
+      "history",
+      "agent"
     ]
   },
   "behaviors": [
