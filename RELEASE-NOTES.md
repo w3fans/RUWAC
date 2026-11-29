@@ -1,7 +1,7 @@
-RUWAC v0.4.87 release changes.
+RUWAC v0.4.88 release changes.
 
-- Retire empty older engines automatically when routing new local work. Engines
-  with running terminals, saved sessions, attached clients or a desktop
-  endpoint remain available.
+- Make smart-card authentication optional in the RDP connector. The desktop
+  uses password sign-in and leaves it disabled, removing the unused
+  `winscard` and `heapless` dependencies. The separate RSA advisory remains.
 
 See README.md and the acceptance documentation for qualification scope and dependency advisories.

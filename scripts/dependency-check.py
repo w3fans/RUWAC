@@ -40,11 +40,11 @@ def main():
  a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(json.dumps(result,indent=2)+'\n');print('Dependency declarations and headless graph PASS',flush=True)
 def verify_connector():
  base=ROOT/'ruwac/desktop/vendor/ironrdp-connector';d=json.loads((base/'UPSTREAM.json').read_text())
- if d['crate']!='ironrdp-connector' or d['version']!='0.10.0' or d['modified_files']!=['src/connection.rs','src/connection_finalization.rs','src/lib.rs']:raise ValueError('Unexpected connector patch provenance')
+ if d['crate']!='ironrdp-connector' or d['version']!='0.10.0' or d['modified_files']!=['Cargo.toml','src/connection.rs','src/connection_finalization.rs','src/credssp.rs','src/lib.rs']:raise ValueError('Unexpected connector patch provenance')
  for name,digest in d['files'].items():
   path=base/name
   if not path.resolve().is_relative_to(base.resolve()) or path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest()!=digest:raise ValueError('Connector source checksum changed: '+name)
- return {'crate':d['crate'],'version':d['version'],'registry_archive_sha256':d['crate_sha256'],'verified_files':len(d['files']),'modified_files':d['modified_files'],'scope':'Connect-time bandwidth reply, opt-in EGFX/RDSTLS same-endpoint handover and credential diagnostic redaction; existing CredSSP/crypto preserved'}
+ return {'crate':d['crate'],'version':d['version'],'registry_archive_sha256':d['crate_sha256'],'verified_files':len(d['files']),'modified_files':d['modified_files'],'scope':'Connect-time bandwidth reply, opt-in EGFX/RDSTLS same-endpoint handover, credential diagnostic redaction and opt-in smart-card CredSSP'}
 def verify_graphics():
  result=[]
  for name,version,commit in [('egfx','0.3.0','e4143f26306a6639a889d80c1c484ca69c365a8f'),('graphics','0.9.0','e4143f26306a6639a889d80c1c484ca69c365a8f'),('session','0.11.0','11a0810cfbbabd8b8023875a05e3041216d4b01b')]:

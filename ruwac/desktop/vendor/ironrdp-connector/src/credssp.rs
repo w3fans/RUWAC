@@ -1,10 +1,14 @@
 use ironrdp_core::{WriteBuf, other_err};
 use ironrdp_pdu::{PduHint, nego};
+#[cfg(feature = "smartcard")]
 use picky::key::PrivateKey;
+#[cfg(feature = "smartcard")]
 use picky_asn1_x509::{Certificate, ExtensionView, GeneralName, oids};
+#[cfg(feature = "smartcard")]
+use sspi::Secret;
+use sspi::Username;
 use sspi::credssp::{self, ClientState, CredSspClient};
 use sspi::generator::{Generator, NetworkRequest};
-use sspi::{Secret, Username};
 use tracing::debug;
 
 use crate::{
@@ -109,6 +113,7 @@ impl CredsspSequence {
                 }
                 .into()
             }
+            #[cfg(feature = "smartcard")]
             Credentials::SmartCard { pin, config } => match config {
                 Some(config) => {
                     let cert: Certificate = picky_asn1_der::from_bytes(&config.certificate)
@@ -136,6 +141,10 @@ impl CredsspSequence {
                     return Err(general_err!("smart card configuration missing"));
                 }
             },
+            #[cfg(not(feature = "smartcard"))]
+            Credentials::SmartCard { .. } => {
+                return Err(general_err!("smart card authentication is disabled in this build"));
+            }
         };
 
         let server_name = server_name.into_inner();
@@ -241,10 +250,12 @@ impl CredsspSequence {
     }
 }
 
+#[cfg(feature = "smartcard")]
 fn extract_user_name(cert: &Certificate) -> Option<String> {
     cert.tbs_certificate.subject.find_common_name().map(ToString::to_string)
 }
 
+#[cfg(feature = "smartcard")]
 fn extract_user_principal_name(cert: &Certificate) -> Option<String> {
     cert.extensions()
         .iter()

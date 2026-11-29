@@ -43,6 +43,7 @@ resolver = "2"
 default = []
 qoi = ["ironrdp-pdu/qoi"]
 qoiz = ["ironrdp-pdu/qoiz"]
+smartcard = ["sspi/scard"]
 
 [lib]
 name = "ironrdp_connector"
@@ -78,7 +79,6 @@ features = ["std"]
 
 [dependencies.sspi]
 version = "0.21"
-features = ["scard"]
 
 [dependencies.tracing]
 version = "0.1"

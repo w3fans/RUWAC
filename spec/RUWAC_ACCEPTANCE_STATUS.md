@@ -1,5 +1,30 @@
 # RUWAC acceptance status
 
+## Published reconciliation — v0.4.87, 2026-11-29
+
+Release v0.4.87, commit `db54aca7d85568fe1a01594e84bed55fbe395b59`, passed
+all 19 required release gates and 31 engine lifecycle checks. The new
+retirement path checks for sessions and attached clients inside the daemon
+and preserves engines that have a desktop endpoint. Existing engines can
+continue serving their terminals across a package update. The verified Fedora
+45 rollout preserved the old engine and all five original terminal processes,
+including their process start times.
+[GitHub release](https://github.com/w3fans/RUWAC/releases/tag/v0.4.87)
+
+The 18 published GitHub files matched their digests and all six artifact
+attestations verified. COPR published both RPMs for Fedora 43, 44, 45, and
+Rawhide. The portable CLI passed tests in Debian 12/13 and Ubuntu 22.04/24.04
+containers. Acceptance on Proxmox hardware remains pending.
+[COPR build](https://copr.fedorainfracloud.org/coprs/zvegelj/ruwac/build/11405310/)
+
+An isolated one-pane comparison measured 200 local key echoes per frontend.
+Medians were 3.01 ms for RUWAC, 0.25 ms for Screen, and 0.36 ms for tmux.
+Physical GTK, RDP, and network latency are outside this measurement. The
+desktop advisory job still reported the RSA vulnerability and eight
+`heapless` warnings. Physical clipboard, GNOME handover, and the external
+Windows matrix remain separate acceptance scopes.
+[Advisory results](https://github.com/w3fans/RUWAC/actions/runs/46237076489/job/141265368189)
+
 ## Published reconciliation — v0.4.81, 2026-11-15
 
 [v0.4.81](https://github.com/w3fans/RUWAC/releases/tag/v0.4.81), commit

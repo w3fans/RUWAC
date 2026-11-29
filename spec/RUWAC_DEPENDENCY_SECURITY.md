@@ -1,5 +1,22 @@
 # RUWAC dependency security assessment
 
+## Desktop smart-card dependency candidate — 2026-11-29
+
+The v0.4.87 desktop lockfile pulls `heapless 0.7.17` through SSPI's
+smart-card feature, `winscard` and `iso7816`. The desktop creates
+username/password RDP credentials. The candidate makes the vendored
+connector's smart-card feature opt-in, retaining the upstream implementation
+when enabled. The standard desktop build leaves it disabled and explicitly
+rejects smart-card credentials if a caller supplies them.
+
+An unsuppressed audit of both lockfiles using advisory database commit
+`3eebb903ba6c43f60c57dc0e15fa61eef06231d1` found that the candidate removes the
+eight `heapless` warnings and the `atomic-polyfill` maintenance warning.
+`RUSTSEC-2023-0071` remains through SSPI and Picky. The `pin-utils` and
+`rustls-pemfile` maintenance warnings also remain.
+
+## RSA dependency status
+
 RSA advisory update (2026-11-09): RustSec now marks
 [RUSTSEC-2023-0071](https://github.com/rustsec/advisory-db/blob/main/crates/rsa/RUSTSEC-2023-0071.md)
 patched in stable `rsa >= 0.10.0` (published 2026-11-08). RUWAC's desktop lockfile

@@ -1,6 +1,8 @@
 # GNOME connection compatibility
 
-Pinned IronRDP connector 0.10.0, MIT OR Apache-2.0. Archive identity and shipped file hashes are recorded in UPSTREAM.json. Existing CredSSP and cryptographic implementations are preserved.
+Pinned IronRDP connector 0.10.0, MIT OR Apache-2.0. Archive identity and shipped file hashes are recorded in UPSTREAM.json.
+
+The connector's `smartcard` feature enables SSPI smart-card support and the upstream smart-card CredSSP branch. RUWAC uses password credentials and leaves this feature off. A connector built without it rejects smart-card credentials explicitly. The password CredSSP implementation is preserved.
 
 RUWAC answers connect-time Bandwidth Measure Stop with measured elapsed time and byte count, following MS-RDPBCGR 2.2.14.2.2. A Stop without Start is rejected; measurement state resets per connection. Continuous measurement remains the active-session layer responsibility.
 
