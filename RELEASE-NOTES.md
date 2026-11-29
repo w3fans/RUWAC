@@ -1,6 +1,6 @@
-RUWAC v0.4.89 release changes.
+RUWAC v0.4.90 release changes.
 
-- Reduce terminal redraw traffic by emitting the title, status bar, pane
-  dividers and mouse mode only when they change or a full repaint is needed.
+- Preserve the default engine while its desktop is open, including when
+  only RDP tabs are active. New terminals can start on the updated engine.
 
 See README.md and the acceptance documentation for qualification scope and dependency advisories.

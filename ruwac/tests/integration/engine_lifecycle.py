@@ -219,6 +219,23 @@ try:
     names = {s['name'] for s in Client(sock).call('session.list')}
     check('retired engine history is readable on the new engine', {'old-history', 'fresh'} <= names)
 
+    # An RDP-only desktop can have no PTYs or terminal attachments, but
+    # its GUI control endpoint is still associated with the old engine.
+    env, sock = world('route-gui')
+    desktop_old = serve(older, sock, env)
+    with sk.socket(sk.AF_UNIX) as endpoint:
+        endpoint.bind(str(sock.with_suffix('.gui.sock')))
+        endpoint.listen()
+        made = json.loads(cli(env, 'session', 'create', '--name', 'fresh', '--json').stdout)['result']
+        check('automatic retirement preserves the default engine with a desktop endpoint',
+              desktop_old.poll() is None and raw(sock, 'version')[1]['package'] == version(older))
+        sibling = sock.parent / f'engine-{own}.sock'
+        check('new work uses the updated sibling beside the desktop engine',
+              any(s['id'] == made['session'] for s in Client(sibling).call('session.list')))
+    Client(sibling).call('daemon.stop')
+    Client(sock).call('daemon.stop')
+    desktop_old.wait(timeout=10)
+
     # A current route retires an empty sibling while leaving saved sessions
     # discoverable on another old sibling.
     env, sock = world('route-cleanup')

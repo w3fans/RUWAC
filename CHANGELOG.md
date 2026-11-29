@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.4.90 — 2026-11-29 — Stable source release
+
+- Preserve the default engine while its desktop is open, including when
+  only RDP tabs are active. New terminals can start on the updated engine.
+
 ## v0.4.89 — 2026-11-29 — Stable source release
 
 - Reduce terminal redraw traffic by emitting the title, status bar, pane

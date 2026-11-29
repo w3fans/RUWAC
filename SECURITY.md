@@ -1,6 +1,6 @@
 # Security policy
 
-RUWAC currently publishes engineering prereleases. The latest source prerelease is the maintained development baseline; older releases remain history. No production-stable support window or response-time guarantee is established.
+RUWAC publishes development patch releases for the current maintained baseline. Stable milestones have additional acceptance criteria. A production support window and response-time policy have yet to be established.
 
 ## Report a vulnerability
 
@@ -16,13 +16,13 @@ Maintainers assess reports privately, reproduce against isolated fixtures, prepa
 
 ## Current boundaries
 
-The control protocol uses private Unix sockets and same-UID peer checks; it is not a boundary against another process already acting as the same user. RDP and SSH trust must be verified explicitly. Credentials use Secret Service references rather than plaintext profile fields. Full external interoperability, adversarial protocol/clipboard soak, hardware acceptance and Fedora packaging qualification remain open in the product acceptance audit.
+The control protocol uses private Unix sockets and same-UID peer checks. Processes acting as the same user share that trust boundary. RDP and SSH require explicit endpoint trust. Profiles store references to Secret Service for credentials. Fedora COPR delivery is covered by the release checks. External interoperability, adversarial protocol and clipboard soak, and physical acceptance remain open. See the [acceptance status](spec/RUWAC_ACCEPTANCE_STATUS.md).
 
 ## Known dependency findings
 
-The desktop lockfile includes `rsa 0.10.0-rc.18` through IronRDP's `picky`/`sspi` authentication dependencies. [RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) reports private-key recovery through network-observable timing and lists no patched version. The dependency scan remains failing and no advisory exception is configured. This is a stable-security qualification blocker; a source prerelease is not a claim that it is resolved. Current client configuration uses explicit username/password credentials; that observation is not proof that all affected dependency paths are unreachable. Broader authentication-provider reachability analysis and an upstream fix or reviewed alternative remain necessary.
+The v0.4.89 desktop lockfile includes `rsa 0.10.0-rc.18` through IronRDP's `picky` and `sspi` dependencies. RustSec lists stable RSA 0.10.0 and later as patched for its timing advisory. Published versions of the relevant upstream dependencies still pin the affected release candidate, so RUWAC's desktop audit reports the advisory and the stable-security gate remains open. The default desktop uses password-based RDP sign-in. That limits the configured authentication modes, and whole-binary reachability remains unverified. [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) · [Dependency assessment](spec/RUWAC_DEPENDENCY_SECURITY.md)
 
-The scan also reports unmaintained `atomic-polyfill` and `rustls-pemfile` dependencies. Their presence is recorded for dependency maintenance; it is not treated as a clean advisory scan. The headless lockfile currently has no reported findings against the inspected advisory snapshot. New snapshots may change these results.
+The v0.4.89 desktop scan also reports maintenance warnings for `pin-utils` and `rustls-pemfile`. The unsuppressed headless scan was clean on the same advisory snapshot. [Release advisory results](https://github.com/w3fans/RUWAC/actions/runs/46253988066/job/141318356665)
 
 
 Public infrastructure privacy is separate from secret scanning. Publication checks

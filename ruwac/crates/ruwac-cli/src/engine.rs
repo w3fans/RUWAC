@@ -339,6 +339,11 @@ fn running_version(socket: &Path) -> Option<String> {
         .and_then(|v| v["package"].as_str().map(str::to_owned))
 }
 
+fn desktop_endpoint_absent(socket: &Path) -> bool {
+    fs::symlink_metadata(socket.with_extension("gui.sock"))
+        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+}
+
 fn newer(a: &str, b: &str) -> bool {
     let parse = |v: &str| -> Vec<u64> { v.split('.').filter_map(|n| n.parse().ok()).collect() };
     parse(a) > parse(b)
@@ -378,9 +383,10 @@ pub fn route_for_new_work(default: &Path) -> io::Result<std::path::PathBuf> {
         // A newer engine already serves the default: never downgrade new work.
         return Ok(default.to_path_buf());
     }
-    // An idle, safe-stop-capable older default engine is retired atomically;
-    // the replacement on the same socket keeps its ended history readable.
-    if describe_engine(default)["safe_stop"] == true
+    // Retire the default in place only when no desktop endpoint is present.
+    // The daemon checks for live terminals and attachments atomically.
+    if desktop_endpoint_absent(default)
+        && describe_engine(default)["safe_stop"] == true
         && call(default, "daemon.stopIfIdle", json!({})).is_ok()
     {
         wait_until_stopped(default);
@@ -388,7 +394,7 @@ pub fn route_for_new_work(default: &Path) -> io::Result<std::path::PathBuf> {
         super::startup::ensure(default)?;
         return route_to_running_engine(directory, default, own);
     }
-    // Busy or legacy: preserve it untouched and start the installed engine beside it.
+    // Start an independent installed engine when the existing one is preserved.
     let separate = start_separate(default)?;
     let socket = std::path::PathBuf::from(
         separate["engine"]["socket"]
@@ -402,8 +408,7 @@ fn route_to_running_engine(directory: &Path, socket: &Path, version: &str) -> io
     write_route(directory, socket, version)?;
     for other in engine_sockets(directory) {
         if other != socket
-            && fs::symlink_metadata(other.with_extension("gui.sock"))
-                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+            && desktop_endpoint_absent(&other)
             && let Some(old_version) = running_version(&other)
             && newer(version, &old_version)
         {
