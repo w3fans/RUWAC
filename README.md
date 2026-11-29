@@ -61,21 +61,20 @@ when reconnecting so engine restarts recover the same history. Checkpoint
 selection stays with that frontend/engine and is cleared from new PTY shells. A custom
 `RUWAC_STATE_FILE` must be unset before requesting a separate engine.
 
-To replace the **default** engine, deliberately close its terminal programs first,
-then use an external terminal (outside RUWAC):
+New local sessions can start on the updated engine while existing sessions stay
+on their original engine. To retire an old engine, close its terminals and
+detach its clients, then use an external terminal (outside RUWAC):
 
 ```sh
-ruwac engine status
-ruwac rpc daemon.stop --params '{}'
-# Wait until `ruwac engine status` reports running: false.
-ruwac start
-ruwac engine status
+ruwac engine show
+ruwac --socket /path/to/old-engine.sock engine stop
 ```
 
-Stopping the engine ends any terminal programs it still owns. Closing a GUI only
-detaches it, so reopening the GUI or creating another tab can reuse that older
-engine. Existing plain-text recovery checkpoints cannot recover discarded colors;
-new styled history requires a matching updated engine and GUI.
+Use the exact socket listed by `engine show`. Engines that support safe stop
+refuse while they still own live terminals or have attached clients. Closing a
+GUI only detaches its views. Existing plain-text recovery checkpoints cannot
+recover discarded colors. New styled history requires a matching updated engine
+and GUI.
 
 `ruwac --host HOST engine status` checks an updated remote CLI and its running
 engine through the existing verified SSH route. Older remote CLIs need updating

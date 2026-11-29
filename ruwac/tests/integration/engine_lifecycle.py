@@ -208,6 +208,12 @@ try:
 
     # 7. Concurrent new-work launches converge on one installed engine.
     env, sock = world('route-concurrent')
+    # Keep the panes live without executing the host's login scripts during the
+    # launch burst. Task-limit behavior is independent of engine routing.
+    shell = Path(env['HOME']) / 'fixture-shell'
+    shell.write_text('#!/bin/sh\nexec /bin/cat\n')
+    shell.chmod(0o700)
+    env['SHELL'] = str(shell)
     busy = serve(older, sock, env)
     live_shell(sock, 'busy')
     with concurrent.futures.ThreadPoolExecutor(12) as pool:
@@ -215,7 +221,9 @@ try:
     ok = [r for r in results if r.returncode == 0]
     engines = list(sock.parent.glob('engine-*.sock'))
     check('24 concurrent launches converge on one installed engine', len(engines) == 1 and len(ok) == 24 and busy.poll() is None,
-          [r.stderr[-200:] for r in results if r.returncode])
+          [(r.stdout[-300:], r.stderr[-200:]) for r in results if r.returncode])
+    check('the installed engine owns all 24 launched panes',
+          Client(engines[0]).call('health')['live_panes'] == 24)
 
     # 8. Legacy engines (no stopIfIdle) are never stopped automatically.
     env, sock = world('legacy')

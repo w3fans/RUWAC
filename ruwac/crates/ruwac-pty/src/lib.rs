@@ -69,16 +69,25 @@ impl Pty {
         let pid = child.process_id().ok_or("child PID unavailable")?;
         drop(pair.slave);
         let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(64);
-        thread::spawn(move || {
+        // Own the child before starting the workers so a failed spawn reaps it.
+        let pty = Self {
+            pid,
+            master: pair.master,
+            input: Some(tx),
+            child: Arc::new(Mutex::new(child)),
+        };
+        let writer_worker = move || {
             while let Ok(b) = rx.recv() {
                 if writer.write_all(&b).and_then(|_| writer.flush()).is_err() {
                     break;
                 }
             }
-        });
-        let child = Arc::new(Mutex::new(child));
-        let reader_child = child.clone();
-        thread::spawn(move || {
+        };
+        thread::Builder::new()
+            .spawn(writer_worker)
+            .map_err(|e| format!("could not start PTY writer: {e}"))?;
+        let reader_child = pty.child.clone();
+        let reader_worker = move || {
             let mut output = output;
             let mut b = [0; 8192];
             let mut drained = 0usize;
@@ -140,13 +149,11 @@ impl Pty {
             // One reader serializes all output and reports end only after its
             // final drain. No callback can publish data after this event.
             output(Vec::new());
-        });
-        Ok(Self {
-            pid,
-            master: pair.master,
-            input: Some(tx),
-            child,
-        })
+        };
+        thread::Builder::new()
+            .spawn(reader_worker)
+            .map_err(|e| format!("could not start PTY reader: {e}"))?;
+        Ok(pty)
     }
     pub fn foreground_group(&self) -> Option<i32> {
         self.master.process_group_leader()
@@ -211,7 +218,7 @@ impl Drop for Pty {
             }
         }
         drop(c);
-        thread::spawn(move || {
+        let reap = move |child: Arc<Mutex<Box<dyn Child + Send + Sync>>>| {
             for _ in 0..20 {
                 if child.lock().unwrap().try_wait().ok().flatten().is_some() {
                     break;
@@ -236,7 +243,14 @@ impl Drop for Pty {
                 }
             }
             let _ = c.wait();
-        });
+        };
+        let background_child = child.clone();
+        if thread::Builder::new()
+            .spawn(move || reap(background_child))
+            .is_err()
+        {
+            reap(child);
+        }
     }
 }
 

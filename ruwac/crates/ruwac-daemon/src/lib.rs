@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::{
     fs::{self, File, OpenOptions},
     os::unix::{
-        fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+        fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
         io::AsRawFd,
     },
     path::{Path, PathBuf},
@@ -70,8 +70,13 @@ pub async fn serve(socket: &Path) -> std::io::Result<()> {
         }
         fs::remove_file(socket)?;
     }
-    let listener = UnixListener::bind(socket)?;
-    fs::set_permissions(socket, fs::Permissions::from_mode(0o600))?;
+    // The dedicated serve process has not started any daemon tasks or PTYs.
+    // Give the socket its final mode at bind time so another launcher can
+    // validate it immediately. Restore the caller's mask for later files and PTYs.
+    let previous_mask = unsafe { libc::umask(0o177) };
+    let listener = UnixListener::bind(socket);
+    unsafe { libc::umask(previous_mask) };
+    let listener = listener?;
     let m = fs::symlink_metadata(socket)?;
     let _guard = Guard {
         socket: socket.into(),

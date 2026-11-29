@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v0.4.86 — 2026-11-29 — Stable source release
+
+- Keep existing terminals running if the system refuses to start a worker for
+  a new terminal. The failed launch reports an error and cleans up its child
+  process.
+- Start the engine socket with private permissions so simultaneous terminal
+  launches can use it immediately.
+
 ## v0.4.85 — 2026-11-18 — Stable source release
 
 - Ctrl+V reaches the terminal application or remote desktop. Use Ctrl+Shift+V
