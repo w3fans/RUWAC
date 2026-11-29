@@ -63,15 +63,14 @@ try:
     def capture():
         return cli('pane', 'capture', '--id', pane, '--lines', '400', '--json')['result']['text']
 
-    drain(1.5)
+    assert b'\x1b[?1002h' in drain(1.5), 'client requests drag reports on shell attach'
+    checks.append('shell-pane-requests-drag-and-wheel-reports')
     os.write(fd, b'i=1; while [ $i -le 200 ]; do echo line-$i; i=$((i+1)); done\r')
     for _ in range(100):
         if 'line-200' in capture():
             break
         time.sleep(.05)
-    out = drain(.8)
-    assert b'\x1b[?1002h' in out, 'client requests drag reports for a shell'
-    checks.append('shell-pane-requests-drag-and-wheel-reports')
+    drain(.8)
 
     os.write(fd, b'\x1b[<64;10;10M' * 20)
     older = numbers(drain(.8))
@@ -112,7 +111,8 @@ try:
         if 'READY' in capture():
             break
         time.sleep(.05)
-    time.sleep(.5); drain(.5)
+    time.sleep(.5)
+    assert b'\x1b[?1002l\x1b[?1003l\x1b[?1000h' in drain(.5)
     os.write(fd, b'\x1b[<64;7;5M')
     for _ in range(100):
         if log.exists() and b'<64;7;' in log.read_bytes():
@@ -156,7 +156,8 @@ try:
     assert 'AGENT_READY' in capture(), capture()[-200:]
     probe = cli('rpc', 'agent.probe', '--params', json.dumps({'pane': pane}))['result']
     assert probe['adapter'] == 'codex' and probe['process_detected'], probe
-    time.sleep(.5); drain(.5)
+    time.sleep(.5)
+    assert b'\x1b[?1003h' in drain(.5), 'client enables all-motion reporting for the agent'
     os.write(fd, b'\x1b[<0;1;3M\x1b[<32;5;3M\x1b[<32;9;3M\x1b[<0;9;3m')
     for _ in range(100):
         if cli('rpc', 'buffer.get', '--params', json.dumps({'session': session}))['result']['text'].strip() == 'AGENTWORD':

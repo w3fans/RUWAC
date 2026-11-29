@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.4.89 — 2026-11-29 — Stable source release
+
+- Reduce terminal redraw traffic by emitting the title, status bar, pane
+  dividers and mouse mode only when they change or a full repaint is needed.
+
 ## v0.4.88 — 2026-11-29 — Stable source release
 
 - Make smart-card authentication optional in the RDP connector. The desktop

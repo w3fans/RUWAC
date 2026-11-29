@@ -946,6 +946,10 @@ fn cell_style(cell: &Value, selected: bool) -> String {
 struct DrawCache {
     geometry: Option<Value>,
     rows: std::collections::HashMap<String, Vec<Value>>,
+    title: String,
+    status: String,
+    mouse: Option<u16>,
+    cursor: Option<(u64, u64)>,
 }
 impl DrawCache {
     fn clear(&mut self) {
@@ -980,13 +984,33 @@ impl DrawCache {
 }
 fn draw(v: &Value, status: &str, cache: &mut DrawCache) -> io::Result<()> {
     let cleared = CLEAR.swap(false, Ordering::Relaxed);
-    let (screen_rows, screen_cols) = terminal_dimensions();
+    let out = live_output(v, status, cache, terminal_dimensions(), cleared);
+    if out.is_empty() {
+        return Ok(());
+    }
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(out.as_bytes())?;
+    stdout.flush()
+}
+
+fn live_output(
+    v: &Value,
+    status: &str,
+    cache: &mut DrawCache,
+    (screen_rows, screen_cols): (u16, u16),
+    cleared: bool,
+) -> String {
     let full = cache.begin(v, (screen_rows, screen_cols), cleared);
-    let mut out = format!(
-        "\x1b]2;RUWAC {}\x07\x1b[?25l\x1b[0m\x1b[H{}",
-        window_identity(v).chars().take(160).collect::<String>(),
-        if cleared { "\x1b[2J" } else { "" }
-    );
+    let mut out = String::new();
+    let title: String = window_identity(v).chars().take(160).collect();
+    if full || cache.title != title {
+        out.push_str(&format!("\x1b]2;RUWAC {title}\x07"));
+        cache.title = title;
+    }
+    let mut paint = String::new();
+    if cleared {
+        paint.push_str("\x1b[H\x1b[2J");
+    }
 
     // Geometry/mode changes repaint completely. Ordinary typing only replaces
     // changed rows, avoiding full-screen ANSI/SSH traffic for a single glyph.
@@ -1021,7 +1045,7 @@ fn draw(v: &Value, status: &str, cache: &mut DrawCache) -> io::Result<()> {
             let mut right = 0;
             for (left, end) in covered {
                 if left > right {
-                    out.push_str(&format!(
+                    paint.push_str(&format!(
                         "\x1b[{};{}H\x1b[0m{}",
                         row + 1,
                         right + 1,
@@ -1031,7 +1055,7 @@ fn draw(v: &Value, status: &str, cache: &mut DrawCache) -> io::Result<()> {
                 right = right.max(end);
             }
             if right < u64::from(screen_cols) {
-                out.push_str(&format!("\x1b[{};{}H\x1b[0m\x1b[K", row + 1, right + 1));
+                paint.push_str(&format!("\x1b[{};{}H\x1b[0m\x1b[K", row + 1, right + 1));
             }
         }
     }
@@ -1063,7 +1087,7 @@ fn draw(v: &Value, status: &str, cache: &mut DrawCache) -> io::Result<()> {
                     if !cache.changed(p["id"].as_str().unwrap_or(""), r, cells) {
                         continue;
                     }
-                    out.push_str(&format!("\x1b[{};{}H", offset + r as u64 + 1, left + 1));
+                    paint.push_str(&format!("\x1b[{};{}H", offset + r as u64 + 1, left + 1));
                     let mut style = String::new();
                     let cells = cells.as_array().unwrap();
                     for (col, cell) in cells.iter().enumerate() {
@@ -1075,63 +1099,81 @@ fn draw(v: &Value, status: &str, cache: &mut DrawCache) -> io::Result<()> {
                         }
                         let st = cell_style(cell, false);
                         if st != style {
-                            out.push_str(&format!("\x1b[{st}m"));
+                            paint.push_str(&format!("\x1b[{st}m"));
                             style = st;
                         }
                         if left + col as u64 + 1 == right
                             && cells.get(col + 1).is_some_and(|next| next[1] == true)
                         {
-                            out.push(' ');
+                            paint.push(' ');
                         } else {
-                            out.push_str(&safe(cell[0].as_str().unwrap_or(" ")));
+                            paint.push_str(&safe(cell[0].as_str().unwrap_or(" ")));
                         }
                     }
                 }
             }
         }
     }
-    for ((row, col), direction) in divider_cells(v) {
-        if row >= u64::from(screen_rows.saturating_sub(1)) || col >= u64::from(screen_cols) {
-            continue;
+    if full {
+        for ((row, col), direction) in divider_cells(v) {
+            if row >= u64::from(screen_rows.saturating_sub(1)) || col >= u64::from(screen_cols) {
+                continue;
+            }
+            let glyph = match direction {
+                1 => "│",
+                2 => "─",
+                _ => "┼",
+            };
+            paint.push_str(&format!(
+                "\x1b[{};{}H\x1b[0;38;2;120;170;205m{glyph}\x1b[0m",
+                row + 1,
+                col + 1
+            ));
         }
-        let glyph = match direction {
-            1 => "│",
-            2 => "─",
-            _ => "┼",
-        };
-        out.push_str(&format!(
-            "\x1b[{};{}H\x1b[0;38;2;120;170;205m{glyph}\x1b[0m",
-            row + 1,
-            col + 1
-        ));
     }
     // The daemon bounds the PTY grid, but chrome belongs to the physical
     // terminal. Keep the bar at its bottom even beyond the engine grid limits.
     let line = status_line(v, (screen_rows.saturating_sub(1), screen_cols), status);
-    out.push_str(&format!(
-        "\x1b[{};1H{}{}{}\x1b[0m",
-        screen_rows,
-        STATUS_STYLE,
-        line,
-        " ".repeat((screen_cols as usize).saturating_sub(copy::width(&line)))
-    ));
+    if full || cache.status != line {
+        paint.push_str(&format!(
+            "\x1b[{};1H{}{}{}\x1b[0m",
+            screen_rows,
+            STATUS_STYLE,
+            line,
+            " ".repeat((screen_cols as usize).saturating_sub(copy::width(&line)))
+        ));
+        cache.status = line;
+    }
     // Request mouse reports only while the active program uses the mouse;
     // otherwise the outer terminal keeps native selection and middle-click
     // (touchpad three-finger tap) paste.
-    out.push_str(match mouse_request(v) {
-        Some(1003) => "\x1b[?1002l\x1b[?1000h\x1b[?1003h\x1b[?1006h",
-        Some(1002) => "\x1b[?1003l\x1b[?1000h\x1b[?1002h\x1b[?1006h",
-        Some(_) => "\x1b[?1002l\x1b[?1003l\x1b[?1000h\x1b[?1006h",
-        None => "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l",
-    });
-    if let Some((r, c)) = cursor {
-        if r < u64::from(screen_rows.saturating_sub(1)) && c < u64::from(screen_cols) {
-            out.push_str(&format!("\x1b[{};{}H\x1b[?25h", r + 1, c + 1));
-        }
+    let mouse = mouse_request(v);
+    if full || cache.mouse != mouse {
+        out.push_str(match mouse {
+            Some(1003) => "\x1b[?1002l\x1b[?1000h\x1b[?1003h\x1b[?1006h",
+            Some(1002) => "\x1b[?1003l\x1b[?1000h\x1b[?1002h\x1b[?1006h",
+            Some(_) => "\x1b[?1002l\x1b[?1003l\x1b[?1000h\x1b[?1006h",
+            None => "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l",
+        });
+        cache.mouse = mouse;
     }
-    let mut stdout = io::stdout().lock();
-    stdout.write_all(out.as_bytes())?;
-    stdout.flush()
+    if !paint.is_empty() {
+        out.push_str("\x1b[?25l\x1b[0m");
+        out.push_str(&paint);
+        out.push_str("\x1b[0m");
+    }
+    let cursor = cursor.filter(|&(r, c)| {
+        r < u64::from(screen_rows.saturating_sub(1)) && c < u64::from(screen_cols)
+    });
+    if full || !paint.is_empty() || cache.cursor != cursor {
+        match cursor {
+            Some((r, c)) => out.push_str(&format!("\x1b[{};{}H\x1b[?25h", r + 1, c + 1)),
+            None if paint.is_empty() => out.push_str("\x1b[?25l"),
+            None => (),
+        }
+        cache.cursor = cursor;
+    }
+    out
 }
 #[derive(Default)]
 struct Config {
@@ -2928,6 +2970,50 @@ mod tests {
         cache.clear(); // Copy/help/chooser paints must not survive into live mode.
         assert!(cache.begin(&frame, (24, 80), false));
         assert!(cache.changed("pane", 0, &row));
+    }
+    #[test]
+    fn live_paint_reuses_chrome_until_its_content_or_geometry_changes() {
+        let mut frame = json!({
+            "session":"session", "window":"window", "session_name":"test", "active_pane":"left",
+            "panes":[
+                {"id":"left", "rect":{"x":0,"y":0,"cols":1,"rows":1},
+                 "grid":{"cols":1,"rows":1,"cursor":{"visible":true,"row":0,"col":0},
+                         "cells":[[["a",false,1,2,false,false,{}]]]}},
+                {"id":"right", "rect":{"x":2,"y":0,"cols":1,"rows":1},
+                 "grid":{"cols":1,"rows":1,"cells":[[["b",false,1,2,false,false,{}]]]}}
+            ]
+        });
+        let mut cache = DrawCache::default();
+        let initial = live_output(&frame, "", &mut cache, (3, 80), false);
+        assert!(initial.contains("│"));
+        assert!(initial.contains("\x1b]2;RUWAC"));
+        assert!(initial.contains("\x1b[?1002h"));
+        assert!(initial.contains(STATUS_STYLE));
+        assert!(live_output(&frame, "", &mut cache, (3, 80), false).is_empty());
+
+        frame["panes"][0]["grid"]["cells"][0][0][0] = json!("z");
+        let text_change = live_output(&frame, "", &mut cache, (3, 80), false);
+        assert!(text_change.contains('z'));
+        assert!(text_change.ends_with("\x1b[1;1H\x1b[?25h"));
+        assert!(!text_change.contains('│'));
+        assert!(!text_change.contains(STATUS_STYLE));
+        assert!(!text_change.contains("\x1b]2;"));
+        assert!(!text_change.contains("\x1b[?1002h"));
+
+        frame["panes"][0]["grid"]["mouse"] = json!(true);
+        let mouse_change = live_output(&frame, "", &mut cache, (3, 80), false);
+        assert!(mouse_change.contains("\x1b[?1002l\x1b[?1003l\x1b[?1000h"));
+        assert!(!mouse_change.contains(STATUS_STYLE));
+        assert!(live_output(&frame, "Copied", &mut cache, (3, 80), false).contains("Copied"));
+        frame["panes"][0]["grid"]["cursor"]["visible"] = json!(false);
+        assert_eq!(
+            live_output(&frame, "Copied", &mut cache, (3, 80), false),
+            "\x1b[?25l"
+        );
+
+        cache.clear();
+        assert!(live_output(&frame, "Copied", &mut cache, (3, 80), false).contains('│'));
+        assert!(live_output(&frame, "Copied", &mut cache, (3, 80), true).contains("\x1b[H\x1b[2J"));
     }
     #[test]
     fn desktop_selection_answers_decode_and_base64_round_trips() {

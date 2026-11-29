@@ -1,5 +1,22 @@
 # RUWAC acceptance status
 
+## Published reconciliation — v0.4.88, 2026-11-29
+
+Release v0.4.88, commit `a1f6992f63f318d853eecd0abcb3c8b05c17e1ac`, passed
+all 19 release gates. The installed Fedora 45 CLI and desktop updates
+preserved the engine and all five existing terminal process identities.
+Both RPMs reached Fedora 43, 44, 45, and Rawhide in COPR. All 18 GitHub
+files matched their published digests and six attestations verified.
+[GitHub release](https://github.com/w3fans/RUWAC/releases/tag/v0.4.88) ·
+[COPR build](https://copr.fedorainfracloud.org/coprs/zvegelj/ruwac/build/11405461/)
+
+The default desktop build dropped the optional smart-card dependencies
+including `heapless`. The remaining desktop RSA advisory and maintenance
+warnings are reported by the unsuppressed dependency audit. Native
+password authentication, reconnect, and GNOME pointer checks passed in
+isolated fixtures. Physical clipboard, external Windows RDP, and a real
+Proxmox host still require acceptance.
+
 ## Published reconciliation — v0.4.87, 2026-11-29
 
 Release v0.4.87, commit `db54aca7d85568fe1a01594e84bed55fbe395b59`, passed
