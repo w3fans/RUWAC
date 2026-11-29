@@ -1,5 +1,23 @@
 # RUWAC acceptance status
 
+## Published reconciliation, v0.4.92 (2026-11-29)
+
+Release v0.4.92, commit `3e613c89d98e7c017543449abb3e717b51e7ac88`, passed all
+19 release gates. Both RPMs reached Fedora 43, 44, 45, and Rawhide. The Fedora
+45 package update preserved the running engine and five live terminal processes.
+An isolated socket confirmed the installed engine starts at v0.4.92. All 18
+GitHub asset files matched their published digests and six attestations verified.
+[GitHub release](https://github.com/w3fans/RUWAC/releases/tag/v0.4.92) ·
+[COPR build](https://copr.fedorainfracloud.org/coprs/build/11406962/)
+
+A follow-up test upgraded the attested amd64 CLI from v0.4.91 to v0.4.92 on
+Debian 12, Debian 13, Ubuntu 22.04, and Ubuntu 24.04 userspaces. The original
+engine and shell kept their process identities. The new CLI reattached and
+sent Unicode input to the old engine. A subsequent start of the v0.4.92 engine
+recovered both pre-upgrade and post-upgrade output and marked the old pane ended.
+Physical clipboard, external Windows RDP, and a real Proxmox host still need
+acceptance. The desktop RSA advisory remains visible in the dependency audit.
+
 ## Published reconciliation — v0.4.90, 2026-11-29
 
 Release v0.4.90, commit `2050643c1a2633cccf5cbb14f4bc17cb414695cb`, passed
