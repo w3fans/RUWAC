@@ -132,6 +132,17 @@ try:
     serve(binary, sock, env)
     text = Client(sock).call('pane.capture', {'pane': idle_row['pane'], 'lines': 200})['text']
     check('ended history stays readable after retirement', 'HISTORY_KEPT' in text)
+    check('automatic retirement keeps engines with ended history',
+          raw(sock, 'daemon.stopIfEmpty', {'expected_version': own}) == ('error', 'ENGINE_BUSY'))
+
+    env, sock = world('empty')
+    empty = serve(binary, sock, env)
+    check('automatic retirement refuses a different engine version',
+          raw(sock, 'daemon.stopIfEmpty', {'expected_version': '0.0.0'}) == ('error', 'VERSION'))
+    stopped = raw(sock, 'daemon.stopIfEmpty', {'expected_version': own})
+    check('automatic retirement stops an empty engine', stopped[0] == 'ok' and stopped[1]['stopped'])
+    empty.wait(timeout=10)
+    check('automatic retirement releases the socket', raw(sock, 'version')[0] == 'error')
 
     # 4. Race: stopIfIdle against session.create never both succeed.
     outcomes = []
@@ -139,7 +150,9 @@ try:
         env_r, sock_r = world(f'race{i}')
         proc = serve(binary, sock_r, env_r)
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
-            stop_f = pool.submit(raw, sock_r, 'daemon.stopIfIdle')
+            method = 'daemon.stopIfIdle' if i % 2 == 0 else 'daemon.stopIfEmpty'
+            params = {} if i % 2 == 0 else {'expected_version': own}
+            stop_f = pool.submit(raw, sock_r, method, params)
             make_f = pool.submit(raw, sock_r, 'session.create',
                                  {'name': 'race', 'argv': ['/bin/sh', '-c', 'exec cat']})
             stop_r, make_r = stop_f.result(), make_f.result()
@@ -150,7 +163,7 @@ try:
             assert proc.poll() is None and alive(make_r[1]['pid'])
             os.killpg(proc.pid, signal.SIGTERM)
         proc.wait(timeout=10)
-    check('stopIfIdle and session.create are serialized (20 races)', True, outcomes)
+    check('both safe stops and session.create are serialized (20 races)', True, outcomes)
 
     # 5. Routing: a busy older safe engine is preserved; new work goes beside it.
     env, sock = world('route-busy')
@@ -205,6 +218,38 @@ try:
           raw(sock, 'version')[1]['package'] == own and not list(sock.parent.glob('engine-*.sock')))
     names = {s['name'] for s in Client(sock).call('session.list')}
     check('retired engine history is readable on the new engine', {'old-history', 'fresh'} <= names)
+
+    # A current route retires an empty sibling while leaving saved sessions
+    # discoverable on another old sibling.
+    env, sock = world('route-cleanup')
+    current = serve(binary, sock, env)
+    empty_path = sock.parent / f'engine-{version(older)}.sock'
+    saved_path = sock.parent / 'engine-history.sock'
+    obsolete = serve(older, empty_path, env)
+    saved = serve(older, saved_path, env)
+    desktop_path = sock.parent / 'engine-desktop.sock'
+    desktop = serve(older, desktop_path, env)
+    can_retire = 'daemon.stopIfEmpty' in Client(empty_path).call('schema')['methods']
+    historical = Client(saved_path).call('session.create', {'name': 'saved', 'argv': ['/bin/sh', '-c', 'exit 0']})
+    eventually(lambda: Client(saved_path).call('health')['live_panes'] == 0, 10)
+    with sk.socket(sk.AF_UNIX) as endpoint:
+        endpoint.bind(str(desktop_path.with_suffix('.gui.sock')))
+        endpoint.listen()
+        cli(env, 'session', 'create', '--name', 'fresh', '--json')
+        check('automatic retirement preserves an engine with a desktop endpoint', desktop.poll() is None)
+    if can_retire:
+        obsolete.wait(timeout=10)
+        check('new work retires an empty older sibling', raw(empty_path, 'version')[0] == 'error')
+    else:
+        check('automatic retirement preserves an older sibling without empty-stop support', obsolete.poll() is None)
+    check('automatic sibling retirement preserves saved sessions',
+          saved.poll() is None and any(s['id'] == historical['session'] for s in Client(saved_path).call('session.list'))
+          and current.poll() is None)
+    # Release this fixture's tasks before measuring concurrent launch capacity.
+    for proc in (current, saved, desktop, obsolete):
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGTERM)
+        proc.wait(timeout=10)
 
     # 7. Concurrent new-work launches converge on one installed engine.
     env, sock = world('route-concurrent')

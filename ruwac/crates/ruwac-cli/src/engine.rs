@@ -364,9 +364,10 @@ pub fn route_for_new_work(default: &Path) -> io::Result<std::path::PathBuf> {
     };
     let recorded = read_route(directory);
     for candidate in recorded.iter().map(|p| p.as_path()).chain([default]) {
-        if running_version(candidate).as_deref() == Some(own) {
-            write_route(directory, candidate, own)?;
-            return Ok(candidate.to_path_buf());
+        if let Some(version) = running_version(candidate) {
+            if version == own || newer(&version, own) {
+                return route_to_running_engine(directory, candidate, &version);
+            }
         }
     }
     let Some(default_version) = running_version(default) else {
@@ -385,8 +386,7 @@ pub fn route_for_new_work(default: &Path) -> io::Result<std::path::PathBuf> {
         wait_until_stopped(default);
         // Never leave the default without an engine after retiring one.
         super::startup::ensure(default)?;
-        write_route(directory, default, own)?;
-        return Ok(default.to_path_buf());
+        return route_to_running_engine(directory, default, own);
     }
     // Busy or legacy: preserve it untouched and start the installed engine beside it.
     let separate = start_separate(default)?;
@@ -395,8 +395,28 @@ pub fn route_for_new_work(default: &Path) -> io::Result<std::path::PathBuf> {
             .as_str()
             .ok_or_else(|| io::Error::other("separate engine socket missing"))?,
     );
-    write_route(directory, &socket, own)?;
-    Ok(socket)
+    route_to_running_engine(directory, &socket, own)
+}
+
+fn route_to_running_engine(directory: &Path, socket: &Path, version: &str) -> io::Result<PathBuf> {
+    write_route(directory, socket, version)?;
+    for other in engine_sockets(directory) {
+        if other != socket
+            && fs::symlink_metadata(other.with_extension("gui.sock"))
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+            && let Some(old_version) = running_version(&other)
+            && newer(version, &old_version)
+        {
+            // Older daemons reject the unknown method. The expected version
+            // protects a newer daemon that may have reused the same socket.
+            let _ = call(
+                &other,
+                "daemon.stopIfEmpty",
+                json!({"expected_version":old_version}),
+            );
+        }
+    }
+    Ok(socket.to_path_buf())
 }
 
 fn wait_until_stopped(socket: &Path) {

@@ -186,19 +186,38 @@ pub fn start_with_store(store: Option<Store>) -> std::io::Result<Handle> {
                         && r.idempotency_key.is_none();
                     // Safe retirement is decided inside this serialized actor, so no
                     // session/window/pane creation can interleave with the check.
-                    let busy = (r.method == "daemon.stopIfIdle" && control)
-                        .then(|| s.busy_for_stop(&c))
-                        .flatten();
+                    let safe_stop = matches!(
+                        r.method.as_str(),
+                        "daemon.stopIfIdle" | "daemon.stopIfEmpty"
+                    );
+                    let busy = if safe_stop && control {
+                        s.busy_for_stop(&c).or_else(|| {
+                            if r.method != "daemon.stopIfEmpty" {
+                                return None;
+                            }
+                            if r.params["expected_version"] != env!("CARGO_PKG_VERSION") {
+                                return Some(Error::new("VERSION", "engine version changed"));
+                            }
+                            (!s.sessions.is_empty()).then(|| {
+                                Error::new("ENGINE_BUSY", "engine still has saved sessions")
+                            })
+                        })
+                    } else {
+                        None
+                    };
                     let answer = if let Some(busy) = busy {
                         Err(busy)
                     } else if matches!(
                         r.method.as_str(),
-                        "daemon.checkpoint" | "daemon.stop" | "daemon.stopIfIdle"
+                        "daemon.checkpoint"
+                            | "daemon.stop"
+                            | "daemon.stopIfIdle"
+                            | "daemon.stopIfEmpty"
                     ) && control
                     {
                         let ended = s.panes.len();
                         match s.checkpoint().await {
-                            Ok(()) => Ok(if r.method == "daemon.stopIfIdle" {
+                            Ok(()) => Ok(if safe_stop {
                                 json!({"stopped":true,"live_panes":0,"ended_panes":ended,"attached_clients":0,"checkpoint_revision":s.checkpoint_revision})
                             } else if r.method == "daemon.stop" {
                                 json!({"stopped":true})
@@ -210,8 +229,7 @@ pub fn start_with_store(store: Option<Store>) -> std::io::Result<Handle> {
                     } else {
                         s.call(&r, &c)
                     };
-                    let stop = matches!(r.method.as_str(), "daemon.stop" | "daemon.stopIfIdle")
-                        && answer.is_ok();
+                    let stop = (safe_stop || r.method == "daemon.stop") && answer.is_ok();
                     let retained_cleanup = r.method == "pane.close"
                         && answer.as_ref().is_ok_and(|value| value["retained"] == true);
                     let _ = reply.send(answer);
@@ -220,6 +238,7 @@ pub fn start_with_store(store: Option<Store>) -> std::io::Result<Handle> {
                             r.method.as_str(),
                             "health"
                                 | "daemon.checkpoint"
+                                | "daemon.stopIfEmpty"
                                 | "version"
                                 | "capabilities"
                                 | "schema"
@@ -387,6 +406,7 @@ impl State {
                     | "pane.history.release"
                     | "daemon.stop"
                     | "daemon.stopIfIdle"
+                    | "daemon.stopIfEmpty"
                     | "daemon.checkpoint"
             ) || (r.method == "pane.history" && r.params.get("snapshot").is_some())
             {
@@ -746,10 +766,12 @@ impl State {
             "describe" => Ok(
                 json!({"protocol":0,"native_describe":true,"schema":schema(),"capabilities":self.dispatch("capabilities",v,client)?,"version":self.dispatch("version",v,client)?,"transport":{"local":"same-UID authenticated Unix socket","remote":"OpenSSH --host, explicit targets, verified host key","gui":"independent optional service; not owned by the headless daemon"}}),
             ),
-            "daemon.stop" | "daemon.stopIfIdle" | "daemon.checkpoint" => Err(Error::new(
-                "INVALID_PARAMS",
-                "checkpoint/stop do not accept idempotency keys",
-            )),
+            "daemon.stop" | "daemon.stopIfIdle" | "daemon.stopIfEmpty" | "daemon.checkpoint" => {
+                Err(Error::new(
+                    "INVALID_PARAMS",
+                    "checkpoint/stop require object parameters and no idempotency key",
+                ))
+            }
             "session.create" => {
                 if self.sessions.len() >= 64 {
                     return Err(Error::new("LIMIT", "maximum 64 sessions"));
@@ -1574,7 +1596,7 @@ impl State {
     }
 }
 pub fn schema() -> Value {
-    json!({"protocol":0,"framing":"u32 big-endian byte length + UTF-8 JSON","max_frame_bytes":ruwac_protocol::MAX_FRAME,"max_render_response_bytes":ruwac_protocol::MAX_RENDER_FRAME,"terminal_size_limits":ruwac_protocol::TerminalLimits::CURRENT,"methods":["job.list","job.query","agent.probe","health","version","capabilities","schema","describe","session.create","session.list","session.attach","session.detach","session.size","session.sizeClaim","session.sizeRelease","window.create","window.list","window.rename","window.select","window.cycle","window.previous","pane.create","pane.layout","pane.history","pane.history.freeze","pane.history.release","pane.close","pane.list","pane.select","pane.attachImage","pane.sendText","pane.sendKey","pane.capture","pane.wait","pane.selection","pane.clipboard","pane.selectionReply","buffer.set","buffer.get","buffer.paste","client.resize","client.render","client.input","client.paste","events.subscribe","daemon.checkpoint","daemon.stop","daemon.stopIfIdle"],"targets":{"session":"session_ + 32 hex","window":"window_ + 32 hex","pane":"pane_ + 32 hex"},"request":{"version":0,"id":"JSON request correlation value","method":"method name","params":"object","idempotency_key":"optional 1..128 byte daemon-lifetime key"}})
+    json!({"protocol":0,"framing":"u32 big-endian byte length + UTF-8 JSON","max_frame_bytes":ruwac_protocol::MAX_FRAME,"max_render_response_bytes":ruwac_protocol::MAX_RENDER_FRAME,"terminal_size_limits":ruwac_protocol::TerminalLimits::CURRENT,"methods":["job.list","job.query","agent.probe","health","version","capabilities","schema","describe","session.create","session.list","session.attach","session.detach","session.size","session.sizeClaim","session.sizeRelease","window.create","window.list","window.rename","window.select","window.cycle","window.previous","pane.create","pane.layout","pane.history","pane.history.freeze","pane.history.release","pane.close","pane.list","pane.select","pane.attachImage","pane.sendText","pane.sendKey","pane.capture","pane.wait","pane.selection","pane.clipboard","pane.selectionReply","buffer.set","buffer.get","buffer.paste","client.resize","client.render","client.input","client.paste","events.subscribe","daemon.checkpoint","daemon.stop","daemon.stopIfIdle","daemon.stopIfEmpty"],"targets":{"session":"session_ + 32 hex","window":"window_ + 32 hex","pane":"pane_ + 32 hex"},"request":{"version":0,"id":"JSON request correlation value","method":"method name","params":"object","idempotency_key":"optional 1..128 byte daemon-lifetime key"}})
 }
 
 fn primary_buffer(v: &Value) -> std::result::Result<bool, Error> {

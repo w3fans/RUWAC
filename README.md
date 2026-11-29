@@ -62,8 +62,10 @@ selection stays with that frontend/engine and is cleared from new PTY shells. A 
 `RUWAC_STATE_FILE` must be unset before requesting a separate engine.
 
 New local sessions can start on the updated engine while existing sessions stay
-on their original engine. To retire an old engine, close its terminals and
-detach its clients, then use an external terminal (outside RUWAC):
+on their original engine. When the CLI selects a running engine for new work,
+it retires older engines that support automatic cleanup and have no sessions,
+attached clients or desktop endpoint. To stop an engine that still holds ended
+sessions, use an external terminal (outside RUWAC):
 
 ```sh
 ruwac engine show

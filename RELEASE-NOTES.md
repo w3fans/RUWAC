@@ -1,9 +1,7 @@
-RUWAC v0.4.86 release changes.
+RUWAC v0.4.87 release changes.
 
-- Keep existing terminals running if the system refuses to start a worker for
-  a new terminal. The failed launch reports an error and cleans up its child
-  process.
-- Start the engine socket with private permissions so simultaneous terminal
-  launches can use it immediately.
+- Retire empty older engines automatically when routing new local work. Engines
+  with running terminals, saved sessions, attached clients or a desktop
+  endpoint remain available.
 
 See README.md and the acceptance documentation for qualification scope and dependency advisories.

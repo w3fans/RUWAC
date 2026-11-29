@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.4.87 — 2026-11-29 — Stable source release
+
+- Retire empty older engines automatically when routing new local work. Engines
+  with running terminals, saved sessions, attached clients or a desktop
+  endpoint remain available.
+
 ## v0.4.86 — 2026-11-29 — Stable source release
 
 - Keep existing terminals running if the system refuses to start a worker for
