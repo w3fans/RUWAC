@@ -1,0 +1,7 @@
+# Release qualification
+
+Preserve the build and release authority and public release history. Existing controller intents are `release.sh patch`, `release.sh minor`, `release.sh major`, `release.sh beta` and `release.sh stable`. The controller owns major.minor.patch, minor 0–9, patch 0–99, even stable minors, odd beta minors and the feature promotion rules after patch 84. Stamp before final build and verification. A governance change alone does not require an application release.
+
+The release authority uses the existing exact-source acceptance gate and publication workflow. Retain source and tag identity, environment and tool versions, required test outcomes, binary/package hashes, provenance, and authorized rollout evidence. The public [release workflow](../.github/workflows/release.yml) waits on the required quality and privacy checks for the exact source before publishing validated artifacts; the [package instructions](../ruwac/packaging/fedora/README.md) describe Fedora packaging. An independent known security finding is reported with its status. Advancing a stable milestone requires its additional acceptance criteria.
+
+A failing check, release lock, unavailable runner or package publication error blocks its corresponding operation. Record the specific failure, correct it within the established process and resume the same allocation. Never invent a version or replace a historical release. Publish only after independent review of policy changes, and preserve live user processes during managed updates.

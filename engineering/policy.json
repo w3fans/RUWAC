@@ -1,0 +1,514 @@
+{
+  "schema": 1,
+  "product": "RUWAC",
+  "accepted_source": "3e613c89d98e7c017543449abb3e717b51e7ac88",
+  "protected_paths": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTRIBUTING.md",
+    "engineering",
+    "architecture",
+    "spec",
+    ".github",
+    "scripts",
+    ".copr",
+    "ruwac/tests",
+    "ruwac/packaging",
+    "ruwac/desktop/vendor",
+    "ruwac/vendor",
+    "release.sh",
+    "build",
+    "build.sh"
+  ],
+  "private_path_parts": [
+    ".agents",
+    ".codex",
+    ".claude",
+    ".kimi",
+    ".githooks",
+    ".vscode",
+    ".aws",
+    "SKILL.md",
+    "FIRST-PROMPT.md"
+  ],
+  "architecture": {
+    "access_roots": [
+      "ruwac/crates",
+      "ruwac/desktop/src"
+    ],
+    "forbidden_headless_packages": "^(gtk[34]?|gdk[34]?|libadwaita|webkit|ironrdp|sspi|picky|rsa$|ssh2$)",
+    "access_patterns": {
+      "direct-network": "\\b(?:TcpListener\\s*::\\s*bind|TcpStream\\s*::\\s*connect|UdpSocket\\s*::\\s*bind|ssh2\\s*::\\s*Session\\s*::\\s*new)\\b",
+      "persistent-write": "\\b(?:fs\\s*::\\s*(?:write|rename|remove_dir_all|set_permissions)|OpenOptions\\s*::\\s*new)\\b",
+      "external-process": "\\bCommand\\s*::\\s*new\\b",
+      "shared-control-definition": "\\bfn\\s+(?:checkpoint_path|verified_connect|verified_path)\\s*\\("
+    },
+    "local_package_prefix": "ruwac-",
+    "manifest_roots": [
+      "ruwac"
+    ],
+    "headless_lock": "ruwac/Cargo.lock"
+  },
+  "checks": {
+    "pty": {
+      "argv": [
+        "{python}",
+        "ruwac/tests/integration/spike.py",
+        "--binary",
+        "{binary}",
+        "--evidence",
+        "{evidence}"
+      ],
+      "seconds": 120
+    },
+    "focus": {
+      "argv": [
+        "{python}",
+        "ruwac/tests/integration/client_focus.py",
+        "--binary",
+        "{binary}",
+        "--evidence",
+        "{evidence}"
+      ],
+      "seconds": 120
+    },
+    "screen": {
+      "argv": [
+        "{python}",
+        "ruwac/tests/integration/multiplexer_commands.py",
+        "--binary",
+        "{binary}",
+        "--evidence",
+        "{evidence}"
+      ],
+      "seconds": 120
+    },
+    "paste": {
+      "argv": [
+        "{python}",
+        "ruwac/tests/integration/atomic_paste.py",
+        "--binary",
+        "{binary}",
+        "--evidence",
+        "{evidence}"
+      ],
+      "seconds": 120
+    },
+    "mouse": {
+      "argv": [
+        "{python}",
+        "ruwac/tests/integration/nested_mouse.py",
+        "--binary",
+        "{binary}",
+        "--evidence",
+        "{evidence}"
+      ],
+      "seconds": 120
+    },
+    "styles": {
+      "argv": [
+        "{python}",
+        "ruwac/tests/integration/terminal_styles_apps.py",
+        "--binary",
+        "{binary}",
+        "--evidence",
+        "{evidence}"
+      ],
+      "seconds": 120
+    },
+    "recovery": {
+      "argv": [
+        "{python}",
+        "ruwac/tests/integration/recovery.py",
+        "--binary",
+        "{binary}",
+        "--evidence",
+        "{evidence}"
+      ],
+      "seconds": 120
+    },
+    "history": {
+      "argv": [
+        "{python}",
+        "ruwac/tests/integration/checkpoint_consistency.py",
+        "--binary",
+        "{binary}",
+        "--evidence",
+        "{evidence}"
+      ],
+      "seconds": 120
+    },
+    "agent": {
+      "argv": [
+        "{python}",
+        "ruwac/tests/integration/engine_session_lookup.py",
+        "--binary",
+        "{binary}",
+        "--evidence",
+        "{evidence}"
+      ],
+      "seconds": 120
+    },
+    "portable": {
+      "argv": [
+        "{python}",
+        "ruwac/tests/integration/test_portable_cli.py"
+      ],
+      "seconds": 90
+    },
+    "updates": {
+      "argv": [
+        "{python}",
+        "ruwac/tests/integration/test_package_update.py"
+      ],
+      "seconds": 90
+    },
+    "release": {
+      "argv": [
+        "{python}",
+        "ruwac/tests/integration/test_acceptance_gate.py"
+      ],
+      "seconds": 90
+    },
+    "inventory": {
+      "argv": [
+        "{python}",
+        "scripts/public-files.py",
+        "--tracked"
+      ],
+      "seconds": 90
+    },
+    "privacy": {
+      "argv": [
+        "{python}",
+        "scripts/test-privacy-check.py"
+      ],
+      "seconds": 90
+    },
+    "protocol": {
+      "argv": [
+        "{python}",
+        "engineering/protocol.py"
+      ],
+      "seconds": 90
+    },
+    "protocol-live": {
+      "argv": [
+        "{python}",
+        "engineering/protocol.py",
+        "--binary",
+        "{binary}"
+      ],
+      "seconds": 40
+    },
+    "policy-fixtures": {
+      "argv": [
+        "{python}",
+        "engineering/test_verify.py"
+      ],
+      "seconds": 60
+    }
+  },
+  "suites": {
+    "fast": [
+      "inventory",
+      "privacy",
+      "portable",
+      "updates",
+      "release",
+      "protocol",
+      "policy-fixtures"
+    ],
+    "headless": [
+      "protocol-live",
+      "pty",
+      "focus",
+      "screen",
+      "paste",
+      "mouse",
+      "styles",
+      "recovery",
+      "history",
+      "agent"
+    ]
+  },
+  "behaviors": [
+    {
+      "id": "RW-001",
+      "behavior": "Detaching, attaching and reconnecting preserve live panes. Checkpoint recovery restores ended history without reviving processes.",
+      "platforms": [
+        "Linux engine",
+        "Fedora desktop"
+      ],
+      "checks": [
+        "pty",
+        "recovery",
+        "history"
+      ],
+      "references": [
+        "ruwac/tests/integration/spike.py",
+        "ruwac/tests/integration/engine_lifecycle.py",
+        "ruwac/tests/integration/recovery.py",
+        "ruwac/tests/integration/checkpoint_consistency.py"
+      ],
+      "status": "fixture",
+      "limitations": "External endurance pending."
+    },
+    {
+      "id": "RW-002",
+      "behavior": "Tabs and pane IDs retain independent focus, sizing and stable connection ownership.",
+      "platforms": [
+        "Linux engine",
+        "Fedora desktop"
+      ],
+      "checks": [
+        "focus"
+      ],
+      "references": [
+        "ruwac/tests/integration/client_focus.py",
+        "ruwac/tests/integration/client_size_controller.py",
+        "ruwac/tests/integration/tab_stability.py"
+      ],
+      "status": "fixture",
+      "limitations": "Native hardware acceptance is separate."
+    },
+    {
+      "id": "RW-003",
+      "behavior": "Screen-style commands target explicit windows and preserve detach and exact input semantics.",
+      "platforms": [
+        "Linux engine",
+        "Fedora desktop"
+      ],
+      "checks": [
+        "screen",
+        "pty"
+      ],
+      "references": [
+        "ruwac/tests/integration/multiplexer_commands.py",
+        "ruwac/tests/integration/mixed_nesting.py",
+        "ruwac/tests/integration/spike.py"
+      ],
+      "status": "fixture",
+      "limitations": "Partial Screen compatibility."
+    },
+    {
+      "id": "RW-004",
+      "behavior": "Keyboard and paste deliver literal input and respect application input modes.",
+      "platforms": [
+        "Linux engine",
+        "Fedora desktop"
+      ],
+      "checks": [
+        "paste",
+        "pty"
+      ],
+      "references": [
+        "ruwac/tests/integration/atomic_paste.py",
+        "ruwac/tests/integration/native_control_keys.py"
+      ],
+      "status": "fixture",
+      "limitations": "Physical IME and touchpad pending."
+    },
+    {
+      "id": "RW-005",
+      "behavior": "Clipboard text, selection and image attachment use bounded, explicitly authorized transfers.",
+      "platforms": [
+        "Linux engine",
+        "Fedora desktop"
+      ],
+      "checks": [
+        "paste"
+      ],
+      "references": [
+        "ruwac/tests/integration/terminal_clipboard.py",
+        "ruwac/tests/integration/terminal_desktop_clipboard.py",
+        "ruwac/tests/integration/native_nested_clipboard.py"
+      ],
+      "status": "partial",
+      "limitations": "Headless paste automated here. Native PNG, PRIMARY and cross-endpoint checks run separately."
+    },
+    {
+      "id": "RW-006",
+      "behavior": "Mouse, scrollback and selection preserve application reporting and long-history text.",
+      "platforms": [
+        "Linux engine",
+        "Fedora desktop"
+      ],
+      "checks": [
+        "mouse",
+        "styles"
+      ],
+      "references": [
+        "ruwac/tests/integration/nested_mouse.py",
+        "ruwac/tests/integration/terminal_styles_apps.py",
+        "ruwac/tests/integration/screen_copy.py"
+      ],
+      "status": "fixture",
+      "limitations": "Physical edge drag and touchpad pending."
+    },
+    {
+      "id": "RW-007",
+      "behavior": "Saved SSH and jump routing preserve original endpoint identity and host-key verification.",
+      "platforms": [
+        "Fedora desktop"
+      ],
+      "checks": [],
+      "references": [
+        "ruwac/tests/integration/ssh_access.py",
+        "ruwac/tests/integration/ssh_jump.py",
+        "ruwac/tests/integration/ssh_recovery_identity.py"
+      ],
+      "status": "separate-gate",
+      "limitations": "Existing isolated SSH CI and authorized external acceptance."
+    },
+    {
+      "id": "RW-008",
+      "behavior": "SFTP and rsync act on the saved endpoint and preserve interrupted transfer recovery.",
+      "platforms": [
+        "Fedora desktop"
+      ],
+      "checks": [],
+      "references": [
+        "ruwac/tests/integration/sftp.py",
+        "ruwac/tests/integration/sftp_resume.py",
+        "ruwac/tests/integration/ssh_access.py"
+      ],
+      "status": "separate-gate",
+      "limitations": "Existing file transport fixtures. Multi-host scale is pending."
+    },
+    {
+      "id": "RW-009",
+      "behavior": "RDP clipboard and resolution preserve validated connection identity through reconnect.",
+      "platforms": [
+        "Fedora desktop"
+      ],
+      "checks": [],
+      "references": [
+        "ruwac/tests/integration/rdp_acceptance.py",
+        "ruwac/tests/integration/rdp_clipboard.py",
+        "ruwac/tests/integration/rdp_trust.py"
+      ],
+      "status": "separate-gate",
+      "limitations": "Loopback/native fixtures separately. Physical Windows and GNOME handover remain distinct."
+    },
+    {
+      "id": "RW-010",
+      "behavior": "Remote Web Preview routes through the verified SSH endpoint to a loopback service.",
+      "platforms": [
+        "Fedora desktop"
+      ],
+      "checks": [],
+      "references": [
+        "ruwac/tests/integration/web_preview.py",
+        "ruwac/tests/integration/web_ssh_preview.py",
+        "ruwac/tests/integration/web_remote_tls.py"
+      ],
+      "status": "separate-gate",
+      "limitations": "Existing owned-display and loopback fixtures."
+    },
+    {
+      "id": "RW-011",
+      "behavior": "Agent launch and reconnect resolve the intended session and workspace without implicit re-targeting.",
+      "platforms": [
+        "Linux engine",
+        "Fedora desktop"
+      ],
+      "checks": [
+        "agent"
+      ],
+      "references": [
+        "ruwac/tests/integration/agent_session.py",
+        "ruwac/tests/integration/engine_session_lookup.py",
+        "ruwac/tests/integration/test_agent_bootstrap.py"
+      ],
+      "status": "partial",
+      "limitations": "Real authenticated remote and native workspace separately."
+    },
+    {
+      "id": "RW-012",
+      "behavior": "Fedora RPMs remain matched, with verified update and rollback paths and uninterrupted existing sessions.",
+      "platforms": [
+        "Fedora 45"
+      ],
+      "checks": [
+        "updates",
+        "release"
+      ],
+      "references": [
+        "ruwac/tests/integration/test_package_update.py",
+        "ruwac/tests/integration/test_rpm_updates.py",
+        "ruwac/tests/integration/test_acceptance_gate.py",
+        "ruwac/tests/integration/rpm_packages.py"
+      ],
+      "status": "partial",
+      "limitations": "Managed RPM install and rollback remain release gates."
+    },
+    {
+      "id": "RW-013",
+      "behavior": "Published portable CLI has tested package identity, installability and explicit OS scope.",
+      "platforms": [
+        "Debian 12/13 CLI",
+        "Ubuntu 22.04/24.04 CLI"
+      ],
+      "checks": [
+        "portable"
+      ],
+      "references": [
+        "ruwac/tests/integration/test_portable_cli.py",
+        "ruwac/tests/integration/portable_cli.py"
+      ],
+      "status": "partial",
+      "limitations": "Pinned userspace tests run on tags. Actual Proxmox is pending."
+    },
+    {
+      "id": "RW-014",
+      "behavior": "Published protocol requests are correlated, bounded and compatible with declared client capabilities.",
+      "platforms": [
+        "Linux engine",
+        "macOS client interoperability"
+      ],
+      "checks": [
+        "protocol-live",
+        "pty"
+      ],
+      "references": [
+        "engineering/fixtures/protocol-v0.json",
+        "architecture/02-PROTOCOL-V0.md",
+        "ruwac/tests/integration/spike.py",
+        "ruwac/tests/integration/render_cells.py"
+      ],
+      "status": "fixture",
+      "limitations": "Portable bytes fixtures cover protocol only. Native macOS acceptance belongs to its maintainer."
+    },
+    {
+      "id": "RW-015",
+      "behavior": "Startup, memory, idle work and typing stay within measured release tolerances.",
+      "platforms": [
+        "Linux engine",
+        "Fedora desktop"
+      ],
+      "checks": [],
+      "references": [
+        "ruwac/tests/benchmarks/startup.py",
+        "ruwac/tests/benchmarks/typing_latency.py",
+        "spec/RUWAC_TYPING_LATENCY_2026-11-04.md"
+      ],
+      "status": "separate-gate",
+      "limitations": "Host-specific comparative checks. No synthetic or physical guarantee."
+    }
+  ],
+  "performance": {
+    "tui_p50_ms": {
+      "fraction": 0.2,
+      "absolute": 0.25
+    },
+    "tui_p99_ms": {
+      "fraction": 0.25,
+      "absolute": 1.0
+    }
+  },
+  "test_roots": [
+    "ruwac/tests"
+  ],
+  "privacy_scanner": "scripts/privacy-check.py"
+}

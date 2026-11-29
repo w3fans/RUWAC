@@ -3,12 +3,41 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
 permissions:
   contents: read
 concurrency:
   group: quality-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  engineering-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify candidate against the base policy
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          CANDIDATE: ${{ github.sha }}
+        run: |
+          if test -n "$PR_BASE"; then
+            mkdir "$RUNNER_TEMP/trusted-policy"
+            git archive "$PR_BASE" engineering | tar -x -C "$RUNNER_TEMP/trusted-policy"
+            python3 "$RUNNER_TEMP/trusted-policy/engineering/verify.py" check --base "$PR_BASE" --candidate "$CANDIDATE" --report "$RUNNER_TEMP/engineering-policy.json"
+          else
+            python3 engineering/verify.py check --mode integrated --base "$CANDIDATE" --candidate "$CANDIDATE" --report "$RUNNER_TEMP/engineering-policy.json"
+          fi
+      - name: Upload policy result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: engineering-policy
+          path: ${{ runner.temp }}/engineering-policy.json
+          if-no-files-found: error
+
   privacy:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -66,8 +95,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/workflow-tools"
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP/workflow-tools" actionlint
           "$RUNNER_TEMP/workflow-tools/actionlint" -shellcheck= -pyflakes=
-      - name: Portable CLI package contract regressions
-        run: python3 ruwac/tests/integration/test_portable_cli.py
+      - name: Run public fast verification and record evidence
+        run: python3 engineering/verify.py run fast --evidence "$RUNNER_TEMP/engineering-fast"
+      - name: Upload fast verification report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: engineering-fast
+          path: ${{ runner.temp }}/engineering-fast/results.json
+          if-no-files-found: error
       - name: COPR error and Rawhide repository contracts
         run: python3 ruwac/tests/integration/copr_update_contracts.py
       - name: Public source inventory
@@ -138,6 +174,8 @@ jobs:
           runuser -u generated-ssh-test -- python3 ruwac/tests/integration/ssh_recovery_identity.py --driver "$CARGO_TARGET_DIR/debug/examples/files-fixture" --evidence "$RUNNER_TEMP/ssh-jump-evidence"
           cargo build --locked --manifest-path ruwac/Cargo.toml
           runuser -u generated-ssh-test -- python3 ruwac/tests/integration/agent_session.py --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$RUNNER_TEMP/ssh-jump-evidence" --run-owned-fixture
+      - name: Portable protocol vectors on the exact built engine
+        run: python3 engineering/protocol.py --binary "$CARGO_TARGET_DIR/debug/ruwac"
       - name: Locked declarations and independent headless graph
         run: python3 scripts/dependency-check.py --output "$RUNNER_TEMP/dependencies.json"
       - name: Real headless protocol and persistence fixtures
