@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.4.95 — 2026-11-30 — Stable source release
+
+- Preserve terminal colors when scrolling older output in remote terminals.
+- Keep the newest retained colors when desktop scrollback exceeds the engine style budget.
+
 ## v0.4.94 — 2026-11-30 — Stable source release
 
 - Avoid repeated text allocation when cells reuse a render palette entry,

@@ -1,6 +1,6 @@
-RUWAC v0.4.94 release changes.
+RUWAC v0.4.95 release changes.
 
-- Avoid repeated text allocation when cells reuse a render palette entry,
-  reducing typing latency in large terminals.
+- Preserve terminal colors when scrolling older output in remote terminals.
+- Keep the newest retained colors when desktop scrollback exceeds the engine style budget.
 
 See README.md and the acceptance documentation for qualification scope and dependency advisories.

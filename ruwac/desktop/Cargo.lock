@@ -2893,7 +2893,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "ruwac-clipboard"
-version = "0.4.94"
+version = "0.4.95"
 dependencies = [
  "libc",
  "png",
@@ -2903,7 +2903,7 @@ dependencies = [
 
 [[package]]
 name = "ruwac-desktop"
-version = "0.4.94"
+version = "0.4.95"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2940,7 +2940,7 @@ dependencies = [
 
 [[package]]
 name = "ruwac-protocol"
-version = "0.4.94"
+version = "0.4.95"
 dependencies = [
  "serde",
  "serde_json",
