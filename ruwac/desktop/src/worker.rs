@@ -891,7 +891,8 @@ impl Worker {
                                             }
                                             // The engine retains the newest styles when the
                                             // snapshot reaches its budget. Read those pages too.
-                                            engine_styles_truncated |= page["styles_truncated"] == true;
+                                            engine_styles_truncated |=
+                                                page["styles_truncated"] == true;
                                         }
                                         text.push_str(part);
                                         if next >= total || halt.load(Ordering::Relaxed) {
