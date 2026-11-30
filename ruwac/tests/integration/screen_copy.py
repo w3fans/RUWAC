@@ -3,12 +3,12 @@
 import argparse,hashlib,json,os,signal,subprocess,sys,tempfile,time,traceback
 from pathlib import Path
 from spike import Client,Tui,eventually
-p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--evidence',required=True);p.add_argument('--nested-only',action='store_true');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--evidence',required=True);p.add_argument('--nested-only',action='store_true');p.add_argument('--history-engine',type=Path,help='Use an older engine for the styled-history session');a=p.parse_args()
 binary=Path(a.binary).resolve();root=Path(tempfile.mkdtemp(prefix='screen-copy-',dir=a.evidence));root.chmod(0o700)
 servers=[];tuis=[];children=[];results=[];receiver=Path(__file__).resolve().parents[1]/'fixtures/receiver.py'
-def server(name,env=None):
+def server(name,env=None,binary_override=None):
  directory=root/name;directory.mkdir(mode=0o700);sock=directory/'control.sock'
- proc=subprocess.Popen([str(binary),'--socket',str(sock),'serve'],env=env,stdout=(directory/'daemon.log').open('wb'),stderr=subprocess.STDOUT);servers.append((proc,sock))
+ proc=subprocess.Popen([str(binary_override or binary),'--socket',str(sock),'serve'],env=env,stdout=(directory/'daemon.log').open('wb'),stderr=subprocess.STDOUT);servers.append((proc,sock))
  eventually(lambda:sock.exists() and rpc(sock,'health')['ok']);return sock,directory
 def rpc(sock,method,params=None,**kwargs):
  with Client(sock)as c:return c.call(method,params,**kwargs)
@@ -93,6 +93,52 @@ try:
    invalid.finish('kill');tuis.remove(invalid)
    return {'ControlB_prefix_and_remap':True,'literal_exact':True,'paste_is_literal':True,'invalid_configuration_before_raw_mode':True}
   case('TUI-PREFIX-CONFIGURATION',configured)
+
+  def remote_history_colors():
+   # An outer terminal hosts an attached RUWAC client, as a desktop
+   # remote-agent tab does. Use an old row beyond the inner live screen.
+   outer,_=server('style')
+   fixture=directory/'styled-history.py'
+   fixture.write_text(r"""import os, sys, tty
+from pathlib import Path
+tty.setraw(0)
+Path(sys.argv[1]).touch(mode=0o600)
+os.write(1, b'\x1b[38;2;23;145;201;48;5;17;1mOLD_HISTORY_COLOR\x1b[0m PLAIN_NEIGHBOR\r\n')
+for i in range(36):
+    os.write(1, ('output-%02d\r\n' % i).encode())
+os.write(1, b'RUWAC_RECEIVER_READY\r\n')
+while os.read(0, 4096):
+    pass
+""")
+   inner_sock=sock
+   if a.history_engine:
+    inner_sock,_=server('old',binary_override=a.history_engine.resolve())
+   inner,_=create(inner_sock,'styled-history',directory,fixture)
+   tab=rpc(outer,'session.create',{'name':'remote-style-fixture','argv':[
+    str(binary),'--socket',str(inner_sock),'attach','--session',inner['session']]})
+   children.append(tab['pid'])
+   with Client(outer) as reader:
+    reader.call('session.attach',{'session':tab['session'],'rows':24,'cols':80})
+    def grid():
+     return reader.call('client.render')['panes'][0]['grid']
+    def ready():
+     g=grid()
+     return g['mouse'] and any('RUWAC_RECEIVER_READY' in ''.join(c[0] for c in cells) for cells in g['cells'])
+    eventually(ready,10)
+    def displayed():
+     for cells in grid()['cells']:
+      if ''.join(cell[0] for cell in cells).startswith('OLD_HISTORY_COLOR PLAIN_NEIGHBOR'):
+       return cells
+    assert not displayed(), 'Fixture did not scroll the colored row offscreen'
+    for _ in range(12):
+     reader.call('client.input',{'pane':tab['pane'],'kind':'mouse','text':'',
+      'mouse_event':{'button':64,'x':10,'y':10,'release':False}})
+    cells=eventually(displayed,10)
+   assert cells[0][2:5]==[[23,145,201],17,True], f'REMOTE_SCROLLBACK_COLOR_LOST: {cells[0][2:5]}'
+   assert cells[18][2:5]==[256,257,False], f'REMOTE_SCROLLBACK_COLOR_BLEED: {cells[18][2:5]}'
+   return {'nested_terminal':True,'historical_rgb_foreground':True,'indexed_background':True,'plain_neighbor_unchanged':True,
+    'engine_sha256':hashlib.sha256((a.history_engine or binary).read_bytes()).hexdigest()}
+  case('TUI-NESTED-WHEEL-STYLED-HISTORY',remote_history_colors)
  cleanup()
  for depth in range(2,6):
   def nested(depth=depth):
@@ -119,4 +165,4 @@ finally:
  cleanup()
  receipt={'results':results,'binary_sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),'evidence':str(root)}
  (root/'receipt.json').write_text(json.dumps(receipt,indent=2)+'\n');print(json.dumps(receipt,indent=2))
-assert len(results)==(4 if a.nested_only else 9)
+assert len(results)==(4 if a.nested_only else 10)

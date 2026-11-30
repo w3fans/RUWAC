@@ -9,6 +9,7 @@ for name in ['binary','gui','evidence']:parser.add_argument('--'+name,required=T
 parser.add_argument("--history-delay-ms",type=int)
 parser.add_argument("--edge",choices=["inside","outside"],default="inside")
 parser.add_argument("--plain-shell",action="store_true")
+parser.add_argument("--dense-scroll-styles",action="store_true")
 parser.add_argument("--truncate-history",action="store_true")
 parser.add_argument("--cancel-selection",choices=["focus","typing","timeout"])
 a=parser.parse_args()
@@ -42,6 +43,17 @@ def command(root,action,**kw):
 def text(root):return '\n'.join(''.join(c[0]for c in row)for row in command(root,'history-viewport')['cells'])
 receiver=r/'echo.py';receiver.write_text('import os,tty\ntty.setraw(0)\nfor i in range(60):os.write(1,("\\x1b[32mROW%04d \\x1b[0m"%i+"abcdefghijklmNOPQRSTUVWXYZ0123456789 "*5+"\\r\\n").encode())\nos.write(1,b"\\r\\nBENCH_READY\\r\\n\\x1b[?1000h\\x1b[?1006h")\ni=0\nwhile True:\n b=os.read(0,1)\n if not b:break\n i+=1\n os.write(1,("ACK%04d\\r\\n"%i).encode())\n')
 if a.plain_shell:receiver.write_text(receiver.read_text().replace(r'\x1b[?1000h\x1b[?1006h',''))
+if a.dense_scroll_styles:
+ receiver.write_text(r"""import os, tty
+tty.setraw(0)
+for i in range(1_000):
+    suffix = b'\x1b[31ma\x1b[32mb' * 36
+    os.write(1, (f'DENSE-{i:04d} ').encode() + suffix + b'\x1b[0m\r\n')
+os.write(1, b'BENCH_READY\r\n')
+while os.read(0, 4096):
+    pass
+""")
+
 try:
  seat=bus.call_sync(service,'/org/gnome/Mutter/RemoteDesktop',service,'CreateSession',None,None,Gio.DBusCallFlags.NONE,5000,None).unpack()[0];control('Start');control('NotifyPointerMotionRelative',GLib.Variant('(dd)',(1.,1.)));key(194,True);key(194,False)
  root=r/'selection';root.mkdir(mode=0o700);e=dict(env)
@@ -60,6 +72,31 @@ try:
  position=[0.,0.];control('NotifyPointerMotionRelative',GLib.Variant('(dd)',(-10000.,-10000.)))
  def move(x,y):
   control('NotifyPointerMotionRelative',GLib.Variant('(dd)',(float(x)-position[0],float(y)-position[1])));position[:]=[float(x),float(y)];time.sleep(.08)
+ if a.dense_scroll_styles:
+  with Client(sock) as history:
+   pin=history.call('pane.history.freeze',{'pane':row['pane'],'styles':True})
+   try:
+    assert pin['styles_truncated'], 'Fixture did not exhaust the engine style budget'
+    oldest=history.call('pane.history',{'pane':row['pane'],'snapshot':pin['snapshot'],'offset':0,'lines':1})
+    assert not oldest['rows'][0]['styles'], 'Oldest row should exceed the style budget'
+    recent=history.call('pane.history',{'pane':row['pane'],'snapshot':pin['snapshot'],'offset':pin['total_lines']-32,'lines':32})
+    assert any(line['styles'] for line in recent['rows']), 'Engine did not retain any recent styles'
+   finally:
+    history.call('pane.history.release',{'snapshot':pin['snapshot']})
+  move(ox+20*cw,oy+8*ch)
+  control('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,-90.,0)));control('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,-90.,1)))
+  def scrolled_dense():
+   viewport=command(root,'history-viewport')
+   if viewport['offset'] and not viewport['pending']:
+    return [cells for cells in viewport['cells'] if ''.join(c[0] for c in cells).startswith('DENSE-')]
+  colored=eventually(scrolled_dense,30)
+  assert all({1,2} <= {c[2] for c in line} for line in colored), 'DENSE_SCROLLBACK_COLOR_LOST'
+  (r/'acceptance.json').write_text(json.dumps({
+   'PASS':True,'engine_budget_exhausted':True,'colored_rows':len(colored),
+   'binary_sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),'gui_sha256':hashlib.sha256(gui.read_bytes()).hexdigest(),
+  },indent=2)+'\n')
+  print('Dense native scrollback colors PASS',flush=True)
+  sys.exit(0)
  if a.plain_shell:
   move(ox+20*cw,oy+8*ch)
   control('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,-90.,0)));control('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,-90.,1)))
