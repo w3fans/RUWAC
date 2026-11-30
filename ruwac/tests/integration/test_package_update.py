@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 FEDORA = ROOT / 'ruwac/packaging/fedora'
 REPO = 'copr:copr.fedorainfracloud.org:zvegelj:apps'
+LEGACY_REPO = 'copr:copr.fedorainfracloud.org:zvegelj:ruwac'
 
 STUB = r'''#!/usr/bin/python3
 import json, os, sys
@@ -134,7 +135,8 @@ class PackageUpdate(unittest.TestCase):
         self.assertNeverTouchesEngines(f)
 
     def test_available_update_upgrades_only_ruwac_packages_from_copr_and_fedora(self):
-        f = self.fixture(check_rc=100, installed={'ruwac': '0.4.73-1.fc45', 'ruwac-desktop': '0.4.73-1.fc45'})
+        f = self.fixture(check_rc=100, repos=['fedora', 'updates', LEGACY_REPO, REPO],
+                         installed={'ruwac': '0.4.73-1.fc45', 'ruwac-desktop': '0.4.73-1.fc45'})
         rc, status = f.update()
         self.assertEqual((rc, status['result'], status['installed']), (0, 'upgraded', '0.4.74-1.fc45'))
         upgrade = next(c for c in f.calls() if c[0] == 'dnf' and 'upgrade' in c and 'check-upgrade' not in c)
@@ -174,8 +176,8 @@ class PackageUpdate(unittest.TestCase):
         self.assertEqual((rc, status), (0, None))
         self.assertFalse(any(c[0] == 'dnf' for c in f.calls()))
 
-    def test_missing_copr_or_non_fedora_fails_closed(self):
-        f = self.fixture(check_rc=100, repos=['fedora', 'updates'])
+    def test_legacy_copr_without_shared_repo_or_non_fedora_fails_closed(self):
+        f = self.fixture(check_rc=100, repos=['fedora', 'updates', LEGACY_REPO])
         rc, status = f.update()
         self.assertEqual((rc, status['result']), (1, 'error'))
         self.assertFalse(any('upgrade' in c for c in f.calls()))

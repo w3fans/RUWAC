@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Publish Fedora CLI and desktop packages through the shared `zvegelj/apps` COPR.
+- Use the shared repository for fleet provisioning, managed updates, and remote installs.
+
 ## v0.4.95 — 2026-11-30 — Stable source release
 
 - Preserve terminal colors when scrolling older output in remote terminals.
