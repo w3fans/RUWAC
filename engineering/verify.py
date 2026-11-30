@@ -6,9 +6,11 @@ import json
 from pathlib import Path
 import platform
 import re
+import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 
@@ -132,10 +134,30 @@ def median_regressions(reference, candidate, limits):
 def run_suite(root, policy, suite, binary, evidence):
     """Execute only commands defined by policy. Use an unprivileged test host."""
     spec = json.loads((policy/'engineering/policy.json').read_text())
+    checks = spec['suites'][suite]
+    if not any('{evidence}' in arg for name in checks for arg in spec['checks'][name]['argv']):
+        return run_checks(root, spec, checks, binary, evidence, evidence)
+
+    # Some PTY fixtures bind Unix sockets below their output directory.
+    # Their socket paths must fit even when the caller archives evidence deeply.
+    with tempfile.TemporaryDirectory(prefix='rw-', dir='/tmp') as directory:
+        fixture = Path(directory)
+        outcome = run_checks(root, spec, checks, binary, evidence, fixture)
+        shutil.copytree(fixture, evidence/'fixtures', ignore=non_evidence_files)
+        return outcome
+
+
+def non_evidence_files(directory, names):
+    paths = (Path(directory)/name for name in names)
+    return [path.name for path in paths
+            if path.is_symlink() or not (path.is_file() or path.is_dir())]
+
+
+def run_checks(root, spec, checks, binary, evidence, fixture):
     runs = {}
-    for name in spec['suites'][suite]:
+    for name in checks:
         test = spec['checks'][name]
-        argv = [part.format(binary=binary or '', python=sys.executable, evidence=evidence, root=root)
+        argv = [part.format(binary=binary or '', python=sys.executable, evidence=fixture, root=root)
                 for part in test['argv']]
         started = time.monotonic()
         log = evidence/f'{name}.log'

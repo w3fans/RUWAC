@@ -10,7 +10,7 @@ python3 engineering/verify.py run headless --binary ruwac/target/debug/ruwac --e
 python3 engineering/protocol.py --binary ruwac/target/debug/ruwac
 ```
 
-Evidence directories must be new for each run. For independent review, export the verifier, its policy, and the architecture baseline from the approved base revision. Invoke that copy against the candidate. The checker binds all three files to the specified base commit. Set `--root` before the subcommand when the current directory differs.
+Evidence directories must be new for each run. PTY checks use a short temporary socket path and copy regular fixture output into the evidence directory under `fixtures/`. For independent review, export the verifier, its policy, and the architecture baseline from the approved base revision. Invoke that copy against the candidate. The checker binds all three files to the specified base commit. Set `--root` before the subcommand when the current directory differs.
 
 [GitHub quality](../.github/workflows/quality.yml) runs the existing Rust, Fedora, SSH and privacy checks on disposable hosted workers. The fast suite exercises packaging, update, privacy and contract tooling. The full suite combines fast checks with the headless suite. The headless suite reuses real PTY integration fixtures and binds the binary checksum to the trace. Each run includes per-command outcomes, artifact identity and a capability summary. Protected tests, CI and release definitions require maintainer review.
 

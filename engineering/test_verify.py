@@ -2,11 +2,12 @@
 from pathlib import Path
 import copy
 import json
+import socket
 import subprocess
 import tempfile
 import unittest
 
-from verify import median_regressions, policy_check
+from verify import median_regressions, policy_check, run_suite
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,6 +25,27 @@ class Verification(unittest.TestCase):
         modified['identity']['workload']='unmatched'
         with self.assertRaisesRegex(ValueError,'workload differs'):
             median_regressions(base,modified,policy['performance'])
+
+    @unittest.skipUnless(hasattr(socket, 'AF_UNIX'), 'Unix socket required')
+    def test_deep_evidence_directory_keeps_fixture_socket_short(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            evidence = root/('nested-' * 18)/'evidence'
+            evidence.mkdir(parents=True)
+            (root/'engineering').mkdir()
+            fixture = ('import pathlib,socket,sys\n'
+                       'root=pathlib.Path(sys.argv[1])\n'
+                       'with socket.socket(socket.AF_UNIX) as server:\n'
+                       '    server.bind(str(root/("socket-"*6+"control.sock")))\n'
+                       '(root/"receipt.txt").write_text("bound\\n")\n')
+            (root/'engineering/policy.json').write_text(json.dumps({
+                'suites':{'headless':['test-unix']}, 'behaviors':[],
+                'checks':{'test-unix':{'argv':['{python}','-c',fixture,'{evidence}'],'seconds':10}},
+            }))
+            result = run_suite(root, root, 'headless', None, evidence)
+            self.assertTrue(result['PASS'])
+            self.assertEqual((evidence/'fixtures/receipt.txt').read_text(), 'bound\n')
+            self.assertEqual([p.name for p in (evidence/'fixtures').iterdir()], ['receipt.txt'])
 
     def test_candidate_cannot_remove_or_redefine_its_required_check(self):
         with tempfile.TemporaryDirectory() as folder:
