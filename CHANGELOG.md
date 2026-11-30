@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.4.94 — 2026-11-30 — Stable source release
+
+- Avoid repeated text allocation when cells reuse a render palette entry,
+  reducing typing latency in large terminals.
+
 ## v0.4.93 — 2026-11-29 — Stable source release
 
 - Release terminal output subscriptions promptly after their clients disconnect,
