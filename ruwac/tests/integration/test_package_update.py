@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 FEDORA = ROOT / 'ruwac/packaging/fedora'
-REPO = 'copr:copr.fedorainfracloud.org:zvegelj:ruwac'
+REPO = 'copr:copr.fedorainfracloud.org:zvegelj:apps'
 
 STUB = r'''#!/usr/bin/python3
 import json, os, sys

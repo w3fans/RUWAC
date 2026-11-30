@@ -16,7 +16,7 @@ update button point to `dnf upgrade` and never contact GitHub.
 
 ## Install the terminal or desktop
 
-The COPR project is **zvegelj/ruwac**. Its Packages page has one entry per
+The COPR project is **zvegelj/apps**. Its Packages page has one entry per
 **source package**. The `ruwac` source package builds two installable packages:
 
 - `ruwac`: the persistent terminal engine and CLI, without GTK runtime dependencies.
@@ -33,7 +33,7 @@ Enable the repository, then choose the package you need:
 
 ```sh
 # Install dnf5-plugins first if the "dnf copr" command is unavailable.
-sudo dnf copr enable zvegelj/ruwac
+sudo dnf copr enable zvegelj/apps
 sudo dnf install ruwac-desktop  # GUI and matching CLI
 # On a headless SSH server, install only ruwac instead.
 ```
@@ -49,6 +49,25 @@ clients and persistent engines keep their current code; package updates preserve
 those processes. Reopening the GUI loads its new version, while a persistent
 engine remains old until deliberately retired. Use `ruwac engine status --json`
 with v0.4.59 or later to distinguish installed and running engine versions.
+
+### Moving from the dedicated RUWAC COPR
+
+Enable the shared repository once and set its metadata expiry. Refresh its
+metadata and verify that it offers a newer RUWAC version before upgrading.
+
+```sh
+sudo dnf copr enable zvegelj/apps
+sudo dnf config-manager setopt 'copr:copr.fedorainfracloud.org:zvegelj:apps.metadata_expire=300'
+dnf --refresh --repo='copr:copr.fedorainfracloud.org:zvegelj:apps' repoquery --available ruwac ruwac-desktop
+sudo dnf --refresh --disable-repo='copr:copr.fedorainfracloud.org:zvegelj:ruwac' upgrade ruwac ruwac-desktop
+```
+
+On a headless installation, omit `ruwac-desktop` from the upgrade. Once the
+upgrade from `apps` succeeds, disable the dedicated repository with
+`sudo dnf copr disable zvegelj/ruwac`. If the upgrade fails, keep the dedicated
+repository enabled and retry after the shared repository is available. On hosts
+using the package-update timer, the upgraded package checks `apps` on the next
+scheduled run. The terminal engines and attached sessions keep running.
 
 ### Moving from a per-user installation
 
@@ -83,7 +102,7 @@ for later changes):
 ssh HOST 'sudo bash -s -- --ring standard' < ruwac/packaging/fedora/fleet-setup
 ```
 
-It enables exactly the `zvegelj/ruwac` COPR, sets that repository's metadata
+It enables exactly the `zvegelj/apps` COPR, sets that repository's metadata
 to expire after five minutes, installs `ruwac` (and `ruwac-desktop` only on
 machines that boot to a graphical session, or with `--desktop`), and enables
 `ruwac-package-update.timer`. Re-running it with the same options changes
