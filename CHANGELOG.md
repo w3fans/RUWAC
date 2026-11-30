@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.4.96 — 2026-11-30 — Stable source release
+
 - Publish Fedora CLI and desktop packages through the shared `zvegelj/apps` COPR.
 - Use the shared repository for fleet provisioning, managed updates, and remote installs.
 
