@@ -15,7 +15,7 @@ status_file=${RUWAC_PKGUPDATE_STATUS:-/var/lib/ruwac/package-update.json}
 lock_file=${RUWAC_PKGUPDATE_LOCK:-/run/ruwac-package-update.lock}
 offline_marker=${RUWAC_PKGUPDATE_OFFLINE_MARKER:-/system-update}
 os_release=${RUWAC_PKGUPDATE_OS_RELEASE:-/etc/os-release}
-repo=copr:copr.fedorainfracloud.org:zvegelj:ruwac
+repo=copr:copr.fedorainfracloud.org:zvegelj:apps
 
 ring=standard
 if [ -r "$conf" ]; then
