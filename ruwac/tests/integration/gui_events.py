@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Real owned GTK lifecycle and PTY identity checks; RDP pixels are synthetic."""
+"""Owned GTK lifecycle and PTY identity checks with generated loopback RDP pixels."""
 import argparse,json,os,socket,struct,subprocess,tempfile,time,uuid
 from pathlib import Path
 from spike import Client,eventually,exact
-p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--gui',required=True);p.add_argument('--server',required=True);p.add_argument('--evidence',type=Path,required=True);a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--gui',required=True);p.add_argument('--server',required=True);p.add_argument('--evidence',type=Path,required=True)
+p.add_argument('--honor-client-size',action='store_true',help='Exercise the negotiated 1280×720 bitmap path.')
+a=p.parse_args()
 root=Path(tempfile.mkdtemp(prefix='workspace-lifecycle-',dir=a.evidence));root.chmod(0o700)
 env={**os.environ,'RUWAC_GUI_ENTRY':a.gui,'GTK_A11Y':'none','GSETTINGS_BACKEND':'memory'}
 for key,name in [('XDG_CONFIG_HOME','config'),('XDG_DATA_HOME','data'),('XDG_CACHE_HOME','cache')]:env[key]=str(root/name);Path(env[key]).mkdir(mode=0o700)
@@ -33,7 +35,10 @@ def matching(s,predicate):
 def poll(s,cursor=None,limit=50):return api(['events','poll','--subscription',s['subscription'],'--after',str(s['cursor']if cursor is None else cursor),'--limit',str(limit)])['result']
 try:
  subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=RUWAC-local-fixture','-addext','subjectAltName=IP:127.0.0.1','-keyout',str(root/'key.pem'),'-out',str(root/'cert.pem')],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);(root/'key.pem').chmod(0o600)
- server=subprocess.Popen([a.server,str(root)],env=env,stdout=(root/'server.log').open('wb'),stderr=subprocess.STDOUT);eventually(lambda:(root/'server-ready.json').exists(),10);port=json.loads((root/'server-ready.json').read_text())['ports'][0]
+ peer_env=env.copy()
+ peer_env.pop('RUWAC_FIXTURE_HONOR_CLIENT_SIZE',None)
+ if a.honor_client_size:peer_env['RUWAC_FIXTURE_HONOR_CLIENT_SIZE']='1'
+ server=subprocess.Popen([a.server,str(root)],env=peer_env,stdout=(root/'server.log').open('wb'),stderr=subprocess.STDOUT);eventually(lambda:(root/'server-ready.json').exists(),10);port=json.loads((root/'server-ready.json').read_text())['ports'][0]
  gui=subprocess.Popen([a.binary,'--socket',str(sock),'gui','--fixture-dir',str(root)],env=env,stdout=(root/'gui.log').open('wb'),stderr=subprocess.STDOUT);command('inspect');eventually(lambda:ipc.exists()and listing(),10);time.sleep(.3)
  descriptor=api(['describe'])['result'];assert 'workspace.events.subscribe'in descriptor['methods'] and not descriptor['permissions']['focus_control']
  all_events=subscribe('tab,focus,layout,rdp');tab_events=subscribe('tab');assert all_events['delivery']=='poll'and all_events['capacity']==256
@@ -47,11 +52,13 @@ try:
  join=subscribe('layout,tab');command('mixed-join',tab=0,vertical=True);time.sleep(.3);changed=poll(join);assert any(e['kind']=='layout'for e in changed['events'])and any(e['kind']=='tab'and e['data']['change']=='closed'for e in changed['events']);assert pids()==all_pids
  cases.append({'id':'NATIVE_LAYOUT_AND_TAB_EVENTS_PRESERVE_PIDS','PASS':True})
  rdp=subscribe('rdp');command('rdp-open',port=port)
- eventually(lambda:command('rdp-inspect',rdp=0)['size']==[320,180],20)
+ desktop_size=[1280,720] if a.honor_client_size else [320,180]
+ eventually(lambda:command('rdp-inspect',rdp=0)['size']==desktop_size,20)
+ print(f'Decoded framebuffer at {desktop_size[0]}×{desktop_size[1]}',flush=True)
  connected=eventually(lambda:matching(rdp,lambda e:e['kind']=='rdp'and e['data']['phase']=='connected'and e['data']['frame_available']),10)
  command('close-rdp',rdp=0);time.sleep(.3);removed=poll(rdp,connected['cursor']);assert any(e['data']['phase']=='removed'for e in removed['events'])
  assert all(marker not in json.dumps(connected)for marker in ['secret_reference','password','clipboard','127.0.0.1','generated-local-only','cert.pem'])
- cases.append({'id':'AUTHENTICATED_LOOPBACK_RDP_STATE_AND_REMOVAL_EVENTS','PASS':True})
+ cases.append({'id':'AUTHENTICATED_LOOPBACK_RDP_STATE_AND_REMOVAL_EVENTS','PASS':True,'desktop_size':desktop_size})
  assert raw('workspace.events.subscribe',{'types':['clipboard']})['error']['code']=='INVALID_REQUEST'
  assert raw('workspace.events.poll',{'subscription':all_events['subscription'],'after':0,'limit':51})['error']['code']=='INVALID_REQUEST'
  assert raw('workspace.events.subscribe',{'types':['tab'],'password':'EVENT_AUDIT_SENTINEL'})['error']['code']=='INVALID_REQUEST'
