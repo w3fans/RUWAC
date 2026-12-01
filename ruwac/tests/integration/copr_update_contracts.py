@@ -2,6 +2,7 @@
 """Execute the exact generated COPR shell with disposable package-manager stubs."""
 from pathlib import Path
 import os
+import pwd
 import re
 import subprocess
 import tempfile
@@ -17,24 +18,41 @@ assert project == 'zvegelj/apps'
 script = script.replace('{owner}', owner).replace('{name}', name).replace('{copr}', project)
 
 
-def case(status, repos=f'fedora\nupdates\n{repo}', marker=True, distro='fedora', sudo=0, repo_status=0, timer=1):
+def case(status, repos=f'fedora\nupdates\n{repo}', marker=True, distro='fedora', sudo=0, repo_status=0, timer=1, desktop=True, protected=False):
     with tempfile.TemporaryDirectory(prefix='ruwac-copr-contract-') as tmp:
         root = Path(tmp)
         (root / 'os-release').write_text('ID=' + distro + '\n')
         if marker:
             (root / 'marker').write_text('{"kind":"distribution"}')
+        package_state = root / 'packages.toml'
+        package_state.write_text('')
+        package_state.chmod(0o000 if protected else 0o644)
+        credentials = {}
+        if protected and os.geteuid() == 0:
+            # Fedora's hosted container runs as root. Exercise file permissions
+            # under an unprivileged user without touching the actual RPM state.
+            user = pwd.getpwnam('nobody')
+            root.chmod(0o755)
+            log = root / 'calls'
+            log.touch()
+            os.chown(log, user.pw_uid, user.pw_gid)
+            credentials = {'user': user.pw_uid, 'group': user.pw_gid, 'extra_groups': []}
         bodies = {
             'dnf': f'case "$*" in *repolist*) printf "%s\\n" "{repos}"; exit {repo_status};; *check-upgrade*) echo query-diagnostic >&2; exit {status};; esac',
-            'rpm': 'exit 0',
+            'rpm': f'exit {0 if desktop else 1}',
             'systemctl': f'exit {timer}',
-            'sudo': f'exit {sudo}',
+            'sudo': f'''if [ {sudo} -eq 0 ] && [ "$4" = check-upgrade ]; then exec "$@"; fi
+exit {sudo}''',
         }
         for name, body in bodies.items():
             path = root / name
             path.write_text(f'#!/bin/sh\necho "{name} $*" >> "{root}/calls"\n{body}\n')
-            path.chmod(0o700)
+            path.chmod(0o755)
         generated = script.replace('/etc/os-release', str(root / 'os-release')).replace('/usr/share/ruwac/rpm-installation.json', str(root / 'marker'))
-        result = subprocess.run(['bash', '-c', generated + '\ncopr_ruwac'], env={**os.environ, 'PATH': f'{root}:/usr/bin:/bin'}, capture_output=True, text=True)
+        generated = generated.replace('/usr/lib/sysimage/libdnf5', str(root))
+        result = subprocess.run(['bash', '-c', generated + '\ncopr_ruwac'],
+                                env={**os.environ, 'PATH': f'{root}:/usr/bin:/bin'},
+                                capture_output=True, text=True, **credentials)
         calls = (root / 'calls').read_text() if (root / 'calls').exists() else ''
         assert 'daemon.stop' not in generated and 'pkill' not in generated
         return result, calls
@@ -67,4 +85,14 @@ result, calls = case(100, timer=0)
 assert result.returncode == 0 and 'check-upgrade' not in calls and 'sudo' not in calls
 result, calls = case(100, f'fedora\n{legacy}', sudo=1)
 assert result.returncode == 2 and 'check-upgrade' not in calls
-print('PASS: COPR exit codes, strict query, Rawhide allowlist, unsupported distribution, sudo failure, missing marker, matching desktop; disposable stubs only')
+for status in (0, 100, 1):
+    result, calls = case(status, protected=True)
+    query = next(line for line in calls.splitlines() if line.startswith('sudo ') and 'check-upgrade' in line)
+    assert query.endswith('ruwac ruwac-desktop') and f'--repo={repo}' in query and 'skip_if_unavailable=0' in query
+    assert result.returncode == (0 if status in (0, 100) else 2), result
+    assert ('sudo dnf -y --refresh upgrade' in calls) == (status == 100), calls
+result, calls = case(0, protected=True, sudo=1)
+assert result.returncode == 2 and 'sudo dnf -y --refresh upgrade' not in calls
+result, calls = case(0, desktop=False)
+assert result.returncode == 0 and 'ruwac-desktop' not in next(line for line in calls.splitlines() if 'check-upgrade' in line)
+print('PASS: COPR exit codes, strict queries, authorization, protected package state, repo migration, Rawhide and installed package selection')
