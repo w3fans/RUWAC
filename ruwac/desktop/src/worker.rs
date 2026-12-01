@@ -782,6 +782,7 @@ impl Worker {
                                 let styled = capabilities["history_style_encoding"] == "runs-v1";
                                 let mut style_bytes = 0;
                                 let mut styles_truncated = false;
+                                let mut engine_styles_truncated = false;
                                 let mut offset = 0;
                                 let mut total = 0;
                                 let mut truncated = false;
@@ -888,7 +889,10 @@ impl Worker {
                                                     }
                                                 }
                                             }
-                                            styles_truncated |= page["styles_truncated"] == true;
+                                            // The engine retains the newest styles when the
+                                            // snapshot reaches its budget. Read those pages too.
+                                            engine_styles_truncated |=
+                                                page["styles_truncated"] == true;
                                         }
                                         text.push_str(part);
                                         if next >= total || halt.load(Ordering::Relaxed) {
@@ -917,7 +921,7 @@ impl Worker {
                                     "pane.history".into(),
                                     match result {
                                         Ok(()) => {
-                                            json!({"pane":pane,"generation":generation,"text":text,"styles":{"palette":style_palette,"runs":styles},"styles_truncated":styles_truncated,"total_lines":total,"truncated":truncated,"buffer":if primary {"primary"}else{"active"}})
+                                            json!({"pane":pane,"generation":generation,"text":text,"styles":{"palette":style_palette,"runs":styles},"styles_truncated":styles_truncated || engine_styles_truncated,"total_lines":total,"truncated":truncated,"buffer":if primary {"primary"}else{"active"}})
                                         }
                                         Err(error) => {
                                             json!({"pane":pane,"generation":generation,"error":error.to_string()})

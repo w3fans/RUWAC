@@ -20,7 +20,7 @@ fn agent_command(agent: u32) -> Result<(&'static str, &'static str), String> {
 /// repositories via sudo/dnf, which may ask for the password in the terminal;
 /// then the verified prebuilt per-user install runs unchanged.
 /// The Fedora COPR project that publishes source-built `ruwac` packages.
-pub const COPR_PROJECT: &str = "zvegelj/ruwac";
+pub const COPR_PROJECT: &str = "zvegelj/apps";
 
 /// Fedora machines get RUWAC from COPR through DNF: install it when missing
 /// (replacing a per-user copy or GitHub testing RPM), otherwise upgrade it only
@@ -33,14 +33,27 @@ fn copr_function() -> String {
         command -v dnf >/dev/null 2>&1 && grep -qx 'ID=fedora' /etc/os-release || return 1
         repo=copr:copr.fedorainfracloud.org:{owner}:{name}
         configured=$(dnf -q repolist --enabled) || {{ echo 'RUWAC: Fedora repository query failed.' >&2; return 2; }}
-        first_party=$(printf '%s\n' "$configured" | awk '$1 == "fedora" || $1 == "updates" || $1 == "rawhide" {{print $1}}')
+        enabled=$(printf '%s\n' "$configured" | awk '{{print $1}}')
+        first_party=$(printf '%s\n' "$enabled" | awk '$1 == "fedora" || $1 == "updates" || $1 == "rawhide" {{print $1}}')
         [ -n "$first_party" ] || {{ echo 'RUWAC: no supported Fedora dependency repository is enabled.' >&2; return 2; }}
         repos="--repo=$repo --setopt=$repo.skip_if_unavailable=0"
         for id in $first_party; do repos="$repos --repo=$id"; done
+        shared_enabled=0
+        if printf '%s\n' "$enabled" | grep -qxF "$repo"; then
+            shared_enabled=1
+        else
+            echo 'Enabling Fedora COPR {copr} for RUWAC (sudo may ask for your password)'
+            {{ dnf copr --help >/dev/null 2>&1 || sudo dnf -y install dnf5-plugins; }} || return 2
+            sudo dnf -y copr enable {copr} || return 2
+            sudo dnf config-manager setopt "$repo.metadata_expire=300" || return 2
+        fi
         if grep -qsF '"kind":"distribution"' /usr/share/ruwac/rpm-installation.json; then
             # A machine set up with fleet-setup updates itself in the background;
             # never block an agent launch on the network or a sudo prompt.
-            if systemctl is-enabled --quiet ruwac-package-update.timer 2>/dev/null; then
+            # A legacy timer still queries the dedicated repo during migration.
+            if [ "$shared_enabled" = 1 ] &&
+               ! printf '%s\n' "$enabled" | grep -qxF 'copr:copr.fedorainfracloud.org:zvegelj:ruwac' &&
+               systemctl is-enabled --quiet ruwac-package-update.timer 2>/dev/null; then
                 echo 'RUWAC: automatic package updates are enabled on this machine.'
                 return 0
             fi
@@ -57,9 +70,6 @@ fn copr_function() -> String {
             return 0
         fi
         echo 'Installing RUWAC from Fedora COPR {copr} (sudo may ask for your password)'
-        {{ dnf copr --help >/dev/null 2>&1 || sudo dnf -y install dnf5-plugins; }} || return 2
-        sudo dnf -y copr enable {copr} || return 2
-        sudo dnf config-manager setopt "$repo.metadata_expire=300" || return 2
         packages=ruwac; rpm -q ruwac-desktop >/dev/null 2>&1 && packages='ruwac ruwac-desktop'
         if rpm -q ruwac >/dev/null 2>&1; then
             sudo dnf -y --refresh upgrade $repos $packages &&
@@ -565,7 +575,7 @@ mod tests {
         // on the user's behalf.
         assert!(
             calls.contains(
-                "sudo dnf -y --refresh install --repo=copr:copr.fedorainfracloud.org:zvegelj:ruwac --setopt=copr:copr.fedorainfracloud.org:zvegelj:ruwac.skip_if_unavailable=0 --repo=fedora --repo=updates ruwac"
+                "sudo dnf -y --refresh install --repo=copr:copr.fedorainfracloud.org:zvegelj:apps --setopt=copr:copr.fedorainfracloud.org:zvegelj:apps.skip_if_unavailable=0 --repo=fedora --repo=updates ruwac"
             ),
             "{calls}"
         );
@@ -578,7 +588,11 @@ mod tests {
         if !fedora {
             return;
         }
-        for (timer_enabled, expect_dnf_check) in [(true, false), (false, true)] {
+        for (timer_enabled, legacy_enabled, expect_dnf_check) in [
+            (true, false, false),
+            (false, false, true),
+            (true, true, true),
+        ] {
             let dir = std::env::temp_dir().join(ruwac_protocol::id("copr_timer"));
             fs::create_dir_all(&dir).unwrap();
             let log = dir.join("calls");
@@ -588,7 +602,17 @@ mod tests {
             )
             .unwrap();
             for (name, body) in [
-                ("dnf", "echo fedora; echo updates; exit 0".to_owned()),
+                (
+                    "dnf",
+                    format!(
+                        "echo fedora; echo updates; echo copr:copr.fedorainfracloud.org:zvegelj:apps; {}exit 0",
+                        if legacy_enabled {
+                            "echo copr:copr.fedorainfracloud.org:zvegelj:ruwac; "
+                        } else {
+                            ""
+                        }
+                    ),
+                ),
                 ("rpm", "exit 0".to_owned()),
                 ("sudo", "exit 0".to_owned()),
                 ("systemctl", format!("exit {}", u8::from(!timer_enabled))),

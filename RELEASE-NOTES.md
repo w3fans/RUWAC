@@ -1,6 +1,6 @@
-RUWAC v0.4.94 release changes.
+RUWAC v0.4.96 release changes.
 
-- Avoid repeated text allocation when cells reuse a render palette entry,
-  reducing typing latency in large terminals.
+- Publish Fedora CLI and desktop packages through the shared `zvegelj/apps` COPR.
+- Use the shared repository for fleet provisioning, managed updates, and remote installs.
 
 See README.md and the acceptance documentation for qualification scope and dependency advisories.

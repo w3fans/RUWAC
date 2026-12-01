@@ -3,7 +3,7 @@
 #   ssh HOST 'sudo bash -s -- --ring standard' < fleet-setup
 # or, once installed, /usr/libexec/ruwac/fleet-setup --ring standard).
 #
-# Enables exactly the zvegelj/ruwac COPR, keeps its metadata fresh (5 minutes),
+# Enables exactly the zvegelj/apps COPR, keeps its metadata fresh (5 minutes),
 # installs the matching RUWAC packages (the desktop only on desktop machines)
 # and enables the package-only update timer for the chosen ring. Re-running
 # with the same options changes nothing. It never upgrades other packages,
@@ -31,8 +31,8 @@ root=${RUWAC_SETUP_ROOT:-}
 os_release=$root/etc/os-release
 conf_dir=$root/etc/ruwac
 dropin_dir=$root/etc/systemd/system/ruwac-package-update.timer.d
-project=zvegelj/ruwac
-repo=copr:copr.fedorainfracloud.org:zvegelj:ruwac
+project=zvegelj/apps
+repo=copr:copr.fedorainfracloud.org:zvegelj:apps
 changed=() unchanged=()
 note() { if [ "$2" = changed ]; then changed+=("$1"); else unchanged+=("$1"); fi; }
 # Plain shell only: python3 may not exist before RUWAC is installed.

@@ -508,11 +508,14 @@ For Fedora 43, 44, 45 and Rawhide on x86_64, enable the repository once and inst
 both the CLI and GUI:
 
 ```sh
-sudo dnf copr enable zvegelj/ruwac
+sudo dnf copr enable zvegelj/apps
 sudo dnf config-manager setopt \
-  'copr:copr.fedorainfracloud.org:zvegelj:ruwac.metadata_expire=300'
+  'copr:copr.fedorainfracloud.org:zvegelj:apps.metadata_expire=300'
 sudo dnf install --refresh ruwac ruwac-desktop
 ```
+
+If `zvegelj/apps` is already enabled, use it for RUWAC as well.
+For an existing install from `zvegelj/ruwac`, follow the [repository migration steps](ruwac/packaging/fedora/README.md#moving-from-the-dedicated-ruwac-copr).
 
 Install only `ruwac` for a headless machine. COPR lists one source package named
 `ruwac`; it produces both binary packages. Later updates use normal DNF:
