@@ -4,12 +4,14 @@
 Only the session identity is reused. A later command preference never sends
 input to, replaces, or restarts a live process. No agent account is probed.
 """
+import contextlib
 import fcntl
 import json
 import hashlib
 import re
 import os
 from pathlib import Path
+import shlex
 import shutil
 import stat
 import subprocess
@@ -48,15 +50,168 @@ def select_executable(binary):
     return exe
 
 
+
+VOICE_SETTINGS = {
+    'alsa.conf': b"""pcm.ruwac_mic { type pulse device "ruwac_voice_mic" }
+pcm.ruwac_speaker { type pulse device "ruwac_voice_speaker" }
+pcm.!default { type asym capture.pcm "ruwac_mic" playback.pcm "ruwac_speaker" }
+""",
+    'client.conf': b'autospawn = no\n',
+}
+
+
+def voice_path(voice_id):
+    if not re.fullmatch(r'voice_[0-9a-f]{32}', voice_id):
+        raise LaunchError('Invalid voice endpoint identity')
+    return Path('/tmp') / f'ruwac-{voice_id}'
+
+
+@contextlib.contextmanager
+def voice_directory(endpoint):
+    directory = os.open(endpoint, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(directory)
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise LaunchError('Unsafe remote voice directory')
+        # Lock the directory itself, so no lock files accumulate across toggles.
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise LaunchError('Remote voice endpoint is already in use') from error
+        yield directory
+    finally:
+        os.close(directory)
+
+
+def verify_voice_settings(directory):
+    for filename, expected in (*VOICE_SETTINGS.items(), ('cookie', None)):
+        fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+                raise LaunchError('Unsafe remote voice configuration')
+            size = len(expected) if expected is not None else 256
+            data = stream.read(size + 1)
+            if len(data) != size or (expected is not None and data != expected):
+                raise LaunchError('Unexpected remote voice configuration')
+
+
+def prepare_voice_settings(endpoint):
+    try:
+        endpoint.mkdir(mode=0o700)
+    except FileExistsError:
+        with voice_directory(endpoint) as directory:
+            verify_voice_settings(directory)
+        return
+    created = []
+    try:
+        with voice_directory(endpoint) as directory:
+            try:
+                for filename, value in (*VOICE_SETTINGS.items(), ('cookie', os.urandom(256))):
+                    fd = os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                 0o600, dir_fd=directory)
+                    created.append(filename)
+                    with os.fdopen(fd, 'wb') as stream:
+                        os.fchmod(stream.fileno(), 0o600)
+                        stream.write(value)
+            except OSError:
+                for filename in created:
+                    os.unlink(filename, dir_fd=directory)
+                raise
+    except OSError:
+        endpoint.rmdir()
+        raise
+
+
+def remove_voice_socket(directory, name):
+    try:
+        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.geteuid():
+        raise LaunchError('Unexpected file in remote voice endpoint')
+    os.unlink(name, dir_fd=directory)
+
+
+def hold_voice_endpoint(voice_id, lease_id):
+    """Hold an agent's stable socket alias for this SSH control channel only."""
+    socket_pattern = r'pulse-audio_[0-9a-f]{32}'
+    if not re.fullmatch(r'audio_[0-9a-f]{32}', lease_id):
+        raise LaunchError('Invalid voice activation identity')
+    name = f'pulse-{lease_id}'
+    with voice_directory(voice_path(voice_id)) as directory:
+        verify_voice_settings(directory)
+        try:
+            previous = os.readlink('pulse', dir_fd=directory)
+        except FileNotFoundError:
+            pass
+        else:
+            if not re.fullmatch(socket_pattern, previous):
+                raise LaunchError('Unexpected remote voice socket alias')
+            os.unlink('pulse', dir_fd=directory)
+        for entry in os.listdir(directory):
+            if re.fullmatch(socket_pattern, entry):
+                remove_voice_socket(directory, entry)
+        print('READY', flush=True)
+        try:
+            if sys.stdin.buffer.readline(16) != b'activate\n':
+                return
+            info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.geteuid():
+                raise LaunchError('Remote voice socket is unavailable')
+            os.symlink(name, 'pulse', dir_fd=directory)
+            print('ACTIVE', flush=True)
+            sys.stdin.buffer.read(1)
+        finally:
+            try:
+                if os.readlink('pulse', dir_fd=directory) == name:
+                    os.unlink('pulse', dir_fd=directory)
+            except FileNotFoundError:
+                pass
+            remove_voice_socket(directory, name)
+
+
+def voice_agent_argv(command, voice_id):
+    """Apply the broker's private audio configuration only to the new pane."""
+    endpoint = voice_path(voice_id)
+    try:
+        prepare_voice_settings(endpoint)
+    except OSError as error:
+        raise LaunchError('Private remote voice settings are unavailable') from error
+
+    # Export after the login shell reads its initial configuration. The
+    # endpoint may be offline until the desktop enables microphone sharing.
+    environment = {
+        'PULSE_SERVER': f'unix:{endpoint}/pulse',
+        'PULSE_CLIENTCONFIG': str(endpoint / 'client.conf'),
+        'PULSE_COOKIE': str(endpoint / 'cookie'),
+        'ALSA_CONFIG_PATH': str(endpoint / 'alsa.conf'),
+        'PULSE_SOURCE': 'ruwac_voice_mic',
+        'PULSE_SINK': 'ruwac_voice_speaker',
+    }
+    exports = ' '.join(f'{name}={shlex.quote(value)}' for name, value in environment.items())
+    return ['bash', '-lic', f'export {exports}\n{command}']
+
+
 def main():
-    if len(sys.argv) not in (5, 6, 7):
+    if len(sys.argv) == 4 and sys.argv[1] == '--hold-voice':
+        hold_voice_endpoint(sys.argv[2], sys.argv[3])
+        return
+    if len(sys.argv) not in (5, 6, 7, 8):
         raise LaunchError('Invalid remote agent request')
     binary, socket, name, command = sys.argv[1:5]
     shared = sys.argv[5] if len(sys.argv) >= 6 else ''
-    expected = sys.argv[6] if len(sys.argv) == 7 else None
+    expected = sys.argv[6] if len(sys.argv) >= 7 else None
+    voice_id = sys.argv[7] if len(sys.argv) == 8 else None
     if shared and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', shared):
         raise LaunchError('Use a short session name containing letters, digits, dots, underscores or hyphens')
-    session_name = shared or name
+    if voice_id is not None:
+        if shared or name not in ('codex', 'claude') or not re.fullmatch(r'voice_[0-9a-f]{32}', voice_id):
+            raise LaunchError('Invalid voice agent request')
+        session_name = f'{name}-{voice_id}'
+    else:
+        session_name = shared or name
     if name not in ('codex', 'claude', 'kimi'):
         raise LaunchError('Choose a supported remote agent')
     exe = select_executable(binary)
@@ -108,7 +263,10 @@ def main():
         info = os.fstat(directory)
         if info.st_uid != os.geteuid() or info.st_mode & 0o077:
             raise LaunchError('Remote daemon directory must be private and owned by this account')
-        lock_name = '.agent-session-' + hashlib.sha256(shared.encode()).hexdigest()[:24] if shared else '.agent-' + name
+        if shared:
+            lock_name = '.agent-session-' + hashlib.sha256(shared.encode()).hexdigest()[:24]
+        else:
+            lock_name = '.agent-voice' if voice_id else '.agent-' + name
         lock = os.open(lock_name + '.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK,
                        0o600, dir_fd=directory)
     finally:
@@ -127,14 +285,19 @@ def main():
                 if time.monotonic() >= deadline:
                     raise LaunchError('Another remote launch is busy; retry shortly')
                 time.sleep(0.05)
-        matches = [s for s in rpc('session.list', {}) if s.get('name') == session_name]
+        sessions = rpc('session.list', {})
+        if voice_id and any(s.get('name') in {f'codex-{voice_id}', f'claude-{voice_id}'}
+                            and s['name'] != session_name for s in sessions):
+            raise LaunchError('Voice endpoint already belongs to a different agent')
+        matches = [s for s in sessions if s.get('name') == session_name]
         if len(matches) > 1:
             raise LaunchError('Multiple sessions have this name. Use ruwac -ls and attach by session ID.')
         if matches:
             sid = matches[0]['id']
             state = 'Reattaching to'
         else:
-            created = rpc('session.create', {'name': session_name, 'argv': ['bash', '-lic', command]})
+            argv = voice_agent_argv(command, voice_id) if voice_id else ['bash', '-lic', command]
+            created = rpc('session.create', {'name': session_name, 'argv': argv})
             sid = created['session']
             if shared:
                 window = created['window']

@@ -137,7 +137,7 @@ jobs:
           cargo test --locked --manifest-path ruwac/desktop/Cargo.toml
       - name: Real isolated SSH gateway and file transports
         run: |
-          cargo build --locked --manifest-path ruwac/desktop/Cargo.toml --example files-fixture
+          cargo build --locked --manifest-path ruwac/desktop/Cargo.toml --example files-fixture --bin ruwac-desktop
           RUWAC_DISPOSABLE_SSH_USERS=1 python3 ruwac/tests/integration/ssh_access.py --driver "$CARGO_TARGET_DIR/debug/examples/files-fixture" --evidence "$RUNNER_TEMP/ssh-access-evidence" --disposable-users
           useradd -m -p '*' generated-ssh-test
           fixture_uid="$(id -u generated-ssh-test)"
@@ -146,6 +146,18 @@ jobs:
           runuser -u generated-ssh-test -- python3 ruwac/tests/integration/ssh_recovery_identity.py --driver "$CARGO_TARGET_DIR/debug/examples/files-fixture" --evidence "$RUNNER_TEMP/ssh-jump-evidence"
           cargo build --locked --manifest-path ruwac/Cargo.toml
           runuser -u generated-ssh-test -- python3 ruwac/tests/integration/agent_session.py --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$RUNNER_TEMP/ssh-jump-evidence" --run-owned-fixture
+      - name: Real remote voice launch and authenticated forwarding regressions
+        run: |
+          evidence="$RUNNER_TEMP/voice-evidence"
+          install -d -m 700 -o generated-ssh-test -g generated-ssh-test "$evidence"
+          timeout 90s runuser -u generated-ssh-test -- python3 ruwac/tests/integration/remote_voice_launch.py --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$evidence"
+          timeout 90s runuser -u generated-ssh-test -- python3 ruwac/tests/integration/remote_audio_forward.py --desktop "$CARGO_TARGET_DIR/debug/ruwac-desktop" --evidence "$evidence"
+      - name: Upload remote voice regression receipts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: remote-voice-regressions
+          path: ${{ runner.temp }}/voice-evidence/*/acceptance.json
+          if-no-files-found: error
       - name: Portable protocol vectors on the exact built engine
         run: python3 engineering/protocol.py --binary "$CARGO_TARGET_DIR/debug/ruwac"
       - name: Locked declarations and independent headless graph

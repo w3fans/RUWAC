@@ -27,6 +27,7 @@
     "external-process:ruwac/desktop/src/ssh_probe.rs": 3,
     "external-process:ruwac/desktop/src/ssh_transport.rs": 2,
     "external-process:ruwac/desktop/src/updates.rs": 4,
+    "external-process:ruwac/desktop/src/voice.rs": 1,
     "external-process:ruwac/desktop/src/worker.rs": 1,
     "persistent-write:ruwac/crates/ruwac-cli/src/engine.rs": 2,
     "persistent-write:ruwac/crates/ruwac-cli/src/image.rs": 3,
