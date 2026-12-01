@@ -174,15 +174,21 @@ fn authenticated_loopback_framebuffer_and_cliprdr() {
                 let text = format!("Fixture {tab} · Živjo Łódź 🦀\n");
                 while round < 10 || !reverse || !frames {
                     tokio::time::sleep(Duration::from_millis(10)).await;
-                    if state.lock().unwrap().frame.take().is_some() {
-                        frames = true;
-                    }
+                    let connection_attempt = {
+                        let mut state = state.lock().unwrap();
+                        frames |= state.frame.take().is_some();
+                        state.connection_attempt
+                    };
                     for e in bridge.drain() {
                         match e {
                             Event::Initialize => {
                                 tx.send(
-                                    QueueBudget::reserve(&budget, Command::Copy(Vec::new()))
-                                        .unwrap(),
+                                    QueueBudget::reserve(
+                                        &budget,
+                                        Command::Copy(Vec::new()),
+                                        connection_attempt,
+                                    )
+                                    .unwrap(),
                                 )
                                 .await
                                 .unwrap();
@@ -193,7 +199,12 @@ fn authenticated_loopback_framebuffer_and_cliprdr() {
                                 ..
                             } => {
                                 tx.send(
-                                    QueueBudget::reserve(&budget, Command::Request(id)).unwrap(),
+                                    QueueBudget::reserve(
+                                        &budget,
+                                        Command::Request(id),
+                                        connection_attempt,
+                                    )
+                                    .unwrap(),
                                 )
                                 .await
                                 .unwrap();
@@ -214,6 +225,7 @@ fn authenticated_loopback_framebuffer_and_cliprdr() {
                                             crate::cliprdr::encode(Format::Text, text.as_bytes())
                                                 .unwrap(),
                                         )),
+                                        connection_attempt,
                                     )
                                     .unwrap(),
                                 )
@@ -269,6 +281,7 @@ fn authenticated_loopback_framebuffer_and_cliprdr() {
                             QueueBudget::reserve(
                                 &budget,
                                 Command::Copy(crate::cliprdr::formats(true, false)),
+                                connection_attempt,
                             )
                             .unwrap(),
                         )

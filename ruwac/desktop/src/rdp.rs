@@ -533,6 +533,12 @@ struct QueuedCommand {
     command: Command,
     _permit: QueuePermit,
     created: std::time::Instant,
+    connection_attempt: u64,
+}
+impl QueuedCommand {
+    fn stale(&self, connection_attempt: u64, generation: u64) -> bool {
+        self.connection_attempt != connection_attempt || self.command.stale(generation)
+    }
 }
 impl Command {
     fn bytes(&self) -> usize {
@@ -549,7 +555,11 @@ impl Command {
     }
 }
 impl QueueBudget {
-    fn reserve(budget: &Arc<Mutex<Self>>, command: Command) -> Result<QueuedCommand, String> {
+    fn reserve(
+        budget: &Arc<Mutex<Self>>,
+        command: Command,
+        connection_attempt: u64,
+    ) -> Result<QueuedCommand, String> {
         let bytes = command.bytes().saturating_add(128);
         let input = matches!(command, Command::Input(..));
         let mut b = budget.lock().unwrap();
@@ -571,6 +581,7 @@ impl QueueBudget {
                 bytes,
             },
             created: std::time::Instant::now(),
+            connection_attempt,
         })
     }
 }
@@ -680,11 +691,12 @@ impl Connection {
     /// Queue a command in order. A full session queue (slow network, busy
     /// decoder) defers it instead of failing; only a closed session fails.
     fn queue(&self, c: Command) -> Result<(), String> {
+        let connection_attempt = self.state.lock().unwrap().connection_attempt;
         if self.flush() {
             self.close();
             return Err("RDP queued input expired; reconnect".into());
         }
-        let c = QueueBudget::reserve(&self.budget, c)?;
+        let c = QueueBudget::reserve(&self.budget, c, connection_attempt)?;
         let mut backlog = self.backlog.borrow_mut();
         if backlog.is_empty() {
             match self.tx.try_send(c) {
@@ -707,10 +719,13 @@ impl Connection {
     }
     /// Absolute oldest-command age; partial/trickle progress never renews it.
     fn flush(&self) -> bool {
-        let generation = self.state.lock().unwrap().generation;
+        let (connection_attempt, generation) = {
+            let state = self.state.lock().unwrap();
+            (state.connection_attempt, state.generation)
+        };
         let mut backlog = self.backlog.borrow_mut();
         while let Some(c) = backlog.pop_front() {
-            if c.command.stale(generation) {
+            if c.stale(connection_attempt, generation) {
                 continue;
             }
             if c.created.elapsed() > Duration::from_secs(30) {
@@ -1271,6 +1286,9 @@ async fn run_session(
     .build();
     state.lock().unwrap().status = Some("Connected".into());
     let (mut reader, mut writer) = ironrdp_tokio::split_tokio_framed(framed);
+    // Display reactivation advances the frame generation on this same
+    // transport. Only a new connection attempt expires all queued commands.
+    let connection_attempt = state.lock().unwrap().connection_attempt;
     // Input queued during authentication belongs to the previous transport (or
     // an unready channel). Discard it before processing this connection's PDUs.
     // Fresh clipboard initialization is driven by the new channel callbacks.
@@ -1292,8 +1310,9 @@ async fn run_session(
                     match input.try_recv() {
                         Ok(QueuedCommand {
                             command: Command::Release(events),
+                            connection_attempt: queued_attempt,
                             ..
-                        }) => {
+                        }) if queued_attempt == connection_attempt => {
                             if let Ok(outputs) = active.process_fastpath_input(&mut image, &events)
                             {
                                 for output in outputs {
@@ -1320,8 +1339,8 @@ async fn run_session(
                 }
             }if Some(ctx.channel_id)==clip_channel{fragments.check(ctx.user_data)?;}if Some(ctx.channel_id)==dvc_channel{display_fragments.check(ctx.user_data)?;}}}active.process(&mut image,action,&bytes).map_err(|e|crate::gfx::decoder_location(&e))?},
          command=input.recv()=>{let Some(queued)=command else{return Ok(());};
+            if queued.stale(connection_attempt, state.lock().unwrap().generation) { continue; }
             if queued.created.elapsed()>Duration::from_secs(30) { return Err("RDP queued command expired".into()); }
-            if queued.command.stale(state.lock().unwrap().generation) { continue; }
             let QueuedCommand { command, _permit, .. }=queued;
             match command {
             Command::Resize(w,h,scale)=>{
@@ -6407,20 +6426,51 @@ mod queue_safety_tests {
         assert!(first.command.stale(c.state.lock().unwrap().generation));
     }
     #[test]
+    fn reconnect_discards_deferred_commands_from_the_old_transport() {
+        let (c, mut rx) = connection();
+        for _ in 0..128 {
+            c.queue(Command::Reply(None)).unwrap();
+        }
+        c.queue(Command::Reply(Some(vec![0; 65536]))).unwrap();
+        c.queue(Command::Resize(800, 600, 100)).unwrap();
+        c.queue(Command::Release(vec![])).unwrap();
+        assert_eq!(c.backlog.borrow().len(), 3);
+
+        // A display reactivation inside the current connection does not
+        // discard queued control commands or held-input releases.
+        c.state.lock().unwrap().generation += 1;
+        assert!(!c.flush());
+        assert_eq!(c.backlog.borrow().len(), 3);
+
+        for _ in 0..128 {
+            rx.try_recv().unwrap();
+        }
+        c.state.lock().unwrap().connection_attempt += 1;
+        assert!(!c.flush());
+        assert!(c.backlog.borrow().is_empty());
+        assert!(rx.try_recv().is_err());
+        assert_eq!(c.budget.lock().unwrap().count, 0);
+
+        c.queue(Command::Resize(1024, 768, 100)).unwrap();
+        let fresh = rx.try_recv().unwrap();
+        assert!(matches!(fresh.command, Command::Resize(1024, 768, 100)));
+    }
+    #[test]
     fn hard_count_bound_rejects_before_insert_and_reserves_control_capacity() {
         let budget = Arc::default();
         let epoch = Arc::new(AtomicU64::new(1));
         let mut commands = Vec::new();
         for _ in 0..4064 {
             commands.push(
-                QueueBudget::reserve(&budget, Command::Input(vec![], epoch.clone(), 1, 0)).unwrap(),
+                QueueBudget::reserve(&budget, Command::Input(vec![], epoch.clone(), 1, 0), 0)
+                    .unwrap(),
             );
         }
         assert!(
-            QueueBudget::reserve(&budget, Command::Input(vec![], epoch.clone(), 1, 0)).is_err()
+            QueueBudget::reserve(&budget, Command::Input(vec![], epoch.clone(), 1, 0), 0).is_err()
         );
         assert_eq!(budget.lock().unwrap().count, 4064);
-        commands.push(QueueBudget::reserve(&budget, Command::Reply(None)).unwrap());
+        commands.push(QueueBudget::reserve(&budget, Command::Reply(None), 0).unwrap());
         assert_eq!(budget.lock().unwrap().count, 4065);
         drop(commands);
         assert_eq!(budget.lock().unwrap().count, 0);
@@ -6432,7 +6482,7 @@ mod queue_safety_tests {
             count: 1,
             bytes: 80 * 1024 * 1024 - 100,
         }));
-        assert!(QueueBudget::reserve(&budget, Command::Reply(None)).is_err());
+        assert!(QueueBudget::reserve(&budget, Command::Reply(None), 0).is_err());
         assert_eq!(budget.lock().unwrap().bytes, 80 * 1024 * 1024 - 100);
     }
     #[test]
