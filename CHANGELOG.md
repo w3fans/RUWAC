@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check both installed RUWAC packages on remote Fedora hosts and use sudo when DNF package state requires it.
+
 ## v0.4.96 — 2026-11-30 — Stable source release
 
 - Publish Fedora CLI and desktop packages through the shared `zvegelj/apps` COPR.

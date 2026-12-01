@@ -57,7 +57,15 @@ fn copr_function() -> String {
                 echo 'RUWAC: automatic package updates are enabled on this machine.'
                 return 0
             fi
-            dnf -q --refresh check-upgrade --repo=$repo --setopt=$repo.skip_if_unavailable=0 ruwac
+            packages=ruwac; rpm -q ruwac-desktop >/dev/null 2>&1 && packages='ruwac ruwac-desktop'
+            state_dir=/usr/lib/sysimage/libdnf5
+            set -- dnf
+            if {{ [ -d "$state_dir" ] && [ ! -x "$state_dir" ]; }} ||
+               {{ [ -e "$state_dir/packages.toml" ] && [ ! -r "$state_dir/packages.toml" ]; }}; then
+                echo 'RUWAC: checking updates with sudo because DNF package state is protected.'
+                set -- sudo dnf
+            fi
+            "$@" -q --refresh check-upgrade "--repo=$repo" "--setopt=$repo.skip_if_unavailable=0" $packages
             status=$?
             case $status in
                 0) echo 'RUWAC: COPR package is current.'; return 0 ;;
@@ -65,7 +73,6 @@ fn copr_function() -> String {
                 *) echo "RUWAC: COPR upgrade query failed (DNF exit $status); no package was changed." >&2; return 2 ;;
             esac
             echo 'Updating RUWAC from Fedora COPR {copr} (sudo may ask for your password)'
-            packages=ruwac; rpm -q ruwac-desktop >/dev/null 2>&1 && packages='ruwac ruwac-desktop'
             sudo dnf -y --refresh upgrade $repos $packages || return 2
             return 0
         fi
