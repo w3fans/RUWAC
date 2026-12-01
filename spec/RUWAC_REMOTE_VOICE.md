@@ -11,6 +11,7 @@ Claude Code documents a local microphone requirement and excludes ordinary SSH s
 ## Session and audio ownership
 
 - The user enables microphone sharing for one selected terminal. Show its active state and provide a stop control. Capture stays off on connection, workspace restore and reconnect until the user opts in.
+- The local microphone remains active throughout the share, including between recording turns. The private graph discards unused input locally to keep old audio from reaching a reopened recorder. Ending the share releases the microphone.
 - Bind audio to the terminal's existing verified SSH endpoint and the selected agent launch. Audio uses a separate bounded stream on that authenticated route. Keep audio data away from PTY input, scrollback and daemon checkpoints.
 - Stop capture, discard queued audio and remove temporary endpoints on stop, tab switch, focus loss or transport loss. A stale callback cannot reopen capture or deliver audio to a newly selected pane.
 - Use an audio device scoped to the agent process on the remote host. Keep the system audio configuration and live terminals intact. Existing agents keep running, and voice can be enabled for a subsequent explicitly configured launch.
@@ -20,22 +21,43 @@ Claude Code documents a local microphone requirement and excludes ordinary SSH s
 
 Use a private PipeWire graph on the desktop with a PulseAudio Unix socket. Forward that socket through the selected terminal's existing SSH master and expose the remote capture and playback devices through a process-scoped audio configuration. Keep the listener in an owned private directory. Verify the master's kernel identity before forwarding, and fail if the master disappears. Stop shuts down the private audio endpoint to disconnect open clients and cancels the SSH forward to refuse new clients.
 
-On Fedora, the desktop needs a working PipeWire PulseAudio-compatible session,
-WirePlumber, and the PulseAudio client tools. An SSH host running an ALSA
-client needs the distribution's ALSA PulseAudio plugin. Fedora packages it as
-`alsa-plugins-pulseaudio`. The plugin is needed on the SSH host even when its
-audio is played on the desktop. RUWAC uses a process-scoped configuration, so
-the SSH host does not need a system-wide audio server for voice sharing.
+### Optional Fedora setup
 
-Generated input reached a process-scoped ALSA device over a verified master in six runs on Fedora. The exercised formats were 16 kHz signed 16-bit mono and 48 kHz float stereo. A fresh client was refused after every cancellation. The tests used the standard ALSA PulseAudio plugin from a signature-verified Fedora package in a temporary directory. A separate 16 kHz run also stopped an already-connected recorder by shutting down the private audio endpoint and confirmed that the same SSH master could still run a command. Three playback runs sent a generated 48 kHz signed 16-bit mono signal from a remote ALSA client and matched the full signal at the local private PipeWire sink. The fixtures establish the device, transport and revocation paths. Native agent tests, physical microphone and speaker tests, and the full desktop session lifecycle remain separate qualification cases.
+On a Fedora workstation with a working PipeWire audio session, install any
+missing desktop tools before opening the agent session. The voice helper uses
+`pactl` and `pacat` from `pulseaudio-utils`, `dbus-run-session` from
+`dbus-daemon`, and `stdbuf` from the installed Coreutils provider.
 
-The same desktop build passed isolated GTK tests on X11 and Weston Wayland
-using generated SSH and audio children. Both agent controls started muted.
-Switching tabs, focusing the other view in a split, or activating another
-window stopped sharing while the original terminal remained live. Returning
-focus kept audio off until explicitly enabled again. A separate generated
-stereo test used real OpenSSH and PipeWire in both directions. Signed-in agent
-voice and physical devices still require acceptance.
+```sh
+sudo dnf install pipewire pipewire-pulseaudio wireplumber pulseaudio-utils dbus-daemon coreutils
+```
+
+On the Fedora SSH host, install the ALSA PulseAudio plugin when using a
+native ALSA client. The plugin belongs on the machine running the client,
+including when playback happens on the workstation.
+
+```sh
+sudo dnf install alsa-plugins-pulseaudio
+```
+
+RUWAC points the remote agent process at the private forwarded audio socket.
+A headless SSH host can use this plugin with no local audio server or sound
+hardware. These packages are optional for ordinary RUWAC terminal use.
+
+### Verification to date
+
+The rebuilt desktop passed six Fedora 44 runs with OpenSSH, PipeWire and the
+standard Fedora ALSA PulseAudio plugin. The fixtures checked remote capture
+at 16 kHz signed 16-bit mono and 48 kHz float stereo, remote playback,
+reopening without replaying the previous turn, and revocation without
+ending the SSH master.
+
+The same desktop build passed isolated Fedora 45 GTK tests on X11, Weston
+and headless Mutter with a virtual input seat. OpenSSH and PipeWire carried
+generated audio to and from stand-ins for both agents. The tests verified
+focus revocation, terminal process continuity, and fresh consent after
+workspace restoration and reconnect. Signed-in voice and physical devices
+still require acceptance.
 
 ## Acceptance
 
