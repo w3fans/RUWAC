@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.4.99 — 2026-12-01 — Stable source release
+
+- Discard queued RDP clipboard, resize and input commands when the connection changes.
+
 ## v0.4.98 — 2026-12-01 — Stable source release
 
 - Render terminal frames faster by reusing the palette entry for adjacent identical cells.
