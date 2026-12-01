@@ -1,6 +1,5 @@
-RUWAC v0.4.96 release changes.
+RUWAC v0.4.97 release changes.
 
-- Publish Fedora CLI and desktop packages through the shared `zvegelj/apps` COPR.
-- Use the shared repository for fleet provisioning, managed updates, and remote installs.
+- Check both installed RUWAC packages on remote Fedora hosts and use sudo when DNF package state requires it.
 
 See README.md and the acceptance documentation for qualification scope and dependency advisories.
