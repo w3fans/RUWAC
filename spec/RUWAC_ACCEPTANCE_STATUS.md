@@ -1,5 +1,42 @@
 # RUWAC acceptance status
 
+## Published reconciliation — v0.4.98, 2026-12-01
+
+Release v0.4.98, commit `3148feaf6f0c2d0c8e20bd054c8816e3772a208b`, passed
+all 19 development-release gates and exact-commit quality and privacy checks.
+The palette optimization reuses a lookup for adjacent identical cells. The
+stamped build preserved exact plain and compact wire frames and passed native
+plain-shell selection, legacy-client, large-grid, and scrollback checks.
+[GitHub release](https://github.com/w3fans/RUWAC/releases/tag/v0.4.98) ·
+[Palette change and pre-release benchmark](https://github.com/w3fans/RUWAC/pull/18) ·
+[Quality and privacy checks](https://github.com/w3fans/RUWAC/actions/runs/46638328520)
+
+Both x86_64 RPMs reached Fedora 43, 44, 45, and Rawhide in the shared COPR.
+The Fedora 45 rollout preserved one running engine and five original
+terminal processes. A separate instance of the newly installed engine
+completed 16 subscription connect-and-close cycles with an unchanged final
+descriptor count.
+[COPR build](https://copr.fedorainfracloud.org/coprs/zvegelj/apps/build/11414524/)
+
+All 18 published files and six attestations verified. The portable CLI
+passed installation and session lifecycle tests in Debian 12 and 13 and
+Ubuntu 22.04 and 24.04 userspaces. Physical input and clipboard, the external
+Windows RDP matrix, and native Proxmox testing remain unqualified. The
+desktop dependency audit still reports `RUSTSEC-2023-0071`.
+[Published asset workflow](https://github.com/w3fans/RUWAC/actions/runs/46638328837) ·
+[RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2023-0071.html)
+
+On Fedora 45, three paired runs of each render workload against the exact
+installed v0.4.97 and v0.4.98 RPM binaries produced identical frames.
+Median mostly blank frame time fell from 0.887–0.920 ms to 0.709–0.739 ms.
+In three paired typing runs per workload, the median of run p50s fell
+from 2.134 to 1.984 ms with one quiet pane and from 2.331 to 2.159 ms
+with 20 busy windows. The median of run p99s rose from 2.766 to 3.160 ms
+in the quiet case (limit 3.766 ms) and fell from 5.661 to 4.839 ms in the
+busy case (limit 7.076 ms). Both performance checks passed over 3,072
+keystrokes with zero timeouts. These measurements cover generated local PTYs
+and render RPCs. Physical keyboard-to-display latency remains unmeasured.
+
 ## Published reconciliation — v0.4.97, 2026-12-01
 
 Release v0.4.97, commit `e02b7d46568bd779db8bc31f4425fc930a362fa6`, passed
