@@ -34,7 +34,7 @@ VENDOR_FILES |= {
 }
 # From-source Fedora/COPR packaging (the COPR "make srpm" method reads .copr/Makefile).
 FEDORA_FILES={'.copr/Makefile'}|{'ruwac/packaging/fedora/'+name for name in ['ruwac.spec','make-sources.sh','si.z4.ruwac.metainfo.xml','README.md','package-update','fleet-setup','ruwac-package-update.service','ruwac-package-update.timer']}
-GITHUB_FILES={'.github/workflows/release.yml','.github/workflows/quality.yml','.github/workflows/labels.yml','.github/CODEOWNERS','.github/PULL_REQUEST_TEMPLATE.md','.github/ISSUE_TEMPLATE/bug_report.yml','.github/ISSUE_TEMPLATE/feature_request.yml','.github/ISSUE_TEMPLATE/config.yml','.github/scripts/label-pr.py','.github/scripts/test-label-pr.py'}
+GITHUB_FILES={'.github/workflows/engineering-policy.yml','.github/workflows/release.yml','.github/workflows/quality.yml','.github/workflows/labels.yml','.github/CODEOWNERS','.github/PULL_REQUEST_TEMPLATE.md','.github/ISSUE_TEMPLATE/bug_report.yml','.github/ISSUE_TEMPLATE/feature_request.yml','.github/ISSUE_TEMPLATE/config.yml','.github/scripts/label-pr.py','.github/scripts/test-label-pr.py'}
 ENGINEERING_FILES={'engineering/'+name for name in ['STANDARD.md','ARCHITECTURE.md','REGRESSION.md','TESTING.md','PERFORMANCE.md','PLATFORMS.md','RELEASE.md','policy.json','architecture-baseline.json','verify.py','protocol.py','test_verify.py','performance-capture.py','fixtures/protocol-v0.json']}
 FORBIDDEN={'.agents','.codex','.claude','.kimi','.githooks','.vscode','.aws','SKILL.md','FIRST-PROMPT.md','OWNER-SPIKE-SPEC.md'}
 def files(root):

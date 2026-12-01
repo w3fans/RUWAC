@@ -10,39 +10,6 @@ concurrency:
   group: quality-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  engineering-policy:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Verify candidate against the base policy
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          CANDIDATE: ${{ github.sha }}
-        run: |
-          if test -n "$PR_BASE"; then
-            if ! git cat-file -e "$PR_BASE:engineering/verify.py"; then
-              python3 -c 'import json, os; print(json.dumps({"PASS": False, "candidate": os.environ["CANDIDATE"], "verifier": os.environ["PR_BASE"], "errors": ["BOOTSTRAP_REVIEW: no reviewed engineering policy on the base"]}))' > "$RUNNER_TEMP/engineering-policy.json"
-              echo 'Independent bootstrap review is required before the new verification policy can be trusted.'
-              exit 1
-            fi
-            mkdir "$RUNNER_TEMP/trusted-policy"
-            git archive "$PR_BASE" engineering | tar -x -C "$RUNNER_TEMP/trusted-policy"
-            python3 "$RUNNER_TEMP/trusted-policy/engineering/verify.py" check --base "$PR_BASE" --candidate "$CANDIDATE" --report "$RUNNER_TEMP/engineering-policy.json"
-          else
-            python3 engineering/verify.py check --mode integrated --base "$CANDIDATE" --candidate "$CANDIDATE" --report "$RUNNER_TEMP/engineering-policy.json"
-          fi
-      - name: Upload policy result
-        if: ${{ always() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: engineering-policy
-          path: ${{ runner.temp }}/engineering-policy.json
-          if-no-files-found: error
-
   privacy:
     runs-on: ubuntu-latest
     timeout-minutes: 10
