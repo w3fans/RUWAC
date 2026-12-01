@@ -20,7 +20,22 @@ Claude Code documents a local microphone requirement and excludes ordinary SSH s
 
 Use a private PipeWire graph on the desktop with a PulseAudio Unix socket. Forward that socket through the selected terminal's existing SSH master and expose the remote capture and playback devices through a process-scoped audio configuration. Keep the listener in an owned private directory. Verify the master's kernel identity before forwarding, and fail if the master disappears. Stop shuts down the private audio endpoint to disconnect open clients and cancels the SSH forward to refuse new clients.
 
+On Fedora, the desktop needs a working PipeWire PulseAudio-compatible session,
+WirePlumber, and the PulseAudio client tools. An SSH host running an ALSA
+client needs the distribution's ALSA PulseAudio plugin. Fedora packages it as
+`alsa-plugins-pulseaudio`. The plugin is needed on the SSH host even when its
+audio is played on the desktop. RUWAC uses a process-scoped configuration, so
+the SSH host does not need a system-wide audio server for voice sharing.
+
 Generated input reached a process-scoped ALSA device over a verified master in six runs on Fedora. The exercised formats were 16 kHz signed 16-bit mono and 48 kHz float stereo. A fresh client was refused after every cancellation. The tests used the standard ALSA PulseAudio plugin from a signature-verified Fedora package in a temporary directory. A separate 16 kHz run also stopped an already-connected recorder by shutting down the private audio endpoint and confirmed that the same SSH master could still run a command. Three playback runs sent a generated 48 kHz signed 16-bit mono signal from a remote ALSA client and matched the full signal at the local private PipeWire sink. The fixtures establish the device, transport and revocation paths. Native agent tests, physical microphone and speaker tests, and the full desktop session lifecycle remain separate qualification cases.
+
+The development branch also passed an isolated X11 GTK test with generated SSH
+and audio children. Both Codex and Claude Code controls started muted.
+Switching tabs or focusing the other view in a split stopped sharing while the
+original terminal remained live. A separate generated stereo test used real
+OpenSSH and PipeWire in both directions. The desktop focus evidence applies
+to X11. Native Wayland, physical devices, and signed-in agent voice remain
+unverified.
 
 ## Acceptance
 
