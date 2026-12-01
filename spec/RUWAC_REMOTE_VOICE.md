@@ -1,0 +1,27 @@
+# Remote terminal voice
+
+## Proposed behavior
+
+From a RUWAC Desktop SSH terminal, the user can explicitly share a local microphone with the selected remote coding agent. Codex uses its native voice controls and plays the conversation back through the local audio device when its CLI build and session support voice. Claude Code uses its native dictation controls where that client and account support the selected environment.
+
+The first platform target is Linux desktop to Linux SSH. The two agents require independent acceptance. The Codex control is `/voice` or `F8`. Claude Code hold mode uses repeated keypresses sent by the terminal. Its tap mode can submit a prompt under Claude Code's own rules. RUWAC leaves those controls and submission decisions with the agent. Ordinary keyboard input, image and text paste, and existing shortcuts keep their behavior.
+
+Claude Code documents a local microphone requirement and excludes ordinary SSH sessions. Verify native eligibility with the actual client even when it detects the forwarded device. If its native eligibility check prevents the flow, a separate local dictation path can insert an editable transcript through RUWAC's existing paste mechanism. That path needs its own acceptance and explicit disclosure of any transcription service used.
+
+## Session and audio ownership
+
+- The user enables microphone sharing for one selected terminal. Show its active state and provide a stop control. Capture stays off on connection, workspace restore and reconnect until the user opts in.
+- Bind audio to the terminal's existing verified SSH endpoint and the selected agent launch. Audio uses a separate bounded stream on that authenticated route. Keep audio data away from PTY input, scrollback and daemon checkpoints.
+- Stop capture, discard queued audio and remove temporary endpoints on stop, tab switch, focus loss or transport loss. A stale callback cannot reopen capture or deliver audio to a newly selected pane.
+- Use an audio device scoped to the agent process on the remote host. Keep the system audio configuration and live terminals intact. Existing agents keep running, and voice can be enabled for a subsequent explicitly configured launch.
+- Keep audio buffers bounded and ephemeral. A slow audio receiver can cause a reported audio interruption while terminal input continues. Status and test receipts contain device and transport state without recording spoken samples.
+
+## Acceptance
+
+1. Transfer a generated input signal to the selected process over authenticated SSH. Verify the selected capture device and signal at the remote consumer. Test input conversion, loss and recovery at the formats each supported agent actually requests.
+2. Start a Codex voice turn using the native TUI controls, capture generated speech and play a reply locally. Keep the remote terminal process running through a capture stop and restart.
+3. Dictate a known phrase into Claude Code and verify the resulting editable prompt. Test supported hold and tap controls, and record any native account or environment restriction. Submission stays under the user’s control or follows the agent’s explicitly selected native mode.
+4. Switch between two remote tabs, close a pane, and drop the transport during capture. Verify capture stops, audio cannot reach the other endpoint, and the original PTY remains available for reattach.
+5. Exercise a physical microphone, device permissions, idle resource use and typing during capture before claiming desktop acceptance. Generated audio establishes only the transport and device behavior it exercises.
+
+[Codex CLI voice controls](https://learn.chatgpt.com/docs/developer-commands?surface=cli#talk-to-codex-with-voice) · [Claude Code voice dictation](https://code.claude.com/docs/en/voice-dictation)
