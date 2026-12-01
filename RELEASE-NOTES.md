@@ -1,5 +1,5 @@
-RUWAC v0.4.98 release changes.
+RUWAC v0.4.99 release changes.
 
-- Render terminal frames faster by reusing the palette entry for adjacent identical cells.
+- Discard queued RDP clipboard, resize and input commands when the connection changes.
 
 See README.md and the acceptance documentation for qualification scope and dependency advisories.
