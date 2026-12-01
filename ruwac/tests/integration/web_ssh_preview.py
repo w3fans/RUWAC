@@ -70,6 +70,14 @@ def seat(method,args=None):return bus.call_sync(service,session,service+'.Sessio
 def key(code,down):seat('NotifyKeyboardKeycode',GLib.Variant('(ub)',(code,down)));time.sleep(.04)
 def source_link(view):
  command('focus-view',view=view)
+ # The compositor receives global pointer coordinates. GTK reports this
+ # terminal's origin relative to its window, which has an origin of zero
+ # only once the fixture window covers the virtual monitor.
+ command('chrome',fullscreen=True)
+ def input_ready():
+  info=command('inspect',view=view)
+  return info['active'] and min(info['area_size'])>0 and command('chrome')['fullscreen']
+ eventually(input_ready,10)
  def shown():
   q=command('history-viewport',view=view)
   for row,cells in enumerate(q.get('cells')or[]):
