@@ -16,6 +16,12 @@ Claude Code documents a local microphone requirement and excludes ordinary SSH s
 - Use an audio device scoped to the agent process on the remote host. Keep the system audio configuration and live terminals intact. Existing agents keep running, and voice can be enabled for a subsequent explicitly configured launch.
 - Keep audio buffers bounded and ephemeral. A slow audio receiver can cause a reported audio interruption while terminal input continues. Status and test receipts contain device and transport state without recording spoken samples.
 
+## Linux audio transport candidate
+
+Use a private PipeWire graph on the desktop with a PulseAudio Unix socket. Forward that socket through the selected terminal's existing SSH master and expose the remote capture and playback devices through a process-scoped audio configuration. Keep the listener in an owned private directory. Verify the master's kernel identity before forwarding, and fail if the master disappears. Stop shuts down the private audio endpoint to disconnect open clients and cancels the SSH forward to refuse new clients.
+
+Generated input reached a process-scoped ALSA device over a verified master in six runs on Fedora. The exercised formats were 16 kHz signed 16-bit mono and 48 kHz float stereo. A fresh client was refused after every cancellation. The tests used the standard ALSA PulseAudio plugin from a signature-verified Fedora package in a temporary directory. The capture fixture establishes the device path. Native agent tests, speaker playback and the full session lifecycle remain separate qualification cases.
+
 ## Acceptance
 
 1. Transfer a generated input signal to the selected process over authenticated SSH. Verify the selected capture device and signal at the remote consumer. Test input conversion, loss and recovery at the formats each supported agent actually requests.
