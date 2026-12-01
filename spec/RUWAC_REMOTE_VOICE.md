@@ -29,13 +29,13 @@ the SSH host does not need a system-wide audio server for voice sharing.
 
 Generated input reached a process-scoped ALSA device over a verified master in six runs on Fedora. The exercised formats were 16 kHz signed 16-bit mono and 48 kHz float stereo. A fresh client was refused after every cancellation. The tests used the standard ALSA PulseAudio plugin from a signature-verified Fedora package in a temporary directory. A separate 16 kHz run also stopped an already-connected recorder by shutting down the private audio endpoint and confirmed that the same SSH master could still run a command. Three playback runs sent a generated 48 kHz signed 16-bit mono signal from a remote ALSA client and matched the full signal at the local private PipeWire sink. The fixtures establish the device, transport and revocation paths. Native agent tests, physical microphone and speaker tests, and the full desktop session lifecycle remain separate qualification cases.
 
-The development branch also passed an isolated X11 GTK test with generated SSH
-and audio children. Both Codex and Claude Code controls started muted.
-Switching tabs or focusing the other view in a split stopped sharing while the
-original terminal remained live. A separate generated stereo test used real
-OpenSSH and PipeWire in both directions. The desktop focus evidence applies
-to X11. Native Wayland, physical devices, and signed-in agent voice remain
-unverified.
+The same desktop build passed isolated GTK tests on X11 and Weston Wayland
+using generated SSH and audio children. Both agent controls started muted.
+Switching tabs, focusing the other view in a split, or activating another
+window stopped sharing while the original terminal remained live. Returning
+focus kept audio off until explicitly enabled again. A separate generated
+stereo test used real OpenSSH and PipeWire in both directions. Signed-in agent
+voice and physical devices still require acceptance.
 
 ## Acceptance
 
