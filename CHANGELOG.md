@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.4.98 — 2026-12-01 — Stable source release
+
+- Render terminal frames faster by reusing the palette entry for adjacent identical cells.
+
 ## v0.4.97 — 2026-12-01 — Stable source release
 
 - Check both installed RUWAC packages on remote Fedora hosts and use sudo when DNF package state requires it.
