@@ -1,5 +1,33 @@
 # RUWAC acceptance status
 
+## Published reconciliation — v0.4.97, 2026-12-01
+
+Release v0.4.97, commit `e02b7d46568bd779db8bc31f4425fc930a362fa6`, passed
+all 19 development-release gates and exact-commit quality and privacy checks.
+The remote Fedora launcher checks both installed RUWAC packages and uses the
+existing administrator path when DNF5 package state is unreadable to the
+connecting user. An isolated Fedora 45 case verified an upgrade through the
+shared repository and kept the fixture terminal session alive.
+[GitHub release](https://github.com/w3fans/RUWAC/releases/tag/v0.4.97) ·
+[Fedora update fix](https://github.com/w3fans/RUWAC/pull/15) ·
+[Quality and privacy checks](https://github.com/w3fans/RUWAC/actions/runs/46608229207)
+
+The shared `zvegelj/apps` COPR published the CLI and desktop RPMs for Fedora
+43, 44, 45, and Rawhide on x86_64. The Fedora 45 rollout preserved one
+running engine and all five original terminal processes. A separate instance
+started from the installed package and completed 16 output subscription
+connect-and-close cycles with the same final descriptor count.
+[COPR build](https://copr.fedorainfracloud.org/coprs/zvegelj/apps/build/11414021/)
+
+All 18 published files matched their digests and six artifact attestations
+verified. The portable CLI passed installation and terminal lifecycle checks
+in Debian 12 and 13 and Ubuntu 22.04 and 24.04 userspaces. Physical input
+and clipboard, the external Windows RDP matrix, and a real Proxmox host
+remain unqualified for this release. The desktop audit continues to report
+`RUSTSEC-2023-0071`.
+[Published asset workflow](https://github.com/w3fans/RUWAC/actions/runs/46608229032) ·
+[RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2023-0071.html)
+
 ## Published reconciliation — v0.4.94, 2026-11-30
 
 Release v0.4.94, commit `8c16f5f60c0aca7225f0f085abb4300677fde7ee`, passed
