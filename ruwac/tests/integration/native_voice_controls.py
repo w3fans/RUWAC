@@ -348,6 +348,7 @@ while True:
                 assert 'error' not in result, result
             request('focus-view', view=1)
             start_tab = request('inspect', view=1)['selected_tab']
+            widget('While shared, the microphone stays on between turns.', pyatspi.ROLE_LABEL)
             if index == 0:
                 if not args.private_runtime:
                     (root / 'simulate-missing-audio-tools').touch()

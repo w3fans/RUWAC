@@ -156,7 +156,12 @@ pub fn install(view: &Rc<View>, pane: String, pid: u32, voice_id: String) {
     let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let button = gtk::Button::with_label("Share microphone and speakers");
     button.set_widget_name("terminal-share-audio");
-    let status = gtk::Label::new(None);
+    let status = gtk::Label::new(Some("While shared, the microphone stays on between turns."));
+    status.set_wrap(true);
+    status.set_xalign(0.0);
+    button.set_tooltip_text(Some(
+        "The microphone stays on between turns. Leaving this pane stops sharing.",
+    ));
     controls.append(&button);
     controls.append(&status);
     view.root.prepend(&controls);
