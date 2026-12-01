@@ -1,0 +1,51 @@
+name: Engineering policy
+on:
+  push:
+    branches: [main]
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: engineering-policy-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  engineering-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the exact candidate using the reviewed base
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BASE"
+          report="$RUNNER_TEMP/engineering-policy.json"
+          if [[ -z "$PR_NUMBER" ]]; then
+            python3 engineering/verify.py check --mode integrated --base "$BASE" --candidate "$BASE" --report "$report"
+          else
+            # Only the base is checked out. The candidate is read as Git objects.
+            [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]
+            git fetch --no-tags origin "refs/pull/$PR_NUMBER/merge"
+            candidate=$(git rev-parse FETCH_HEAD)
+            if [[ "$(git show -s --format=%P "$candidate")" != "$BASE $PR_HEAD" ]]; then
+              echo 'Merge candidate parents differ from the event. Re-run for the current PR head and base.' >&2
+              exit 1
+            fi
+            python3 engineering/verify.py check --base "$BASE" --candidate "$candidate" --report "$report"
+          fi
+      - name: Upload policy result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: engineering-policy
+          path: ${{ runner.temp }}/engineering-policy.json
+          if-no-files-found: warn

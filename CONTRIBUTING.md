@@ -1,5 +1,7 @@
 # Contributing to RUWAC
 
+Human and AI contributions follow the same [engineering standard](engineering/STANDARD.md). Use [the verification entry points](engineering/TESTING.md) and report actual results.
+
 RUWAC preserves daemon-owned terminals while the native GTK desktop presents terminals, remote desktops and files. Contributions must preserve running processes, stable identities, private configuration and the independent headless dependency graph.
 
 Use one focused pull request with the observed problem, resulting behavior and relevant test evidence. Explain which tests used actual PTYs, authenticated endpoints or GDK transport and which used synthetic callbacks. External Windows/Fedora and physical input results require actual evidence; local fixtures do not establish those gates.

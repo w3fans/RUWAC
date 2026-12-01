@@ -1,0 +1,9 @@
+# Regression policy
+
+[The capability inventory](policy.json) assigns permanent IDs to accepted behaviors and names the affected platforms, executable checks, and limitations. Keep IDs stable across implementations. The initial inventory references the existing v0.4.92 release, specifications and acceptance evidence. The baseline should be reviewed independently before enforcement.
+
+An ordinary candidate cannot delete an existing verification reference, weaken an expected outcome, change platform applicability, or modify protected tests or their runner. New tests can accompany product changes. Adding a new required check to the policy is a separate policy review. An intentional change needs a reviewed specification diff and a replacement check that demonstrates the new behavior.
+
+The [engineering policy workflow](../.github/workflows/engineering-policy.yml) checks out the reviewed base and reads the exact merge candidate as Git objects. It validates both merge parents before running the base verifier. Hosted behavior jobs use an unprivileged runner and the candidate integration tree. The maintainer verifies the candidate and trusted base in the policy receipt before merging. The first policy adoption requires separate maintainer review and an integrated check. Repository rules restrict integration to the designated maintainer.
+
+Reports distinguish PASS, FAIL and NOT_RUN. A PASS applies to the listed automated scope. Real endpoints, native hardware, and the actual package channel are separate evidence. See the [acceptance record](../spec/RUWAC_ACCEPTANCE_STATUS.md).

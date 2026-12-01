@@ -1,5 +1,29 @@
 # RUWAC acceptance status
 
+## Published reconciliation — v0.4.94, 2026-11-30
+
+Release v0.4.94, commit `8c16f5f60c0aca7225f0f085abb4300677fde7ee`, passed
+all 19 development-release gates and exact-commit quality and privacy CI.
+COPR published matching CLI and desktop RPMs for Fedora 43, 44, 45, and
+Rawhide on x86_64. The Fedora 45 update preserved the existing engine and
+all five live terminal process identities. An isolated check of the
+installed CLI passed 16 output subscription connect-and-close cycles, and
+its plain and palette render responses matched v0.4.93 in four cases.
+[GitHub release](https://github.com/w3fans/RUWAC/releases/tag/v0.4.94) ·
+[COPR build](https://copr.fedorainfracloud.org/coprs/zvegelj/ruwac/build/11408091/)
+
+All 18 release files matched their digests and six official artifact
+attestations verified. The portable CLI passed on Debian 12 and 13 and
+Ubuntu 22.04 and 24.04 userspaces. Physical clipboard, external Windows
+RDP, and a real Proxmox host still need acceptance. The desktop RSA
+advisory remains visible in the dependency audit.
+[Desktop dependency advisory results](https://github.com/w3fans/RUWAC/actions/runs/46332159296)
+
+With a fixed released frontend and generated local terminal input and
+output, two 160×50 trials each used 64 input events per engine. Median
+latency went from 3.551 to 3.112 ms and from 3.322 to 2.983 ms. The 80×24
+trials were mixed. These measurements cover generated local echo.
+
 ## Published reconciliation, v0.4.92 (2026-11-29)
 
 Release v0.4.92, commit `3e613c89d98e7c017543449abb3e717b51e7ac88`, passed all

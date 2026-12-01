@@ -1,2 +1,22 @@
 # Product source and workflow review owner. Branch protection is configured separately.
 * @w3fans
+
+# Verification, acceptance, public inventory and publishing authority.
+/AGENTS.md @w3fans
+/CLAUDE.md @w3fans
+/CONTRIBUTING.md @w3fans
+/.github/ @w3fans
+/engineering/ @w3fans
+/spec/ @w3fans
+/architecture/ @w3fans
+/scripts/ @w3fans
+/ruwac/tests/ @w3fans
+/ruwac/packaging/ @w3fans
+/ruwac/**/Cargo.toml @w3fans
+/ruwac/**/Cargo.lock @w3fans
+/ruwac/vendor/ @w3fans
+/ruwac/desktop/vendor/ @w3fans
+/.copr/ @w3fans
+/build @w3fans
+/build.sh @w3fans
+/release.sh @w3fans
