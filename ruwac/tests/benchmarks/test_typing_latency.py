@@ -5,7 +5,9 @@ from pathlib import Path
 import socket
 import struct
 import time
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('typing_latency', Path(__file__).with_name('typing_latency.py'))
 bench = importlib.util.module_from_spec(spec)
@@ -27,6 +29,22 @@ def frame(text):
 
 
 class MeasurementTests(unittest.TestCase):
+    def test_render_probe_session_uses_one_window_on_busy_workload(self):
+        fixture = bench.Fixture.__new__(bench.Fixture)
+        fixture.args = SimpleNamespace(panes=20)
+        fixture.noise = ['noise']
+        row = {'session': 'session', 'window': 'window', 'pane': 'pane'}
+        with patch.object(bench, 'Rpc') as rpc:
+            rpc.return_value.call.return_value = row
+            self.assertEqual(fixture.ruwac_session('socket', 'regular', ['echo']), row)
+            self.assertEqual(sum(call.args[0] == 'window.create'
+                                 for call in rpc.return_value.call.call_args_list), 19)
+            rpc.reset_mock()
+            self.assertEqual(fixture.ruwac_session('socket', 'render-probe', ['echo'], windows=1), row)
+            self.assertEqual([call.args[0] for call in rpc.return_value.call.call_args_list],
+                             ['session.create', 'window.select'])
+            rpc.return_value.close.assert_called_once_with()
+
     def test_metadata_and_other_panes_are_not_echo(self):
         self.assertEqual(bench.visible_text(frame('READY'), 'echo'), 'READY')
         for char in '{}α':

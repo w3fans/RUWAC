@@ -247,10 +247,11 @@ class Fixture:
         self.wait(lambda: sock.exists() and Rpc(sock).call('health')['ok'])
         return sock
 
-    def ruwac_session(self, sock, name, argv):
+    def ruwac_session(self, sock, name, argv, *, windows=None):
         rpc = Rpc(sock)
         row = rpc.call('session.create', {'name': name, 'rows': ROWS, 'cols': COLS, 'argv': argv})
-        for index in range(self.args.panes - 1):
+        count = self.args.panes if windows is None else windows
+        for _ in range(count - 1):
             rpc.call('window.create', {'session': row['session'], 'argv': self.noise})
         rpc.call('window.select', {'window': row['window']})
         rpc.close()
@@ -669,7 +670,9 @@ def main():
         }
         if 'ruwac' in names or 'gui' in names:
             sock = fx.dir('ruwac') / 'local.sock'
-            row = fx.ruwac_session(sock, 'render-probe', fx.echo)
+            # The measured sessions already supply the background workload.
+            # The probe itself needs only one window to render.
+            row = fx.ruwac_session(sock, 'render-probe', fx.echo, windows=1)
             Rpc(sock).call('pane.wait', {'pane': row['pane'], 'contains': 'READY', 'timeout_ms': 10000})
             report['ruwac_render_probe'] = render_probe(sock, row['session'], row['pane'])
         out = fx.root / 'typing-latency.json'
