@@ -1049,6 +1049,7 @@ impl Terminal {
     fn grid_encoded(&self, g: &Grid<Cell>, alternate: bool, compact: bool) -> Value {
         let mut palette = Vec::new();
         let mut keys = std::collections::HashMap::new();
+        let mut previous = None;
         let mut rows = Vec::with_capacity(self.rows as usize);
         for r in 0..self.rows as usize {
             let mut cells = Vec::with_capacity(self.cols as usize);
@@ -1067,9 +1068,20 @@ impl Terminal {
                         cell.underline_color().map(packed_color),
                     )
                 });
-                if let Some(index) = key.as_ref().and_then(|key| keys.get(key)) {
-                    cells.push(Value::from(*index));
-                    continue;
+                if let Some(key) = key {
+                    // Consecutive cells often share a glyph and style, especially
+                    // in blank space. Use the same key as the full dictionary.
+                    if let Some((last, index)) = previous
+                        && last == key
+                    {
+                        cells.push(Value::from(index));
+                        continue;
+                    }
+                    if let Some(&index) = keys.get(&key) {
+                        previous = Some((key, index));
+                        cells.push(Value::from(index));
+                        continue;
+                    }
                 }
                 let mut s = cell.c.to_string();
                 s.extend(combining);
@@ -1114,6 +1126,7 @@ impl Terminal {
                 if let Some(key) = key {
                     let index = palette.len();
                     keys.insert(key, index);
+                    previous = Some((key, index));
                     palette.push(value);
                     cells.push(Value::from(index));
                 } else {
