@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v0.6.0 — 2026-12-02 — Stable source release
+
+- Add opt-in bidirectional audio over verified SSH for Codex and Claude Code sessions, with fresh consent on reattach.
+- Wake visible RDP canvases when updates decode and report frame availability for negotiated desktops.
+- Show GUI, CLI and per-engine lifecycle details and query update status on the selected SSH host.
+- Apply the reviewed RDP dependency backports and use stable RSA 0.10.0.
+- Improve Web Preview acceptance on the owned Wayland compositor.
+
 ## v0.4.99 — 2026-12-01 — Stable source release
 
 - Discard queued RDP clipboard, resize and input commands when the connection changes.
