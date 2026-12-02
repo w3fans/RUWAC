@@ -57,7 +57,11 @@ GUI window with its own socket, workspace and durable terminal history. Your
 original window and terminals keep running. Sessions are not migrated between
 engines. For terminal-only use, `ruwac engine new` returns argument arrays for
 launching a new session or GUI; retain the included `RUWAC_STATE_FILE` setting
-when reconnecting so engine restarts recover the same history. Checkpoint
+when reconnecting so engine restarts recover the same history. For the normal
+per-user route, `ruwac engine activate` starts the installed engine from an
+existing terminal and reports the active route. Run
+`ruwac --host HOST engine activate` for the same action on an updated SSH
+endpoint. Checkpoint
 selection stays with that frontend/engine and is cleared from new PTY shells. A custom
 `RUWAC_STATE_FILE` must be unset before requesting a separate engine.
 

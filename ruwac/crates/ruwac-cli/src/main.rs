@@ -620,6 +620,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         && host.is_none()
         && socket.parent().is_some()
         && socket.parent() == per_user_default.parent();
+    let has_explicit_socket = explicit_socket.is_some();
     let remote = host.map(|host| remote::Remote {
         host,
         binary: remote_binary.unwrap_or_else(|| "ruwac".into()),
@@ -629,15 +630,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         remote.validate()?;
         match a.first().map(String::as_str) {
             Some("engine") => {
+                let args: Vec<_> = a[1..].iter().map(String::as_str).collect();
+                if matches!(args.as_slice(), ["activate"] | ["activate", "--json"]) {
+                    if remote.socket.is_some() {
+                        return Err("engine activate selects the remote user's default route; omit --socket".into());
+                    }
+                    println!("{}", remote.engine_activate()?);
+                    return Ok(());
+                }
                 if !matches!(
-                    a[1..]
-                        .iter()
-                        .map(String::as_str)
-                        .collect::<Vec<_>>()
-                        .as_slice(),
+                    args.as_slice(),
                     ["show"] | ["status"] | ["status", "--json"]
                 ) {
-                    return Err("Remote engine discovery: --host HOST engine show or engine status [--json]. Run engine maintenance directly on its endpoint.".into());
+                    return Err("Remote engine commands: --host HOST engine show|status|activate [--json]. Run engine retirement directly on its endpoint.".into());
                 }
                 let report = remote.engine_status()?;
                 if a[1] == "show" {
@@ -866,6 +871,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             use std::os::unix::process::CommandExt;
             let args: Vec<_> = a[1..].iter().map(String::as_str).collect();
             let result = match args.as_slice() {
+                ["activate"] | ["activate", "--json"] => {
+                    if has_explicit_socket || std::env::var_os("RUWAC_STATE_FILE").is_some() {
+                        return Err("engine activate selects the per-user default; omit --socket and unset RUWAC_STATE_FILE".into());
+                    }
+                    let active = engine::route_for_new_work(&per_user_default)?;
+                    let started = startup::ensure(&active)?;
+                    let mut report = engine::status(&active)?;
+                    report["start_requested"] = json!(started);
+                    report["machine"] = engine::inventory(&per_user_default)?;
+                    report
+                }
                 ["status"] | ["status", "--json"] => {
                     // Original single-engine fields stay top-level for existing tooling.
                     let mut report = engine::status(&socket)?;
@@ -904,7 +920,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         .exec()
                         .into());
                 }
-                _ => return Err("usage: ruwac engine show | engine status|new|stop [--json] | engine gui | engine stop --legacy-confirm PID".into()),
+                _ => return Err("usage: ruwac engine show | engine status|activate|new|stop [--json] | engine gui | engine stop --legacy-confirm PID".into()),
             };
             println!("{}", json!({"version":0,"result":result}));
         }
