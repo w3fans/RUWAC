@@ -545,7 +545,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if a.len() > 3 || (a.len() == 3 && a[2] != "--json") {
             return Err("usage: ruwac update status [--json]".into());
         }
-        let report = engine::update_status(&socket);
+        let report = if let Some(host) = host {
+            let remote = remote::Remote {
+                host,
+                binary: remote_binary.unwrap_or_else(|| "ruwac".into()),
+                socket: explicit_socket,
+            };
+            remote.validate()?;
+            remote.update_status()?["result"].clone()
+        } else {
+            engine::update_status(&socket)
+        };
         if a.len() == 3 {
             println!("{}", json!({"version":0,"result":report}));
         } else {
@@ -625,11 +635,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         .map(String::as_str)
                         .collect::<Vec<_>>()
                         .as_slice(),
-                    ["status"] | ["status", "--json"]
+                    ["show"] | ["status"] | ["status", "--json"]
                 ) {
-                    return Err("Remote engine discovery: --host HOST engine status [--json]. Run engine new directly on its endpoint.".into());
+                    return Err("Remote engine discovery: --host HOST engine show or engine status [--json]. Run engine maintenance directly on its endpoint.".into());
                 }
-                println!("{}", remote.engine_status()?);
+                let report = remote.engine_status()?;
+                if a[1] == "show" {
+                    if !report["result"]["machine"].is_object() {
+                        return Err(
+                            "Update the remote CLI to show its complete engine inventory".into(),
+                        );
+                    }
+                    println!("{}", engine::human(&report["result"]["machine"]));
+                } else {
+                    println!("{report}");
+                }
                 return Ok(());
             }
             Some("doctor") => {

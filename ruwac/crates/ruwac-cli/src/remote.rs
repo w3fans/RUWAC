@@ -191,6 +191,15 @@ impl Remote {
         }
         Ok(v)
     }
+    pub fn update_status(&self) -> io::Result<Value> {
+        let v = self.exchange(&["update", "status", "--json"], Vec::new())?;
+        if v["version"] != 0 || !v["result"]["automatic"].is_boolean() {
+            return Err(io::Error::other(
+                "remote update status rejected; update the CLI on the SSH endpoint",
+            ));
+        }
+        Ok(v)
+    }
     pub fn shell_argv(&self) -> io::Result<Vec<String>> {
         let value = self.exchange(&["shell-argv"], Vec::new()).map_err(|_| {
             io::Error::other(

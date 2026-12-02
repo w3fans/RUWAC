@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Verify update status and readable engine inventory use the selected SSH endpoint."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def run(binary):
+    with tempfile.TemporaryDirectory(prefix="ruwac-update-inventory-") as directory:
+        root = Path(directory)
+        helper = root / "ssh"
+        helper.write_text("""#!/usr/bin/python3
+import json
+import shlex
+import sys
+assert sys.argv[-2] == 'configured-fixture'
+command = shlex.split(sys.argv[-1])
+assert command[0] == '/usr/bin/ruwac'
+if command[1:] == ['update', 'status', '--json']:
+    result = {'installed_rpm': '42.0.0-1.fc45', 'automatic': False}
+else:
+    assert command[1:] == ['engine', 'status', '--json']
+    machine = {'installed_rpm': '42.0.0-1.fc45', 'route_for_new_sessions': '/fixture/engine.sock',
+               'engines': [{'version': '42.0.0', 'pid': 113, 'sessions': 2, 'attached_clients': 3,
+                            'live_terminals': 2, 'ended_terminals': 0, 'socket': '/fixture/engine.sock'}]}
+    result = {'installed_cli': '42.0.0', 'running': True, 'machine': machine}
+print(json.dumps({'version': 0, 'result': result}))
+""")
+        helper.chmod(0o700)
+        env = {**os.environ, "PATH": f"{root}:/usr/bin:/bin", "XDG_RUNTIME_DIR": str(root)}
+        env.pop("RUWAC_SOCKET", None)
+        env.pop("SSH_AUTH_SOCK", None)
+        command = [binary, "--host", "configured-fixture", "--remote-binary", "/usr/bin/ruwac"]
+        report = subprocess.check_output(
+            [*command, "update", "status", "--json"], env=env, text=True, timeout=10,
+        )
+        assert json.loads(report)["result"]["installed_rpm"] == "42.0.0-1.fc45", report
+        summary = subprocess.check_output(
+            [*command, "engine", "show"], env=env, text=True, timeout=10,
+        )
+        for field in ("42.0.0", "2 session(s)", "3 client(s)", "pid 113", "/fixture/engine.sock"):
+            assert field in summary, summary
+        print("Remote update inventory PASS with a generated SSH command fixture")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True)
+    run(parser.parse_args().binary.resolve())
