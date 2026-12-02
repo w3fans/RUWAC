@@ -98,6 +98,10 @@ pub fn identity(argv: &[String]) -> Option<String> {
     })
 }
 
+pub(super) fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
 /// The only permitted network operation is opening a channel on this socket.
 /// Missing/closed masters fail through /bin/false; current user/system SSH
 /// config is ignored, including aliases, ProxyJump and remote commands.
@@ -217,16 +221,26 @@ mod tests {
 
 /// A forwarding request is scoped to the exact existing master. No alias or
 /// config lookup and no new network connection is permitted, even on failure.
+#[derive(Clone, Copy)]
+enum ForwardKind {
+    LocalTcp,
+    RemoteAudio,
+}
+
 struct ForwardLease {
     token: String,
     pid: u32,
+    kind: ForwardKind,
     specification: String,
-    pub local_port: u16,
+    // Preserve exclusive ownership until Drop cancels this exact forward.
+    _audio_reservation: Option<fs::File>,
+    remote_audio: Option<std::process::Child>,
 }
 fn forwarding_argv(
     token: &str,
     pid: u32,
     operation: &str,
+    kind: ForwardKind,
     specification: &str,
 ) -> io::Result<Vec<String>> {
     // Independently verifies the private socket's actual kernel peer PID.
@@ -249,22 +263,34 @@ fn forwarding_argv(
         "ExitOnForwardFailure=yes".into(),
         "-O".into(),
         operation.into(),
-        "-L".into(),
+        match kind {
+            ForwardKind::LocalTcp => "-L",
+            ForwardKind::RemoteAudio => "-R",
+        }
+        .into(),
         specification.into(),
         "--".into(),
         "ruwac-bound-transport".into(),
     ])
 }
+fn ssh_forward_command(argv: &[String]) -> io::Result<std::process::Command> {
+    let (binary, arguments) = argv
+        .split_first()
+        .filter(|(binary, _)| binary.as_str() == "ssh")
+        .ok_or_else(|| io::Error::other("Expected an OpenSSH forwarding command"))?;
+    let mut command = std::process::Command::new(binary);
+    command.args(arguments).stderr(std::process::Stdio::null());
+    Ok(command)
+}
+
 fn bounded_forward(argv: Vec<String>) -> io::Result<()> {
     use std::{
-        process::{Command, Stdio},
+        process::Stdio,
         time::{Duration, Instant},
     };
-    let mut child = Command::new(&argv[0])
-        .args(&argv[1..])
+    let mut child = ssh_forward_command(&argv)?
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
         .spawn()?;
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
@@ -272,9 +298,7 @@ fn bounded_forward(argv: Vec<String>) -> io::Result<()> {
             return if status.success() {
                 Ok(())
             } else {
-                Err(io::Error::other(
-                    "Original SSH master refused the loopback forward",
-                ))
+                Err(io::Error::other("Original SSH master refused the forward"))
             };
         }
         if Instant::now() >= deadline {
@@ -286,16 +310,13 @@ fn bounded_forward(argv: Vec<String>) -> io::Result<()> {
     }
 }
 impl ForwardLease {
-    pub fn open(token: &str, pid: u32, host: &str, remote_port: u16) -> io::Result<Self> {
-        Self::open_at(token, pid, host, remote_port, std::net::Ipv4Addr::LOCALHOST)
-    }
     fn open_at(
         token: &str,
         pid: u32,
         host: &str,
         remote_port: u16,
         local_host: std::net::Ipv4Addr,
-    ) -> io::Result<Self> {
+    ) -> io::Result<(Self, u16)> {
         if !permitted_forward_address(local_host) {
             return Err(io::Error::other("Private loopback address required"));
         }
@@ -310,15 +331,18 @@ impl ForwardLease {
             let local_port = listener.local_addr()?.port();
             drop(listener);
             let specification = format!("{local_host}:{local_port}:{remote_host}:{remote_port}");
-            let argv = forwarding_argv(token, pid, "forward", &specification)?;
+            let kind = ForwardKind::LocalTcp;
+            let argv = forwarding_argv(token, pid, "forward", kind, &specification)?;
             let forward = Self {
                 token: token.into(),
                 pid,
+                kind,
                 specification,
-                local_port,
+                _audio_reservation: None,
+                remote_audio: None,
             };
             if bounded_forward(argv).is_ok() {
-                return Ok(forward);
+                return Ok((forward, local_port));
             }
             drop(forward);
         }
@@ -326,8 +350,75 @@ impl ForwardLease {
             "Could not reserve a private loopback forward on the original SSH transport",
         ))
     }
-    pub fn valid(&self) -> bool {
-        client(&self.token, self.pid).is_ok()
+    fn open_audio(token: &str, pid: u32, voice_id: &str, consent: &fs::File) -> io::Result<Self> {
+        use std::{io::Write, process::Stdio};
+
+        check_consent(consent)?;
+        let (local, reservation) = reserve_audio_socket(voice_id)?;
+        let generation = ruwac_protocol::id("audio");
+        let specification = format!(
+            "/tmp/ruwac-{voice_id}/pulse-{generation}:{}",
+            local.display()
+        );
+        let kind = ForwardKind::RemoteAudio;
+
+        let mut command = client(token, pid)?;
+        let script = quote(include_str!("../../../scripts/remote-agent.py"));
+        command.push(format!(
+            "python3 -I -c {script} --hold-voice {voice_id} {generation}"
+        ));
+        let helper = ssh_forward_command(&command)?
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let mut lease = Self {
+            token: token.into(),
+            pid,
+            kind,
+            specification,
+            _audio_reservation: Some(reservation),
+            remote_audio: Some(helper),
+        };
+        let helper = lease
+            .remote_audio
+            .as_mut()
+            .expect("newly created audio channel");
+        let output = helper.stdout.as_mut().expect("piped audio channel output");
+        if pipe_line(output, 5, Some(consent))? != b"READY" {
+            return Err(io::Error::other("Remote audio endpoint refused"));
+        }
+        let argv = forwarding_argv(token, pid, "forward", kind, &lease.specification)?;
+        check_consent(consent)?;
+        bounded_forward(argv)?;
+        check_consent(consent)?;
+        let stdin = helper.stdin.as_mut().expect("piped audio channel input");
+        stdin.write_all(b"activate\n")?;
+        if pipe_line(output, 5, Some(consent))? != b"ACTIVE" {
+            return Err(io::Error::other("Remote audio endpoint did not activate"));
+        }
+        check_consent(consent)?;
+        Ok(lease)
+    }
+
+    fn wait_for_audio_stop(&self, parent: &fs::File) -> io::Result<()> {
+        let stdout = self
+            .remote_audio
+            .as_ref()
+            .and_then(|child| child.stdout.as_ref())
+            .ok_or_else(|| io::Error::other("Missing remote audio control channel"))?;
+        let mut watchers = [polled(parent.as_raw_fd()), polled(stdout.as_raw_fd())];
+        loop {
+            let ready = unsafe { libc::poll(watchers.as_mut_ptr(), watchers.len() as _, -1) };
+            if ready > 0 {
+                return Ok(());
+            }
+            if ready < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() != io::ErrorKind::Interrupted {
+                    return Err(error);
+                }
+            }
+        }
     }
 }
 impl Drop for ForwardLease {
@@ -335,8 +426,19 @@ impl Drop for ForwardLease {
         let (token, pid, specification) =
             (self.token.clone(), self.pid, self.specification.clone());
         // A dead master has already removed its forwards; never replace it.
-        if let Ok(argv) = forwarding_argv(&token, pid, "cancel", &specification) {
+        if let Ok(argv) = forwarding_argv(&token, pid, "cancel", self.kind, &specification) {
             let _ = bounded_forward(argv);
+        }
+        if let Some(mut helper) = self.remote_audio.take() {
+            helper.stdin.take();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while matches!(helper.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            if matches!(helper.try_wait(), Ok(None)) {
+                let _ = helper.kill();
+            }
+            let _ = helper.wait();
         }
     }
 }
@@ -352,7 +454,39 @@ pub struct LocalForward {
     worker: std::cell::RefCell<Option<std::process::Child>>,
     specification: String,
 }
-fn pipe_line<R: std::io::Read + AsRawFd>(reader: &mut R, seconds: u64) -> io::Result<Vec<u8>> {
+fn polled(fd: std::os::fd::RawFd) -> libc::pollfd {
+    libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    }
+}
+
+fn consent_revoked() -> io::Error {
+    io::Error::other("Audio sharing consent was revoked")
+}
+
+fn check_consent(consent: &fs::File) -> io::Result<()> {
+    let mut watch = polled(consent.as_raw_fd());
+    loop {
+        match unsafe { libc::poll(&mut watch, 1, 0) } {
+            0 => return Ok(()),
+            1 => return Err(consent_revoked()),
+            _ => {
+                let error = io::Error::last_os_error();
+                if error.kind() != io::ErrorKind::Interrupted {
+                    return Err(error);
+                }
+            }
+        }
+    }
+}
+
+fn pipe_line<R: std::io::Read + AsRawFd>(
+    reader: &mut R,
+    seconds: u64,
+    consent: Option<&fs::File>,
+) -> io::Result<Vec<u8>> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
     let mut bytes = Vec::new();
     loop {
@@ -360,15 +494,14 @@ fn pipe_line<R: std::io::Read + AsRawFd>(reader: &mut R, seconds: u64) -> io::Re
         if remaining.is_zero() || bytes.len() >= 4096 {
             return Err(io::Error::other("Forwarding helper response limit"));
         }
-        let mut poll = libc::pollfd {
-            fd: reader.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
+        let mut watches = [
+            polled(reader.as_raw_fd()),
+            polled(consent.map_or(-1, AsRawFd::as_raw_fd)),
+        ];
         let ready = unsafe {
             libc::poll(
-                &mut poll,
-                1,
+                watches.as_mut_ptr(),
+                watches.len() as _,
                 remaining.as_millis().min(i32::MAX as u128) as i32,
             )
         };
@@ -381,6 +514,10 @@ fn pipe_line<R: std::io::Read + AsRawFd>(reader: &mut R, seconds: u64) -> io::Re
         }
         if ready == 0 {
             return Err(io::Error::other("Forwarding helper timed out"));
+        }
+        // Consent wins when readiness and cancellation arrive together.
+        if watches[1].revents != 0 {
+            return Err(consent_revoked());
         }
         let mut byte = [0u8];
         if reader.read(&mut byte)? == 0 {
@@ -405,6 +542,57 @@ fn permitted_forward_address(ip: std::net::Ipv4Addr) -> bool {
     ip == std::net::Ipv4Addr::LOCALHOST
         || (ip.octets()[0] == 127 && (64..128).contains(&ip.octets()[1]))
 }
+fn valid_voice_id(voice_id: &str) -> bool {
+    ruwac_protocol::valid_id(voice_id, "voice")
+}
+
+fn reserve_audio_socket(voice_id: &str) -> io::Result<(PathBuf, fs::File)> {
+    if !valid_voice_id(voice_id) {
+        return Err(io::Error::other("Invalid voice endpoint identity"));
+    }
+    let root = runtime();
+    private_dir(&root)?;
+    let folder = root.join("ruwac-voice");
+    private_dir(&folder)?;
+    let endpoint = folder.join(voice_id);
+    private_dir(&endpoint)?;
+    let socket = endpoint.join("pulse");
+    let metadata = fs::symlink_metadata(&socket)?;
+    if !metadata.file_type().is_socket() || metadata.uid() != unsafe { libc::geteuid() } {
+        return Err(io::Error::other("Private audio socket is unavailable"));
+    }
+    // Resolve a directory and verify that the opened inode is still the
+    // directly named, owner-only endpoint before taking its read-only lock.
+    let reservation = fs::File::open(endpoint.join("."))?;
+    let opened = reservation.metadata()?;
+    let named = fs::symlink_metadata(&endpoint)?;
+    if !named.is_dir()
+        || named.uid() != unsafe { libc::geteuid() }
+        || named.mode() & 0o777 != 0o700
+        || (opened.dev(), opened.ino()) != (named.dev(), named.ino())
+    {
+        return Err(io::Error::other("Audio endpoint directory changed"));
+    }
+    if unsafe { libc::flock(reservation.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        return Err(io::Error::other(
+            "Audio endpoint reservation is unavailable",
+        ));
+    }
+    Ok((socket, reservation))
+}
+
+fn audio_request(q: &serde_json::Value) -> io::Result<&str> {
+    if q.as_object().is_none_or(|fields| {
+        fields.len() != 3 || !fields.contains_key("token") || !fields.contains_key("pid")
+    }) {
+        return Err(io::Error::other("Invalid audio forwarding request"));
+    }
+    q["voice_id"]
+        .as_str()
+        .filter(|value| valid_voice_id(value))
+        .ok_or_else(|| io::Error::other("Invalid voice endpoint identity"))
+}
+
 fn request_local_address(q: &serde_json::Value) -> io::Result<std::net::Ipv4Addr> {
     if q.as_object().is_none_or(|q| {
         !matches!(q.len(), 4 | 5)
@@ -479,7 +667,7 @@ impl LocalForward {
                 .stdout
                 .as_mut()
                 .ok_or_else(|| io::Error::other("Forwarding result unavailable"))?;
-            let bytes = pipe_line(stdout, 30)?;
+            let bytes = pipe_line(stdout, 30, None)?;
             let response: serde_json::Value = serde_json::from_slice(&bytes)?;
             if response["ok"] != true {
                 return Err(io::Error::other("Original SSH master refused forwarding"));
@@ -529,7 +717,13 @@ impl Drop for LocalForward {
                 let (token, pid, specification) =
                     (self.token.clone(), self.pid, self.specification.clone());
                 std::thread::spawn(move || {
-                    if let Ok(argv) = forwarding_argv(&token, pid, "cancel", &specification) {
+                    if let Ok(argv) = forwarding_argv(
+                        &token,
+                        pid,
+                        "cancel",
+                        ForwardKind::LocalTcp,
+                        &specification,
+                    ) {
                         let _ = bounded_forward(argv);
                     }
                 });
@@ -551,9 +745,8 @@ pub fn run_forward_worker_if_requested() -> Option<i32> {
             return Err(io::Error::last_os_error());
         }
         let mut input = unsafe { fs::File::from_raw_fd(fd) };
-        let packet = pipe_line(&mut input, 3)?;
+        let packet = pipe_line(&mut input, 3, None)?;
         let q: serde_json::Value = serde_json::from_slice(&packet)?;
-        let local_host = request_local_address(&q)?;
         let token = q["token"]
             .as_str()
             .ok_or_else(|| io::Error::other("Transport identity required"))?;
@@ -561,19 +754,33 @@ pub fn run_forward_worker_if_requested() -> Option<i32> {
             .as_u64()
             .and_then(|p| u32::try_from(p).ok())
             .ok_or_else(|| io::Error::other("SSH process required"))?;
-        let host = q["host"]
-            .as_str()
-            .ok_or_else(|| io::Error::other("Loopback host required"))?;
-        let port = q["port"]
-            .as_u64()
-            .and_then(|p| u16::try_from(p).ok())
-            .ok_or_else(|| io::Error::other("Remote port required"))?;
-        let lease = ForwardLease::open_at(token, pid, host, port, local_host)?;
-        let response = serde_json::json!({"ok":true,"port":lease.local_port,"local_host":local_host.to_string()}).to_string() + "\n";
+        let (lease, response) = if q.get("voice_id").is_some() {
+            let lease = ForwardLease::open_audio(token, pid, audio_request(&q)?, &input)?;
+            (lease, serde_json::json!({"ok": true}))
+        } else {
+            let local_host = request_local_address(&q)?;
+            let host = q["host"]
+                .as_str()
+                .ok_or_else(|| io::Error::other("Loopback host required"))?;
+            let port = q["port"]
+                .as_u64()
+                .and_then(|p| u16::try_from(p).ok())
+                .ok_or_else(|| io::Error::other("Remote port required"))?;
+            let (lease, port) = ForwardLease::open_at(token, pid, host, port, local_host)?;
+            (
+                lease,
+                serde_json::json!({"ok": true, "port": port, "local_host": local_host.to_string()}),
+            )
+        };
+        let response = response.to_string() + "\n";
         io::stdout().write_all(response.as_bytes())?;
         io::stdout().flush()?;
-        let mut cancel = [0];
-        let _ = input.read(&mut cancel);
+        if matches!(lease.kind, ForwardKind::RemoteAudio) {
+            lease.wait_for_audio_stop(&input)?;
+        } else {
+            let mut cancel = [0];
+            let _ = input.read(&mut cancel);
+        }
         drop(lease);
         Ok(())
     })();
@@ -583,6 +790,26 @@ pub fn run_forward_worker_if_requested() -> Option<i32> {
 #[cfg(test)]
 mod tls_address_tests {
     use super::*;
+    #[test]
+    fn revoked_consent_takes_priority_over_endpoint_ready() {
+        use std::{io::Write, os::fd::OwnedFd, os::unix::net::UnixStream};
+
+        let (consent_reader, consent_writer) = UnixStream::pair().unwrap();
+        let consent = fs::File::from(OwnedFd::from(consent_reader));
+        let (mut output, mut peer) = UnixStream::pair().unwrap();
+        check_consent(&consent).unwrap();
+        peer.write_all(b"READY\n").unwrap();
+        drop(consent_writer);
+        assert!(check_consent(&consent).is_err());
+        assert_eq!(
+            pipe_line(&mut output, 1, Some(&consent))
+                .unwrap_err()
+                .to_string(),
+            consent_revoked().to_string(),
+        );
+        assert_eq!(pipe_line(&mut output, 1, None).unwrap(), b"READY");
+    }
+
     #[test]
     fn legacy_forward_request_stays_local_and_new_requests_cannot_widen_binding() {
         let mut q =
@@ -601,6 +828,20 @@ mod tls_address_tests {
         q["unexpected"] = true.into();
         assert!(request_local_address(&q).is_err());
     }
+    #[test]
+    fn audio_request_only_accepts_a_generated_voice_identity() {
+        let voice = ruwac_protocol::id("voice");
+        let mut request = serde_json::json!({"token":"generated", "pid":1, "voice_id":voice});
+        assert_eq!(audio_request(&request).unwrap(), voice);
+        for endpoint in ["/tmp/pulse", "voice_../pulse", "127.0.0.1:99"] {
+            request["voice_id"] = endpoint.into();
+            assert!(audio_request(&request).is_err());
+        }
+        request["voice_id"] = voice.into();
+        request["remote_path"] = "/tmp/pulse".into();
+        assert!(audio_request(&request).is_err());
+    }
+
     #[test]
     fn tls_preview_addresses_are_distinct_and_always_loopback() {
         let a = next_tls_address().unwrap();

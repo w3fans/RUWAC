@@ -26,6 +26,8 @@ pub enum Recipe {
         socket: String,
         install_agent: bool,
         install_ruwac: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        voice: Option<String>,
     },
 }
 impl Recipe {
@@ -57,10 +59,27 @@ impl Recipe {
             socket: socket.into(),
             install_agent: profile.preferences.agent_install_missing,
             install_ruwac: profile.preferences.ruwac_install_missing,
+            voice: None,
         };
         recipe.validate()?;
         Ok(recipe)
     }
+    pub fn with_voice(mut self, id: String) -> io::Result<Self> {
+        let Self::Agent { voice, .. } = &mut self else {
+            return Err(io::Error::other("Audio controls require an agent launch"));
+        };
+        *voice = Some(id);
+        self.validate()?;
+        Ok(self)
+    }
+
+    pub fn voice(&self) -> Option<&str> {
+        match self {
+            Self::Ssh => None,
+            Self::Agent { voice, .. } => voice.as_deref(),
+        }
+    }
+
     fn validate(&self) -> io::Result<()> {
         if let Self::Agent {
             provider,
@@ -69,11 +88,17 @@ impl Recipe {
             session,
             binary,
             socket,
+            voice,
             ..
         } = self
         {
             if !["codex", "claude", "kimi"].contains(&provider.as_str())
                 || !["", "ruwac", "screen", "tmux", "direct"].contains(&backend.as_str())
+                || voice.as_ref().is_some_and(|id| {
+                    !matches!(provider.as_str(), "codex" | "claude")
+                        || !matches!(backend.as_str(), "" | "ruwac")
+                        || !ruwac_protocol::valid_id(id, "voice")
+                })
                 || binary.is_empty()
                 || command.is_empty()
                 || command.len() > 1024
@@ -107,6 +132,7 @@ impl Recipe {
                 socket,
                 install_agent,
                 install_ruwac,
+                voice,
             } => {
                 let mut p = profile.clone();
                 let kind = match provider.as_str() {
@@ -127,7 +153,7 @@ impl Recipe {
                 p.preferences.agent_session = session.clone();
                 p.preferences.agent_install_missing = *install_agent;
                 p.preferences.ruwac_install_missing = *install_ruwac;
-                crate::agent_launch::argv(&p, kind, binary, socket)
+                crate::agent_launch::launch_argv(&p, kind, binary, socket, voice.as_deref())
                     .map(|a| crate::profiles::session_argv(&p, a))
             }
         }

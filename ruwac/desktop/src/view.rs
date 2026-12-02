@@ -498,6 +498,7 @@ pub struct View {
     reconnect_button: gtk::Button,
     pub frame: RefCell<Option<Value>>,
     pub target: RefCell<String>,
+    voice_control_installed: Cell<bool>,
     pub drawn: Cell<u64>,
     glyphs: RefCell<crate::terminal_style::GlyphCache>,
     wake_task: RefCell<Option<glib::JoinHandle<()>>>,
@@ -704,6 +705,7 @@ impl View {
             reconnect_button: reconnect.clone(),
             frame: RefCell::new(None),
             target: RefCell::new(String::new()),
+            voice_control_installed: Cell::new(false),
             drawn: Cell::new(0),
             prefix: Cell::new(false),
             detached: Cell::new(false),
@@ -2155,6 +2157,17 @@ impl View {
     }
     pub fn update(self: &Rc<Self>) {
         self.selection_autoscroll();
+        if self.root.is_mapped() && !self.voice_control_installed.get() {
+            let route = {
+                let pane = self.target.borrow();
+                crate::launches::voice_route(&self.session, &pane)
+                    .map(|(pid, voice)| (pane.clone(), pid, voice))
+            };
+            if let Some((pane, pid, voice)) = route {
+                self.voice_control_installed.set(true);
+                crate::voice::install(self, pane, pid, voice);
+            }
+        }
         let worker = self.worker.borrow();
         worker.set_visible(self.area.is_mapped());
         let mut s = worker.state.lock().unwrap();
