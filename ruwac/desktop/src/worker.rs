@@ -525,7 +525,17 @@ pub struct Worker {
     wake_reader: Option<UnixStream>,
 }
 
-fn notify_view(wake: &Option<UnixStream>) {
+pub(crate) fn wake_pair() -> (Option<UnixStream>, Option<UnixStream>) {
+    UnixStream::pair()
+        .ok()
+        .filter(|(read, write)| {
+            read.set_nonblocking(true).is_ok() && write.set_nonblocking(true).is_ok()
+        })
+        .map(|(read, write)| (Some(read), Some(write)))
+        .unwrap_or_default()
+}
+
+pub(crate) fn notify_view(wake: Option<&UnixStream>) {
     use std::io::Write;
     if let Some(stream) = wake {
         // Latest state is already bounded/coalesced. A full wake socket needs
@@ -583,13 +593,7 @@ impl Worker {
         Self::spawn(path, session, true)
     }
     fn spawn(path: std::path::PathBuf, session: String, ensure_daemon: bool) -> Self {
-        let (wake_reader, wake_writer) = UnixStream::pair()
-            .ok()
-            .filter(|(read, write)| {
-                read.set_nonblocking(true).is_ok() && write.set_nonblocking(true).is_ok()
-            })
-            .map(|(read, write)| (Some(read), Some(write)))
-            .unwrap_or_default();
+        let (wake_reader, wake_writer) = wake_pair();
         let (tx, rx) = mpsc::sync_channel::<Command>(128);
         let state = Arc::new(Mutex::new(State::default()));
         let stop = Arc::new(AtomicBool::new(false));
@@ -989,7 +993,7 @@ impl Worker {
                         };
                     }
                     if delivered {
-                        notify_view(&wake_writer);
+                        notify_view(wake_writer.as_ref());
                     }
                     let mut frame = rpc.call(
                         "client.render",
@@ -1033,7 +1037,7 @@ impl Worker {
                         }
                         s.frame = Some(frame);
                         drop(s);
-                        notify_view(&wake_writer);
+                        notify_view(wake_writer.as_ref());
                     }
                     // Tabs out of view poll slowly; a quiet screen polls at 10 Hz.
                     // Any command (typing, resize) ends the wait immediately.
@@ -1067,7 +1071,7 @@ impl Worker {
                 }
             }
             halt.store(true, Ordering::Relaxed);
-            notify_view(&wake_writer);
+            notify_view(wake_writer.as_ref());
         });
         Self {
             tx,
