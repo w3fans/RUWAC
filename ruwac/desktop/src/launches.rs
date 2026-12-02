@@ -266,6 +266,18 @@ pub fn image_transport(session: &str, pane: &str, pid: u32) -> Option<String> {
     }
     e.transport
 }
+/// Voice routing is an identity from the launch catalog. Capture consent
+/// belongs only to a live view and is never part of a saved recipe.
+pub fn voice_route(session: &str, pane: &str) -> Option<(u32, String)> {
+    ENTRIES.with(|entries| {
+        let entries = entries.borrow();
+        let entry = entries.get(pane).filter(|entry| entry.session == session)?;
+        entry.transport.as_ref()?;
+        let voice = entry.recipe.voice()?;
+        Some((entry.pid, voice.into()))
+    })
+}
+
 pub fn is_remote(session: &str, pane: &str) -> bool {
     if entry(session, pane).is_some() {
         return true;

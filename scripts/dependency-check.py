@@ -34,9 +34,30 @@ def verify_vendor():
   path=raw.resolve()
   if not path.is_relative_to(base.resolve()) or path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest()!=digest:raise ValueError('Terminal library checksum changed: '+name)
  return {'crate':d['crate'],'version':d['version'],'registry_archive_sha256':d['registry_archive_sha256'],'verified_library_files':len(expected),'patch':'Read-only primary_grid accessor and transient checkpoint row tokens'}
+def verify_authentication_sources():
+    vendor = ROOT / 'ruwac/desktop/vendor'
+    verified = {}
+    for crate, version in {'picky': '7.0.0-rc.26', 'sspi': '0.22.1', 'async-dnssd': '0.5.1'}.items():
+        base = vendor / crate
+        data = json.loads((base / 'UPSTREAM.json').read_text())
+        if (data['crate'], data['version']) != (crate, version):
+            raise ValueError(f'Unexpected authentication dependency provenance: {crate}')
+        patches = {entry['path']: entry['sha256'] for entry in data['patches']}
+        if set(patches) != set(data['modified_files']) or len(patches) != len(data['patches']):
+            raise ValueError(f'Invalid authentication patch inventory: {crate}')
+        for name, digest in patches.items():
+            path = base / name
+            if path.is_symlink() or not path.resolve().is_relative_to(base.resolve()):
+                raise ValueError(f'Invalid authentication patch path: {crate}')
+            if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                raise ValueError(f'Authentication patch checksum changed: {crate}/{name}')
+        verified[crate] = {'version': version, 'upstream_archive_sha256': data['crate_sha256'],
+                           'verified_patch_count': len(patches)}
+    return verified
+
 def main():
  p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);a=p.parse_args()
- result={'connector_source':verify_connector(),'acceptor_source':verify_acceptor(),'pdu_source':verify_pdu(),'graphics_sources':verify_graphics(),'terminal_library_source':verify_vendor(),'headless':inspect('headless',ROOT/'ruwac/Cargo.toml'),'desktop':inspect('desktop',ROOT/'ruwac/desktop/Cargo.toml'),'scope':'Locked declaration/checksum and graphical-dependency exclusion checks; not legal approval, binary notice clearance or a vulnerability scan'}
+ result={'connector_source':verify_connector(),'acceptor_source':verify_acceptor(),'pdu_source':verify_pdu(),'graphics_sources':verify_graphics(),'terminal_library_source':verify_vendor(),'authentication_sources':verify_authentication_sources(),'headless':inspect('headless',ROOT/'ruwac/Cargo.toml'),'desktop':inspect('desktop',ROOT/'ruwac/desktop/Cargo.toml'),'scope':'Locked declaration/checksum and graphical-dependency exclusion checks; not legal approval, binary notice clearance or a vulnerability scan'}
  a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(json.dumps(result,indent=2)+'\n');print('Dependency declarations and headless graph PASS',flush=True)
 def verify_acceptor():
  base=ROOT/'ruwac/desktop/vendor/ironrdp-acceptor';d=json.loads((base/'UPSTREAM.json').read_text())

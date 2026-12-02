@@ -202,9 +202,14 @@ fn engine_row(list: &gtk::Box, engine: &Value, machine: &Value, own: &std::path:
     let live = engine["live_terminals"].as_u64().unwrap_or(0);
     let clients = engine["attached_clients"].as_u64().unwrap_or(0);
     let mut text = format!(
-        "Engine {version} · {} · {live} running, {} ended",
+        "Engine {version} · {} · {} session(s) · {live} running, {} ended · {clients} client(s) · PID {}\n{}",
         if route { "new sessions" } else { "preserved" },
-        engine["ended_terminals"].as_u64().unwrap_or(0)
+        engine["sessions"].as_u64().unwrap_or(0),
+        engine["ended_terminals"].as_u64().unwrap_or(0),
+        engine["pid"]
+            .as_u64()
+            .map_or_else(|| "—".into(), |pid| pid.to_string()),
+        socket.display(),
     );
     if socket == own {
         text.push_str(" · this window");

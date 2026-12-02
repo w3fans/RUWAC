@@ -58,6 +58,7 @@ mod terminal_style;
 mod tiles;
 mod updates;
 mod view;
+mod voice;
 mod web;
 mod web_route;
 mod window_state;
@@ -659,6 +660,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     "close-tab"=>{let i=q["tab"].as_i64().unwrap_or(0)as i32;if i>=0&&i<tabs.n_pages(){let page=tabs.nth_page(i);tabs.close_page(&page);}reply(json!({"tabs":tabs.n_pages(),"selected_tab":tabs.selected_page().map(|p|tabs.page_position(&p)),"dark":app.style_manager().is_dark(),"focused_view":tiles::focused_id(&tabs,&focus_memory),"clipboard_owner":broker.borrow().active(),"terminal_views":vv.borrow().len()}));},
     "tab-select"=>{let i=q["tab"].as_i64().unwrap_or(0)as i32;if i>=0&&i<tabs.n_pages(){tabs.set_selected_page(&tabs.nth_page(i));}reply(json!({"tabs":tabs.n_pages()}));},
     "focus-view"=>{if let Some(page)=tiles::page(&tabs,&v.root){tabs.set_selected_page(&page);}v.focus();reply(json!({"focused":v.session}));},
+    "voice-focus-roundtrip"=>{
+     let other=vv.borrow().get(q["other"].as_u64().unwrap_or(u64::MAX)as usize).cloned();
+     let switched=other.is_some_and(|other|{
+      if other.session==v.session||tiles::page(&tabs,&other.root)!=tabs.selected_page(){return false;}
+      other.focus();v.focus();true
+     });
+     reply(json!({"switched":switched}));
+    },
     "stage-png"=>{image_button.grab_focus();image_button.emit_clicked();reply(json!({"queued":true,"native_toolbar":true}));},
     "mixed-join"=>{reply(match tiles::join_focused(&tabs,q["tab"].as_i64().unwrap_or(-1)as i32,q["vertical"]==true,&focus_memory,&focus_view){Ok(())=>tiles::inspect(&tabs,&focus_memory),Err(e)=>json!({"error":e})});},
     "mixed-separate"=>{reply(match tiles::separate_focused(&tabs,&focus_memory,&focus_view){Ok(_)=>tiles::inspect(&tabs,&focus_memory),Err(e)=>json!({"error":e})});},

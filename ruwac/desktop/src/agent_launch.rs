@@ -1,12 +1,9 @@
 //! Explicit agent launch in a persistent remote RUWAC session.
-use crate::{profiles, sessions, worker::Rpc};
+use crate::{profiles, sessions, ssh_transport::quote, worker::Rpc};
 use gtk::prelude::*;
 use serde_json::json;
 use std::{cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
 
-fn quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
-}
 fn agent_command(agent: u32) -> Result<(&'static str, &'static str), String> {
     match agent {
         0 => Ok(("codex", "codex resume --all")),
@@ -143,6 +140,22 @@ pub(crate) fn argv(
     binary: &str,
     socket: &str,
 ) -> Result<Vec<String>, String> {
+    launch_argv(profile, agent, binary, socket, None)
+}
+
+pub(crate) fn launch_argv(
+    profile: &profiles::Profile,
+    agent: u32,
+    binary: &str,
+    socket: &str,
+    voice_id: Option<&str>,
+) -> Result<Vec<String>, String> {
+    if voice_id.is_some()
+        && (!matches!(agent, 0 | 1)
+            || !matches!(profile.preferences.agent_backend.as_str(), "" | "ruwac"))
+    {
+        return Err("Audio sharing requires Codex or Claude Code with the RUWAC backend".into());
+    }
     if profile.protocol != "SSH"
         || (!profile.preferences.gateway.is_empty()
             && profile.preferences.ssh_jump_alias.is_empty())
@@ -256,16 +269,24 @@ pub(crate) fn argv(
         "direct" => return ssh_command(profile, format!("exec bash -lic {}", quote(command))),
         _ => return Err("Unknown remote session backend".into()),
     }
-    let script = format!(
+    let mut script = format!(
         "python3 -c {} {} {} {} {} {} {}",
         quote(include_str!("../../../scripts/remote-agent.py")),
         quote(binary),
         quote(socket),
         quote(name),
         quote(command),
-        quote(&profile.preferences.agent_session),
+        quote(if voice_id.is_some() {
+            ""
+        } else {
+            &profile.preferences.agent_session
+        }),
         quote(env!("CARGO_PKG_VERSION"))
     );
+    if let Some(voice_id) = voice_id {
+        script.push(' ');
+        script.push_str(&quote(voice_id));
+    }
     // Always check verified releases when automatic installation is enabled.
     // Existence alone does not establish that the installed CLI is current.
     let script = if profile.preferences.ruwac_install_missing {
@@ -432,11 +453,48 @@ pub fn button(
             let l=gtk::Label::new(Some(label));l.set_xalign(0.0);body.append(&l);body.append(widget);
         }
         let status=gtk::Label::new(Some(if rows.is_empty(){"Add an SSH endpoint first. RDP service credentials are separate from the Linux SSH account."}else{"Starts or reuses the remote RUWAC daemon and opens a persistent agent session. Requires RUWAC, Python 3 and the agent on the remote host. SSH uses your key or prompts in the terminal; no password is embedded in the command."}));status.set_wrap(true);body.append(&status);
+        let voice = gtk::CheckButton::with_label("Enable audio controls in a separate agent session");
+        voice.set_widget_name("agent-launch-voice");
+        let toggle = voice.clone();
+        let other_backend = backend.downgrade();
+        agent.connect_selected_notify(move |agent| {
+            toggle.set_sensitive(agent.selected() < 2 && other_backend.upgrade().is_some_and(|backend| backend.selected() == 0));
+        });
+        let toggle = voice.clone();
+        let other_agent = agent.downgrade();
+        backend.connect_selected_notify(move |backend| {
+            toggle.set_sensitive(backend.selected() == 0 && other_agent.upgrade().is_some_and(|agent| agent.selected() < 2));
+        });
+        body.append(&voice);
         open.set_sensitive(!rows.is_empty());dialog.content_area().append(&body);
         let (tabs,views,local_socket,broker,reader)=(tabs.clone(),views.clone(),local_socket.clone(),broker.clone(),reader.clone());
         dialog.connect_response(move |d,response| {
             if response!=gtk::ResponseType::Accept { d.close();return; }
-            let plan=rows.get(endpoint.selected() as usize).and_then(|r|r["id"].as_str()).ok_or("Choose an SSH endpoint".to_string()).and_then(|id|reader(id)).and_then(|mut p|{p.preferences.agent_backend=["ruwac","screen","tmux","direct"][backend.selected()as usize].into();if agent.selected()==0{p.preferences.codex_command=command.text().into();}else if agent.selected()==1{p.preferences.claude_command=command.text().into();}else{p.preferences.kimi_command=command.text().into();}{let kind=[0,1,5][agent.selected()as usize];let recipe=crate::launch_context::Recipe::agent(&p,kind,&binary.text(),&socket.text()).map_err(|e|e.to_string())?;let argv=argv(&p,kind,&binary.text(),&socket.text())?;Ok((p.clone(),profiles::session_argv(&p,argv),recipe))}});
+            let kind = [0, 1, 5][agent.selected() as usize];
+            let voice_id = (voice.is_sensitive() && voice.is_active())
+                .then(|| ruwac_protocol::id("voice"));
+            let plan = (|| -> Result<_, String> {
+                let id = rows.get(endpoint.selected() as usize).and_then(|row| row["id"].as_str())
+                    .ok_or("Choose an SSH endpoint")?;
+                let mut profile = reader(id)?;
+                profile.preferences.agent_backend =
+                    ["ruwac", "screen", "tmux", "direct"][backend.selected() as usize].into();
+                match kind {
+                    0 => profile.preferences.codex_command = command.text().into(),
+                    1 => profile.preferences.claude_command = command.text().into(),
+                    _ => profile.preferences.kimi_command = command.text().into(),
+                }
+                let mut recipe = crate::launch_context::Recipe::agent(&profile, kind, &binary.text(), &socket.text())
+                    .map_err(|error| error.to_string())?;
+                if let Some(id) = &voice_id {
+                    recipe = recipe.with_voice(id.clone()).map_err(|error| error.to_string())?;
+                }
+                let argv = recipe.argv(&profile)?;
+                if voice_id.is_some() && crate::ssh_transport::identity(&argv).is_none() {
+                    return Err("Audio sharing requires an authenticated SSH control connection".into());
+                }
+                Ok((profile, argv, recipe))
+            })();
             let (profile,argv,recipe)=match plan {Ok(a)=>a,Err(e)=>{status.set_text(&e);return;}};
             open.set_sensitive(false);status.set_text("Opening remote agent terminal…");
             let (tx,rx)=std::sync::mpsc::sync_channel(1);let socket=local_socket.clone();
@@ -444,7 +502,20 @@ pub fn button(
             std::thread::spawn(move || {let result=(||{let mut rpc=Rpc::connect(&socket)?;rpc.call("session.create",json!({"name":"Remote agent","argv":argv}))})();let _=tx.send(result);});
             let (tabs,views,socket,broker,dialog,status,open)=(tabs.clone(),views.clone(),local_socket.clone(),broker.clone(),d.downgrade(),status.clone(),open.clone());
             gtk::glib::timeout_add_local(Duration::from_millis(20),move ||match rx.try_recv(){
-                Ok(Ok(r))=>{if let Some(id)=r["session"].as_str(){crate::launches::remember_remote(&r,&profile,recipe.clone(),"Remote agent",&launch_argv);sessions::append(&tabs,&views,&socket,&broker,id,"Remote agent");}if let Some(d)=dialog.upgrade(){d.close();}gtk::glib::ControlFlow::Break},
+                Ok(Ok(reply)) => {
+                    if let Some(id) = reply["session"].as_str() {
+                        let title = match (voice_id.as_ref(), kind) {
+                            (Some(_), 0) => "Codex · Audio",
+                            (Some(_), 1) => "Claude Code · Audio",
+                            _ => "Remote agent",
+                        };
+                        crate::launches::remember_remote(&reply, &profile, recipe.clone(), title, &launch_argv);
+                        sessions::append(&tabs, &views, &socket, &broker, id, title);
+
+                    }
+                    if let Some(dialog) = dialog.upgrade() { dialog.close(); }
+                    gtk::glib::ControlFlow::Break
+                },
                 Ok(Err(_))|Err(std::sync::mpsc::TryRecvError::Disconnected)=>{status.set_text("Could not create the local SSH terminal");open.set_sensitive(true);gtk::glib::ControlFlow::Break},
                 Err(std::sync::mpsc::TryRecvError::Empty)=>gtk::glib::ControlFlow::Continue,
             });
@@ -466,6 +537,14 @@ pub fn fixture(q: &serde_json::Value) -> serde_json::Value {
             let mut child = d.content_area().first_child().and_then(|w| w.first_child());
             while let Some(w) = child {
                 child = w.next_sibling();
+                if w.widget_name() == "agent-launch-voice"
+                    && q["operation"] == "set-audio"
+                    && let (Some(toggle), Some(active)) =
+                        (w.downcast_ref::<gtk::CheckButton>(), q["active"].as_bool())
+                    && toggle.is_sensitive()
+                {
+                    toggle.set_active(active);
+                }
                 if w.widget_name() == "agent-launch-profile" {
                     profiles = w
                         .downcast_ref::<gtk::DropDown>()

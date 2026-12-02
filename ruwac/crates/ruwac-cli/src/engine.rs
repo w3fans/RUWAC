@@ -190,8 +190,12 @@ fn call(socket: &Path, method: &str, params: Value) -> io::Result<Value> {
 }
 
 fn peer_pid(socket: &Path) -> Option<u32> {
-    use std::os::unix::io::AsRawFd;
     let stream = super::startup::connect(socket).ok()?;
+    stream_pid(&stream)
+}
+
+fn stream_pid(stream: &std::os::unix::net::UnixStream) -> Option<u32> {
+    use std::os::unix::io::AsRawFd;
     let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
     let mut size = std::mem::size_of_val(&cred) as libc::socklen_t;
     let ok = unsafe {
@@ -204,6 +208,24 @@ fn peer_pid(socket: &Path) -> Option<u32> {
         )
     } == 0;
     (ok && cred.pid > 0).then_some(cred.pid as u32)
+}
+
+fn gui_version(socket: &Path, pid: u32) -> Option<String> {
+    let mut stream = super::startup::connect(&socket.with_extension("gui.sock")).ok()?;
+    if stream_pid(&stream) != Some(pid) {
+        return None;
+    }
+    stream.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(1)))
+        .ok()?;
+    let req = request("workspace.describe", json!({}));
+    write_frame(&mut stream, &req).ok()?;
+    let reply = read_frame(&mut stream).ok()?;
+    if reply["version"] != 0 || reply["id"] != req.id || reply.get("error").is_some() {
+        return None;
+    }
+    reply["result"]["gui_version"].as_str().map(str::to_owned)
 }
 
 fn executable(pid: u32) -> (Option<String>, bool) {
@@ -496,8 +518,12 @@ fn running_guis() -> Vec<Value> {
             .iter()
             .position(|a| a == "--socket")
             .and_then(|i| args.get(i + 1).cloned());
+        let version = socket
+            .as_deref()
+            .and_then(|path| gui_version(Path::new(path), pid));
         out.push(
-            json!({"pid":pid,"socket":socket,"binary":binary,"binary_replaced_on_disk":replaced}),
+            json!({"pid":pid,"version":version,"socket":socket,"binary":binary,
+            "binary_replaced_on_disk":replaced}),
         );
     }
     out
@@ -602,9 +628,10 @@ pub fn human(machine: &Value) -> String {
             "preserved"
         };
         out.push_str(&format!(
-            "  Engine {:<10} {:<12} {} live · {} ended · {} client(s) · pid {}{}\n",
+            "  Engine {:<10} {:<12} {} session(s) · {} live · {} ended · {} client(s) · pid {}{}\n    Socket {}\n",
             text(&engine["version"]),
             role,
+            engine["sessions"],
             engine["live_terminals"],
             engine["ended_terminals"],
             engine["attached_clients"].as_u64().unwrap_or(0),
@@ -613,12 +640,14 @@ pub fn human(machine: &Value) -> String {
                 " · binary updated on disk"
             } else {
                 ""
-            }
+            },
+            text(&engine["socket"])
         ));
     }
     for gui in machine["guis"].as_array().into_iter().flatten() {
         out.push_str(&format!(
-            "  GUI pid {:<9} {}{}\n",
+            "  GUI {:<10} pid {:<9} {}{}\n",
+            gui["version"].as_str().unwrap_or("unknown"),
             gui["pid"],
             text(&gui["socket"]),
             if gui["binary_replaced_on_disk"] == true {
@@ -671,10 +700,8 @@ pub fn update_status(default: &Path) -> Value {
         .as_str()
         .and_then(|v| v.split('-').next())
         .map(str::to_owned);
-    let engines = inventory(default)
-        .map(|m| m["engines"].clone())
-        .unwrap_or(json!([]));
-    let older = engines
+    let machine = inventory(default).unwrap_or(Value::Null);
+    let older = machine["engines"]
         .as_array()
         .into_iter()
         .flatten()
@@ -688,6 +715,7 @@ pub fn update_status(default: &Path) -> Value {
         "timer":timer,
         "last":last,
         "engines_on_older_version":older,
+        "machine":machine,
     })
 }
 
@@ -718,6 +746,12 @@ pub fn update_human(report: &Value) -> String {
             text(&report["last"]["result"]),
             text(&report["last"]["detail"])
         ));
+        if let Some(available) = report["last"]["available"]
+            .as_str()
+            .filter(|v| !v.is_empty())
+        {
+            out.push_str(&format!("Last available     {available}\n"));
+        }
     }
     for e in report["engines_on_older_version"]
         .as_array()
@@ -725,10 +759,14 @@ pub fn update_human(report: &Value) -> String {
         .flatten()
     {
         out.push_str(&format!(
-            "Engine {} still serves {} running terminal(s); new sessions use the installed version.\n",
+            "Engine {} still serves {} running terminal(s).\n",
             text(&e["version"]),
             e["live_terminals"]
         ));
+    }
+    if report["machine"].is_object() {
+        out.push('\n');
+        out.push_str(&human(&report["machine"]));
     }
     out.trim_end().to_owned()
 }

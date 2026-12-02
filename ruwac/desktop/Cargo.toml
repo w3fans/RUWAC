@@ -1,7 +1,7 @@
 [package]
 license = "Apache-2.0"
 name = "ruwac-desktop"
-version = "0.4.99"
+version = "0.6.0"
 edition = "2024"
 publish = false
 authors = ["Denis Zvegelj"]
@@ -52,3 +52,6 @@ ironrdp-egfx = { path = "vendor/ironrdp-egfx" }
 ironrdp-graphics = { path = "vendor/ironrdp-graphics" }
 ironrdp-session = { path = "vendor/ironrdp-session" }
 ironrdp-acceptor = { path = "vendor/ironrdp-acceptor" }
+picky = { path = "vendor/picky" }
+sspi = { path = "vendor/sspi" }
+async-dnssd = { path = "vendor/async-dnssd" }

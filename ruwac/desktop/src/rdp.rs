@@ -481,8 +481,13 @@ struct Frame {
     height: u16,
     pixels: Vec<u8>,
 }
+struct FrameWake {
+    writer: std::os::unix::net::UnixStream,
+    visible: AtomicBool,
+}
 #[derive(Default)]
 struct State {
+    frame_wake: Option<Arc<FrameWake>>,
     handover: Option<Arc<crate::handover::Plan>>,
     handovers: u32,
     generation: u64,
@@ -490,6 +495,7 @@ struct State {
     connection_attempt: u64,
     phase: String,
     frame: Option<Frame>,
+    remote_graphics_generation: Option<u64>,
     frames: u64,
     connected_since: Option<std::time::Instant>,
     reconnect_attempt: u32,
@@ -607,10 +613,14 @@ struct Connection {
     input_epoch: Arc<AtomicU64>,
 }
 impl Connection {
-    fn start(p: Profile) -> Self {
-        Self::start_with_secret(p, None)
+    fn start(p: Profile, frame_wake: Option<Arc<FrameWake>>) -> Self {
+        Self::start_with_secret(p, None, frame_wake)
     }
-    fn start_with_secret(p: Profile, fixture_secret: Option<String>) -> Self {
+    fn start_with_secret(
+        p: Profile,
+        fixture_secret: Option<String>,
+        frame_wake: Option<Arc<FrameWake>>,
+    ) -> Self {
         let (tx, rx) = tokio::sync::mpsc::channel(128);
         let stop = Arc::new(AtomicBool::new(false));
         let recovery = Arc::new(AtomicBool::new(true));
@@ -618,6 +628,7 @@ impl Connection {
         let done = finished.clone();
         let state = Arc::new(Mutex::new(State {
             phase: "connecting".into(),
+            frame_wake,
             ..State::default()
         }));
         let (halt, st, retry) = (stop.clone(), state.clone(), recovery.clone());
@@ -1332,8 +1343,12 @@ async fn run_session(
             .await;
             return Ok(());
         }
+        let mut received_pdu = false;
         let mut outputs = tokio::select! {
-         pdu=reader.read_pdu()=>{let(action,bytes)=pdu.map_err(|_|"RDP stream disconnected".to_string())?;if action==ironrdp::pdu::Action::X224{if let Ok(ctx)=ironrdp::pdu::mcs::decode_send_data_indication(&bytes){if p.graphics && ctx.channel_id==io_channel {
+         pdu=reader.read_pdu()=>{
+            let(action,bytes)=pdu.map_err(|_|"RDP stream disconnected".to_string())?;
+            received_pdu = true;
+            if action==ironrdp::pdu::Action::X224{if let Ok(ctx)=ironrdp::pdu::mcs::decode_send_data_indication(&bytes){if p.graphics && ctx.channel_id==io_channel {
                 if let Some(plan)=crate::handover::parse(ctx.user_data)? {
                     {let mut st=state.lock().unwrap();st.handovers+=1;st.handover=Some(Arc::new(plan));}return Ok(());
                 }
@@ -1398,6 +1413,12 @@ async fn run_session(
                 }
                 ActiveStageOutput::GraphicsUpdate(rect) => {
                     let mut st = state.lock().unwrap();
+                    // Negotiated desktops can arrive in bitmap strips. The
+                    // metadata feed reports their arrival independently of
+                    // the cadence sample and local pointer redraws.
+                    if received_pdu || gfx_changed {
+                        st.remote_graphics_generation = Some(st.generation);
+                    }
                     st.reactivating = false;
                     st.desktop_size = Some((image.width(), image.height()));
                     let dimensions = (image.width(), image.height());
@@ -1431,7 +1452,12 @@ async fn run_session(
                         width: image.width(),
                         height: image.height(),
                         pixels: image.data().to_vec(),
-                    })
+                    });
+                    if let Some(wake) = &st.frame_wake
+                        && wake.visible.load(Ordering::Relaxed)
+                    {
+                        crate::worker::notify_view(Some(&wake.writer));
+                    }
                 }
                 ActiveStageOutput::Terminate(reason) => {
                     // The pinned processor derives this description solely
@@ -1709,6 +1735,8 @@ pub struct RdpView {
     disconnect_card: gtk::Box,
     disconnect_message: gtk::Label,
     connection: RefCell<Option<Connection>>,
+    frame_wake: Option<Arc<FrameWake>>,
+    frame_task: RefCell<Option<glib::JoinHandle<()>>>,
     retiring: RefCell<Vec<Arc<AtomicBool>>>,
     surface: RefCell<Option<gtk::cairo::ImageSurface>>,
     size: Cell<(u16, u16)>,
@@ -1779,6 +1807,14 @@ pub struct RdpView {
     suppress_middle_release: Cell<bool>,
     selection_anchor: Cell<Option<(f64, f64)>>,
 }
+impl Drop for RdpView {
+    fn drop(&mut self) {
+        if let Some(task) = self.frame_task.get_mut().take() {
+            task.abort();
+        }
+    }
+}
+
 fn quick_action(toolbar: &gtk::Box, name: &str, icon: &str, label: &str, target: &gtk::Button) {
     let button = gtk::Button::from_icon_name(icon);
     button.set_widget_name(name);
@@ -1935,6 +1971,7 @@ impl RdpView {
         let primary_authorize = gtk::Button::with_label("Authorize selection connection…");
         primary_authorize.set_widget_name("primary-authorize");
         primary_authorize.set_visible(false);
+        let (frame_reader, frame_writer) = crate::worker::wake_pair();
         let v = Rc::new(Self {
             root: root.clone(),
             area,
@@ -1943,6 +1980,13 @@ impl RdpView {
             disconnect_card,
             disconnect_message,
             connection: RefCell::new(None),
+            frame_wake: frame_writer.map(|writer| {
+                Arc::new(FrameWake {
+                    writer,
+                    visible: AtomicBool::new(false),
+                })
+            }),
+            frame_task: RefCell::new(None),
             retiring: RefCell::default(),
             surface: RefCell::new(None),
             size: Cell::new((0, 0)),
@@ -2016,6 +2060,24 @@ impl RdpView {
             suppress_middle_release: Cell::new(false),
             selection_anchor: Cell::new(None),
         });
+        if let (Some(reader), Some(wake)) = (frame_reader, v.frame_wake.as_ref()) {
+            let mapped = wake.clone();
+            v.root
+                .connect_map(move |_| mapped.visible.store(true, Ordering::Relaxed));
+            let unmapped = wake.clone();
+            v.root
+                .connect_unmap(move |_| unmapped.visible.store(false, Ordering::Relaxed));
+            let weak = Rc::downgrade(&v);
+            *v.frame_task.borrow_mut() = crate::view::watch_worker_wake(reader, move |_| {
+                let Some(view) = weak.upgrade() else {
+                    return false;
+                };
+                if view.root.is_mapped() {
+                    view.update();
+                }
+                true
+            });
+        }
         let weak = Rc::downgrade(&v);
         let assist_popup = popup.clone();
         assist.connect_clicked(move |_| {
@@ -2680,6 +2742,7 @@ impl RdpView {
                 ca: Some(ca.to_string_lossy().into_owned()),
             },
             Some("generated-local-only".into()),
+            self.frame_wake.clone(),
         );
         *self.bridge.borrow_mut() = c.state.lock().unwrap().bridge.clone();
         *self.connection.borrow_mut() = Some(c);
@@ -3213,7 +3276,7 @@ impl RdpView {
         self.start_connection(request.profile, false);
     }
     fn start_connection(&self, profile: Profile, activate: bool) {
-        let connection = Connection::start(profile);
+        let connection = Connection::start(profile, self.frame_wake.clone());
         *self.bridge.borrow_mut() = connection.state.lock().unwrap().bridge.clone();
         *self.connection.borrow_mut() = Some(connection);
         let mut automatic = AutoGdm::default();
@@ -3242,7 +3305,10 @@ impl RdpView {
             .as_ref()
             .map(|c| {
                 let s = c.state.lock().unwrap();
-                (s.phase.clone(), s.frames > 0)
+                (
+                    s.phase.clone(),
+                    s.remote_graphics_generation == Some(s.generation),
+                )
             })
             .unwrap_or(("disconnected".into(), false))
     }

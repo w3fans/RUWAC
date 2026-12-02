@@ -476,6 +476,47 @@ fn history_style(css: &str) {
         provider.load_from_string(css);
     });
 }
+pub(crate) fn watch_worker_wake(
+    reader: std::os::unix::net::UnixStream,
+    mut update: impl FnMut(bool) -> bool + 'static,
+) -> Option<glib::JoinHandle<()>> {
+    let Ok(socket) = gtk::gio::Socket::from_fd(reader.into()) else {
+        return None; // Existing periodic update remains a fallback.
+    };
+    socket.set_blocking(false);
+    let task = glib::MainContext::default().spawn_local(async move {
+        loop {
+            let condition = gtk::gio::prelude::SocketExtManual::create_source_future(
+                &socket,
+                glib::IOCondition::IN | glib::IOCondition::HUP | glib::IOCondition::ERR,
+                None::<&gtk::gio::Cancellable>,
+                glib::Priority::DEFAULT,
+            )
+            .await;
+            let mut ended = condition.intersects(glib::IOCondition::HUP | glib::IOCondition::ERR);
+            for _ in 0..16 {
+                let mut bytes = [0u8; 256];
+                match socket.receive(&mut bytes, None::<&gtk::gio::Cancellable>) {
+                    Ok(0) => {
+                        ended = true;
+                        break;
+                    }
+                    Ok(_) => (),
+                    Err(error) if error.matches(gtk::gio::IOErrorEnum::WouldBlock) => break,
+                    Err(_) => {
+                        ended = true;
+                        break;
+                    }
+                }
+            }
+            if !update(ended) || ended {
+                break;
+            }
+        }
+    });
+    Some(task)
+}
+
 pub struct View {
     pub session: String,
     pub root: gtk::Box,
@@ -498,6 +539,7 @@ pub struct View {
     reconnect_button: gtk::Button,
     pub frame: RefCell<Option<Value>>,
     pub target: RefCell<String>,
+    voice_control_installed: Cell<bool>,
     pub drawn: Cell<u64>,
     glyphs: RefCell<crate::terminal_style::GlyphCache>,
     wake_task: RefCell<Option<glib::JoinHandle<()>>>,
@@ -704,6 +746,7 @@ impl View {
             reconnect_button: reconnect.clone(),
             frame: RefCell::new(None),
             target: RefCell::new(String::new()),
+            voice_control_installed: Cell::new(false),
             drawn: Cell::new(0),
             prefix: Cell::new(false),
             detached: Cell::new(false),
@@ -1230,48 +1273,17 @@ impl View {
         let Some(reader) = self.worker.borrow_mut().take_wake_reader() else {
             return;
         };
-        let Ok(socket) = gtk::gio::Socket::from_fd(reader.into()) else {
-            return; // Existing periodic update remains a fallback.
-        };
-        socket.set_blocking(false);
         let weak = Rc::downgrade(self);
-        let task = glib::MainContext::default().spawn_local(async move {
-            loop {
-                let condition = gtk::gio::prelude::SocketExtManual::create_source_future(
-                    &socket,
-                    glib::IOCondition::IN | glib::IOCondition::HUP | glib::IOCondition::ERR,
-                    None::<&gtk::gio::Cancellable>,
-                    glib::Priority::DEFAULT,
-                )
-                .await;
-                let mut ended =
-                    condition.intersects(glib::IOCondition::HUP | glib::IOCondition::ERR);
-                for _ in 0..16 {
-                    let mut bytes = [0u8; 256];
-                    match socket.receive(&mut bytes, None::<&gtk::gio::Cancellable>) {
-                        Ok(0) => {
-                            ended = true;
-                            break;
-                        }
-                        Ok(_) => (),
-                        Err(error) if error.matches(gtk::gio::IOErrorEnum::WouldBlock) => break,
-                        Err(_) => {
-                            ended = true;
-                            break;
-                        }
-                    }
-                }
-                let Some(view) = weak.upgrade() else {
-                    break;
-                };
-                view.update();
-                if ended {
-                    view.wake_task.borrow_mut().take();
-                    break;
-                }
+        *self.wake_task.borrow_mut() = watch_worker_wake(reader, move |ended| {
+            let Some(view) = weak.upgrade() else {
+                return false;
+            };
+            view.update();
+            if ended {
+                view.wake_task.borrow_mut().take();
             }
+            true
         });
-        *self.wake_task.borrow_mut() = Some(task);
     }
     fn clear_selection(&self) {
         self.program_selection_text.borrow_mut().take();
@@ -2155,6 +2167,17 @@ impl View {
     }
     pub fn update(self: &Rc<Self>) {
         self.selection_autoscroll();
+        if self.root.is_mapped() && !self.voice_control_installed.get() {
+            let route = {
+                let pane = self.target.borrow();
+                crate::launches::voice_route(&self.session, &pane)
+                    .map(|(pid, voice)| (pane.clone(), pid, voice))
+            };
+            if let Some((pane, pid, voice)) = route {
+                self.voice_control_installed.set(true);
+                crate::voice::install(self, pane, pid, voice);
+            }
+        }
         let worker = self.worker.borrow();
         worker.set_visible(self.area.is_mapped());
         let mut s = worker.state.lock().unwrap();
