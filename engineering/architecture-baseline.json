@@ -78,8 +78,8 @@
     "ruwac/crates/ruwac-pty/Cargo.toml": "87235b1d98d096d2598f625a62889e06369881d58e822b6bee0f800e5a545afe",
     "ruwac/crates/ruwac-term/Cargo.toml": "7ac086c13537396c58dee00960227bf647c3fa406ee8682260afa9d20d6360e0",
     "ruwac/crates/ruwac-tui/Cargo.toml": "0fe25ebfcbe8054c37e44131b7bc5a3bd8cab61bd0ca9ee57ebc63f43eca78f8",
-    "ruwac/desktop/Cargo.lock": "f544d4a3530642f3ce86a07d55f553eb4563bb2f29e55345957ea497468baf76",
-    "ruwac/desktop/Cargo.toml": "45630f1b041b43153c50f8be5172b417f22bdbb377118941130824e058f9bd55"
+    "ruwac/desktop/Cargo.lock": "935a2db9ba8e823155a8beb06fffa4d1ef34afa594b9738a52f1fb41153ebf49",
+    "ruwac/desktop/Cargo.toml": "8f35c578f00473f31dea8e3911a8611262e5d54228ba4489b52423bc5cddb92f"
   },
   "source": "3e613c89d98e7c017543449abb3e717b51e7ac88"
 }
