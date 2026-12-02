@@ -2,42 +2,75 @@ name: Engineering policy
 on:
   push:
     branches: [main]
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_run:
+    workflows: [Fedora source checks]
+    types: [completed]
 permissions:
   contents: read
+  pull-requests: read
 concurrency:
-  group: engineering-policy-${{ github.event.pull_request.number || github.ref }}
+  group: engineering-policy-${{ github.event.workflow_run.id || github.ref }}
   cancel-in-progress: true
 jobs:
   engineering-policy:
+    if: github.event_name == 'push' || github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
       - name: Verify the exact candidate using the reviewed base
         env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          BASE: ${{ github.event.pull_request.base.sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$BASE"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           report="$RUNNER_TEMP/engineering-policy.json"
-          if [[ -z "$PR_NUMBER" ]]; then
-            python3 engineering/verify.py check --mode integrated --base "$BASE" --candidate "$BASE" --report "$report"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            python3 engineering/verify.py check --mode integrated --base "$GITHUB_SHA" --candidate "$GITHUB_SHA" --report "$report"
           else
-            # Only the base is checked out. The candidate is read as Git objects.
-            [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]
+            # The completed run supplies an identity, not input files or code.
+            # Resolve the current open PR through the repository API. The run's
+            # pull_requests array can be empty for fork contributions.
+            selection=$(python3 - <<'PYTHON'
+          import json, os, re, subprocess
+
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as event_file:
+              event = json.load(event_file)
+          run = event["workflow_run"]
+          origin = run["head_repository"]
+          assert run["event"] == "pull_request" and run["path"] == ".github/workflows/quality.yml"
+          assert re.fullmatch(r"[a-f0-9]{40}", run["head_sha"])
+          parameters = [
+              "state=open", "base=main", f"head={origin['owner']['login']}:{run['head_branch']}",
+          ]
+          command = ["gh", "api", "--method", "GET", "repos/" + os.environ["GITHUB_REPOSITORY"] + "/pulls"]
+          for parameter in parameters:
+              command += ["-f", parameter]
+          rows = json.loads(subprocess.check_output(command, timeout=30))
+          matches = [row for row in rows
+                     if row["head"]["repo"]["id"] == origin["id"]
+                     and row["head"]["sha"] == run["head_sha"]
+                     and row["head"]["ref"] == run["head_branch"]
+                     and row["base"]["repo"]["id"] == event["repository"]["id"]
+                     and row["base"]["ref"] == "main"]
+          if len(matches) != 1:
+              raise SystemExit("The completed quality run does not identify a current open PR")
+          pr = matches[0]
+          assert isinstance(pr["number"], int) and pr["number"] > 0
+          assert re.fullmatch(r"[a-f0-9]{40}", pr["base"]["sha"])
+          print(pr["number"], pr["head"]["sha"], pr["base"]["sha"])
+          PYTHON
+            )
+            read -r PR_NUMBER PR_HEAD BASE <<< "$selection"
+            test "$BASE" = "$GITHUB_SHA"
             git fetch --no-tags origin "refs/pull/$PR_NUMBER/merge"
             candidate=$(git rev-parse FETCH_HEAD)
             if [[ "$(git show -s --format=%P "$candidate")" != "$BASE $PR_HEAD" ]]; then
-              echo 'Merge candidate parents differ from the event. Re-run for the current PR head and base.' >&2
+              echo 'Merge candidate parents differ from the selected PR.' >&2
               exit 1
             fi
             python3 engineering/verify.py check --base "$BASE" --candidate "$candidate" --report "$report"
