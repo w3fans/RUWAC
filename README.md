@@ -35,10 +35,11 @@ CLI archive and Debian package, tested in Ubuntu 22.04/24.04 and Debian 12/13
 userspaces. This does not qualify the GTK desktop or a physical Proxmox host. A version number or passing fixture is not a claim
 of production security or universal RDP interoperability.
 
-The desktop inherits the unresolved
-[RSA timing advisory RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071.html).
-The advisory check remains failing and unsuppressed; see
-[the dependency assessment](spec/RUWAC_DEPENDENCY_SECURITY.md).
+Linux desktop releases starting with v0.6.0 use stable RSA 0.10.0, which
+addresses the RSA timing advisory RUSTSEC-2023-0071. The unsuppressed
+advisory scans passed for v0.6.4. The scan still records maintenance warnings.
+[v0.6.4 advisory check](https://github.com/w3fans/RUWAC/actions/runs/47133639885/job/144349741259) ·
+[dependency assessment](spec/RUWAC_DEPENDENCY_SECURITY.md)
 The headless workspace keeps its own lockfile and does not depend on IronRDP,
 GTK or RSA. Read [acceptance status](spec/RUWAC_ACCEPTANCE_STATUS.md) for the
 scope of tests and remaining limitations.
@@ -473,7 +474,7 @@ Both common Control-A and native tmux Control-B configurations are exercised. Es
 
 Process metadata transport limits: `job.list` and `job list` return at most the requested 100 rows and a 64 KiB serialized metadata page. Follow `next_offset` until null to read the complete collection. The native Jobs… monitor performs this traversal automatically, verifies membership and unique stable IDs, and displays 50 rows per page. It retains the previous display when a collection changes mid-read and retries on the next poll. Full-capacity testing covers 128 actual panes with long Unicode metadata; larger correlation IDs, other response types and broader protocol fuzz/soak remain separate gates.
 
-Contribution and repository checks: see [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). The pinned Fedora workflow checks formatting, Clippy, units, real headless fixtures and declared dependency/checksum/graph boundaries on pull requests and main. Separate advisory checks remain failing for the documented unpatched desktop RSA dependency; this is not stable security qualification. Contribution labels use trusted base code and do not merge changes or publish artifacts.
+The pinned Fedora workflow checks formatting, Clippy, unit tests, real headless fixtures, and dependency, checksum, and graph boundaries on pull requests and main. A separate advisory job scans both lockfiles without advisory exceptions. Contribution labels use trusted base code. [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
 
 Native windows, the overlay sidebar and GNOME dual-credential storage are documented in [GNOME login and desktop windows](spec/RUWAC_GNOME_LOGIN.md). GNOME modes support the non-AVC Graphics Pipeline and verified same-endpoint RDSTLS handover. Real Fedora GDM rendering is tested; Linux user sign-in remains a separate explicit action.
@@ -576,8 +577,7 @@ installation and explicit opt-in to a system update timer. It refuses per-user
 installation or rollback that would shadow the system package.
 Per-user source/testing-bundle updates remain available for separately installed
 per-user builds. System updates remain disabled until an administrator enables them;
-see [setup and opt-out](spec/RUWAC_UPDATES.md). Official Fedora repository inclusion remains a separate goal. The desktop RSA
-advisory remains unsuppressed.
+see [setup and opt-out](spec/RUWAC_UPDATES.md). Official Fedora repository inclusion remains a separate goal.
 
 A fresh GTK workspace creates its own terminal session instead of borrowing an unrelated CLI session. Explicitly attaching the same session shares its PTY size: the smallest attached viewport governs it, and the status bar shows the shared size. Closing or detaching the smaller view allows it to expand. Remmina import discovers native, legacy and Flatpak profile directories, previews the selected metadata, and requires an explicit import; custom file selection remains available. [Remmina documents its profile locations](https://remmina.org/how-to-install-remmina/).
 
