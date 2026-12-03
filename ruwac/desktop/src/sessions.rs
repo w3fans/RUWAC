@@ -2,7 +2,7 @@ use crate::{clipboard::Broker, view::View, worker::Rpc};
 use adw::prelude::*;
 use gtk::glib;
 use serde_json::{Value, json};
-use std::{cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
+use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, time::Duration};
 
 pub fn append(
     tabs: &adw::TabView,
@@ -273,14 +273,18 @@ fn agent_button(target: &crate::launches::AgentTarget, title: &str, activity: &s
         || activity.to_owned(),
         |session| format!("{activity} · Configured session: {session}"),
     );
+    agent_menu_button(&target.pane, &label, &details)
+}
+
+fn agent_menu_button(pane: &str, label: &str, details: &str) -> gtk::Button {
     let button = gtk::Button::new();
     button.set_widget_name("agent-session");
     button.add_css_class("flat");
-    button.set_tooltip_text(Some(&format!("{}\n{label}\n{details}", target.pane)));
+    button.set_tooltip_text(Some(&format!("{pane}\n{label}\n{details}")));
     let accessible = format!("{label}. {details}");
     button.update_property(&[gtk::accessible::Property::Label(&accessible)]);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    for (text, secondary) in [(&label, false), (&details, true)] {
+    for (text, secondary) in [(label, false), (details, true)] {
         let line = gtk::Label::new(Some(text));
         line.set_xalign(0.0);
         line.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -304,8 +308,118 @@ fn filter_agent_row(row: &impl IsA<gtk::Widget>, query: &str) {
 
 fn add_agent_row(rows: &gtk::Box, search: &gtk::SearchEntry, button: &gtk::Button) {
     filter_agent_row(button, &search.text().to_lowercase());
-    search.set_visible(rows.first_child().is_some());
     rows.append(button);
+    search.set_visible(true);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ObservedAgent<'a> {
+    process: &'a str,
+    session: &'a str,
+    window: &'a str,
+    pane: &'a str,
+    pty_pid: u32,
+    foreground_pid: u32,
+    started_ms: u64,
+}
+
+impl<'a> ObservedAgent<'a> {
+    fn from_job(job: &'a Value) -> Option<Self> {
+        if job["phase"] != "running" {
+            return None;
+        }
+        let process = job["foreground"]["command"].as_str()?;
+        if !matches!(process, "codex" | "claude" | "kimi") {
+            return None;
+        }
+        Some(Self {
+            process,
+            session: job["session"].as_str()?,
+            window: job["window"].as_str()?,
+            pane: job["pane"].as_str()?,
+            pty_pid: u32::try_from(job["pid"].as_u64()?).ok()?,
+            foreground_pid: u32::try_from(job["foreground"]["pid"].as_u64()?).ok()?,
+            started_ms: job["started_ms"].as_u64()?,
+        })
+    }
+}
+
+fn observed_agent_button(
+    job: Value,
+    tabs: adw::TabView,
+    views: Rc<RefCell<Vec<Rc<View>>>>,
+    socket: PathBuf,
+    broker: Broker,
+    status: gtk::Label,
+) -> Option<gtk::Button> {
+    let target = ObservedAgent::from_job(&job)?;
+    let host = job["host"].as_str().unwrap_or("Local terminal");
+    let name = job["session_name"].as_str().unwrap_or("Terminal");
+    let window = job["window_name"].as_str().unwrap_or("Window");
+    let title = format!("{} · {host} · {name} / {window}", target.process);
+    let mut details = format!(
+        "Foreground PID {} · Agent state unknown",
+        target.foreground_pid
+    );
+    if job["last_output_age_ms"].is_u64() {
+        details.push_str(&format!(
+            " · Last terminal output {} ago",
+            crate::jobs::age(&job["last_output_age_ms"])
+        ));
+    }
+    if let Some(cwd) = job["foreground"]["cwd"].as_str() {
+        details.push_str(&format!(" · {cwd}"));
+    }
+    let button = agent_menu_button(target.pane, &title, &details);
+    let status = status.downgrade();
+    let job = Rc::new(job);
+    button.connect_clicked(move |button| {
+        let Some(target) = ObservedAgent::from_job(&job) else {
+            return;
+        };
+        button.set_sensitive(false);
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let (socket, pane) = (socket.clone(), target.pane.to_owned());
+        let query_socket = socket.clone();
+        std::thread::spawn(move || {
+            let result = Rpc::connect(&query_socket)
+                .and_then(|mut rpc| rpc.call("job.query", json!({"pane":pane})));
+            let _ = tx.send(result);
+        });
+        let (button, status, job) = (button.downgrade(), status.clone(), job.clone());
+        let (tabs, views, broker) = (tabs.clone(), views.clone(), broker.clone());
+        glib::timeout_add_local(Duration::from_millis(20), move || {
+            let Some(button) = button.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            if !button.is_mapped() {
+                button.set_sensitive(true);
+                return glib::ControlFlow::Break;
+            }
+            let current = match rx.try_recv() {
+                Err(std::sync::mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
+                Ok(Ok(value)) => value,
+                _ => Value::Null,
+            };
+            match ObservedAgent::from_job(&current) {
+                Some(target) if Some(&target) == ObservedAgent::from_job(&job).as_ref() => {
+                    let name = current["session_name"].as_str().unwrap_or("Terminal");
+                    append(&tabs, &views, &socket, &broker, target.session, name)
+                        .focus_job_pane(target.window, target.pane, Some(target.pty_pid));
+                    if let Some(pop) = button.ancestor(gtk::Popover::static_type()).and_downcast::<gtk::Popover>() {
+                        pop.popdown();
+                    }
+                }
+                _ => {
+                    if let Some(status) = status.upgrade() {
+                        status.set_text("Foreground process changed or is unavailable. Reopen Agents to refresh.");
+                    }
+                }
+            }
+            glib::ControlFlow::Break
+        });
+    });
+    Some(button)
 }
 
 /// Agent sessions for the agent menu, filled asynchronously.
@@ -323,11 +437,13 @@ pub fn agent_sessions(
     heading.add_css_class("heading");
     body.append(&heading);
     let status = gtk::Label::new(Some("Loading…"));
+    status.set_widget_name("agent-session-status");
     status.set_xalign(0.0);
     status.add_css_class("dim-label");
     body.append(&status);
     let search = gtk::SearchEntry::new();
-    search.set_placeholder_text(Some("Provider, machine, session or state"));
+    search.set_widget_name("agent-session-search");
+    search.set_placeholder_text(Some("Provider, machine, session, project or state"));
     search.set_visible(false);
     body.append(&search);
     let rows = gtk::Box::new(gtk::Orientation::Vertical, 4);
@@ -377,6 +493,7 @@ pub fn agent_sessions(
             .collect();
         let mut targets = crate::launches::agent_targets();
         targets.sort_by_key(|target| !names.contains_key(target.session.as_str()));
+        let saved_panes: HashSet<_> = targets.iter().map(|target| target.pane.clone()).collect();
         let any_local = !targets.is_empty();
         let any_live = targets
             .iter()
@@ -419,15 +536,35 @@ pub fn agent_sessions(
             });
             add_agent_row(&rows, &search, &button);
         }
+        let mut any_observed = false;
+        for job in jobs {
+            if job["pane"]
+                .as_str()
+                .is_some_and(|pane| saved_panes.contains(pane))
+            {
+                continue;
+            }
+            if let Some(button) = observed_agent_button(
+                job,
+                tabs.clone(),
+                views.clone(),
+                socket.clone(),
+                broker.clone(),
+                status.clone(),
+            ) {
+                add_agent_row(&rows, &search, &button);
+                any_observed = true;
+            }
+        }
         if status.text() == "Loading…" {
             status.set_text(if !live_list_available {
                 "Live terminal list unavailable"
+            } else if any_observed || any_live {
+                "Choose an agent terminal"
             } else if !any_local {
                 "None yet — start one from a host below"
-            } else if !any_live {
-                "No saved terminal is currently available"
             } else {
-                "Choose a saved agent terminal"
+                "No saved terminal is currently available"
             });
         }
         glib::ControlFlow::Break
@@ -512,6 +649,34 @@ fn list_preserved_agents(
 #[cfg(test)]
 mod agent_menu_tests {
     use super::*;
+
+    #[test]
+    fn observed_agent_requires_current_foreground_job_identity() {
+        let job = json!({
+            "phase":"running", "session":"s", "window":"w", "pane":"p", "pid":3,
+            "started_ms":123, "command":"bash", "agent_state":"unknown",
+            "foreground":{"command":"codex", "pid":4, "cwd":"/project"}
+        });
+        let original = ObservedAgent::from_job(&job).unwrap();
+        assert_eq!(original.process, "codex");
+        let mut current = job.clone();
+        current["foreground"]["cwd"] = json!("/project/subdir");
+        assert_eq!(ObservedAgent::from_job(&current), Some(original));
+        current["foreground"]["pid"] = json!(5);
+        assert_ne!(
+            ObservedAgent::from_job(&current),
+            ObservedAgent::from_job(&job)
+        );
+        current["foreground"] = json!({"command":"claude", "pid":6});
+        assert_eq!(ObservedAgent::from_job(&current).unwrap().process, "claude");
+        current["foreground"]["command"] = json!("kimi");
+        assert_eq!(ObservedAgent::from_job(&current).unwrap().process, "kimi");
+        current["foreground"]["command"] = json!("ssh");
+        assert!(ObservedAgent::from_job(&current).is_none());
+        current["foreground"]["command"] = json!("codex");
+        current["phase"] = json!("exited");
+        assert!(ObservedAgent::from_job(&current).is_none());
+    }
 
     #[test]
     fn only_a_matching_saved_pane_and_pid_can_report_running() {
