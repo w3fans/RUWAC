@@ -26,7 +26,7 @@ fn installed_cli(executable: &std::path::Path) -> Result<std::path::PathBuf, Str
         .map_err(|_| "Installed RUWAC CLI unavailable; finish the package update first".into())
 }
 /// Read-only machine/engine inventory from the installed CLI, off the GTK thread.
-fn engine_inventory(socket: &std::path::Path) -> Result<Value, String> {
+pub fn engine_inventory(socket: &std::path::Path) -> Result<Value, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let cli = installed_cli(&executable)?;
     let base = socket
@@ -52,9 +52,18 @@ fn engine_inventory(socket: &std::path::Path) -> Result<Value, String> {
             "Installed RUWAC CLI does not report engines yet; finish the package update".into()
         })
 }
-fn cli_command(args: &[std::ffi::OsString]) -> Result<std::process::Command, String> {
+fn installed_command(
+    args: &[std::ffi::OsString],
+    desktop: bool,
+) -> Result<std::process::Command, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut command = std::process::Command::new(installed_cli(&executable)?);
+    let cli = installed_cli(&executable)?;
+    let program = if desktop {
+        cli.with_file_name("ruwac-desktop")
+    } else {
+        cli
+    };
+    let mut command = std::process::Command::new(program);
     command
         .args(args)
         .env_remove("RUWAC_SOCKET")
@@ -62,7 +71,9 @@ fn cli_command(args: &[std::ffi::OsString]) -> Result<std::process::Command, Str
     Ok(command)
 }
 fn run_cli(args: Vec<std::ffi::OsString>) -> Result<String, String> {
-    let output = cli_command(&args)?.output().map_err(|e| e.to_string())?;
+    let output = installed_command(&args, false)?
+        .output()
+        .map_err(|e| e.to_string())?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     } else {
@@ -76,10 +87,10 @@ fn run_cli(args: Vec<std::ffi::OsString>) -> Result<String, String> {
 }
 fn open_engine_window(
     button: &gtk::Button,
-    args: &[std::ffi::OsString],
+    command: Result<std::process::Command, String>,
     update_status: impl Fn(Result<(), String>) + 'static,
 ) {
-    let pid = match cli_command(args).and_then(|mut command| {
+    let pid = match command.and_then(|mut command| {
         command
             .stdin(std::process::Stdio::null())
             .spawn()
@@ -101,6 +112,25 @@ fn open_engine_window(
             update_status(Err(error.to_string()));
         }
     });
+}
+
+pub fn open_preserved_agent(
+    button: &gtk::Button,
+    agent: &crate::launches::PreservedAgent,
+    update_status: impl Fn(Result<(), String>) + 'static,
+) {
+    // The desktop connects to the selected socket directly. The CLI `gui`
+    // command could start an engine if the previous listener disappeared.
+    let args = [
+        "--socket".into(),
+        agent.socket.as_os_str().into(),
+        "--window-id".into(),
+        ruwac_protocol::id("window").into(),
+        "--saved-agent".into(),
+        agent.entry.pane.as_str().into(),
+        agent.entry.daemon.as_str().into(),
+    ];
+    open_engine_window(button, installed_command(&args, true), update_status);
 }
 fn in_background<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
@@ -150,7 +180,7 @@ fn engine_controls(content: &gtk::Box, status: &gtk::Label, socket: &std::path::
         };
         let args = ["--socket".into(), directory.join("control.sock").into(), "engine".into(), "gui".into()];
         let status = status.downgrade();
-        open_engine_window(button, &args, move |result| {
+        open_engine_window(button, installed_command(&args, false), move |result| {
             let Some(status) = status.upgrade() else { return };
             match result {
                 Ok(()) => status.set_text("Opening a window on the installed engine. Existing terminals stay where they run."),
@@ -251,7 +281,7 @@ fn engine_row(list: &gtk::Box, engine: &Value, machine: &Value, own: &std::path:
                 "gui".into(),
                 "--new-instance".into(),
             ];
-            open_engine_window(button, &args, move |result| {
+            open_engine_window(button, installed_command(&args, false), move |result| {
                 if let Some(label) = label.upgrade() {
                     match result {
                         Ok(()) => label.set_text(&description),

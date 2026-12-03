@@ -267,6 +267,47 @@ fn agent_terminal_activity(
     state.into()
 }
 
+fn agent_button(target: &crate::launches::AgentTarget, title: &str, activity: &str) -> gtk::Button {
+    let label = format!("{} · {} · {title}", target.provider, target.machine);
+    let details = target.configured_session.as_ref().map_or_else(
+        || activity.to_owned(),
+        |session| format!("{activity} · Configured session: {session}"),
+    );
+    let button = gtk::Button::new();
+    button.set_widget_name("agent-session");
+    button.add_css_class("flat");
+    button.set_tooltip_text(Some(&format!("{}\n{label}\n{details}", target.pane)));
+    let accessible = format!("{label}. {details}");
+    button.update_property(&[gtk::accessible::Property::Label(&accessible)]);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    for (text, secondary) in [(&label, false), (&details, true)] {
+        let line = gtk::Label::new(Some(text));
+        line.set_xalign(0.0);
+        line.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        if secondary {
+            line.add_css_class("dim-label");
+        }
+        content.append(&line);
+    }
+    button.set_child(Some(&content));
+    button
+}
+
+fn filter_agent_row(row: &impl IsA<gtk::Widget>, query: &str) {
+    let searchable = row.tooltip_text().unwrap_or_default().to_lowercase();
+    row.set_visible(
+        query
+            .split_whitespace()
+            .all(|word| searchable.contains(word)),
+    );
+}
+
+fn add_agent_row(rows: &gtk::Box, search: &gtk::SearchEntry, button: &gtk::Button) {
+    filter_agent_row(button, &search.text().to_lowercase());
+    search.set_visible(rows.first_child().is_some());
+    rows.append(button);
+}
+
 /// Agent sessions for the agent menu, filled asynchronously.
 pub fn agent_sessions(
     tabs: adw::TabView,
@@ -285,6 +326,22 @@ pub fn agent_sessions(
     status.set_xalign(0.0);
     status.add_css_class("dim-label");
     body.append(&status);
+    let search = gtk::SearchEntry::new();
+    search.set_placeholder_text(Some("Provider, machine, session or state"));
+    search.set_visible(false);
+    body.append(&search);
+    let rows = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    body.append(&rows);
+    let weak_rows = rows.downgrade();
+    search.connect_search_changed(move |search| {
+        let query = search.text().to_lowercase();
+        let mut next = weak_rows.upgrade().and_then(|rows| rows.first_child());
+        while let Some(row) = next {
+            filter_agent_row(&row, &query);
+            next = row.next_sibling();
+        }
+    });
+    list_preserved_agents(&rows, &search, &status, socket.clone());
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let list_socket = socket.clone();
     std::thread::spawn(move || {
@@ -300,9 +357,10 @@ pub fn agent_sessions(
         });
         let _ = tx.send(result);
     });
-    let weak = body.downgrade();
+    let weak = rows.downgrade();
+    let weak_search = search.downgrade();
     glib::timeout_add_local(Duration::from_millis(20), move || {
-        let Some(body) = weak.upgrade() else {
+        let Some((rows, search)) = weak.upgrade().zip(weak_search.upgrade()) else {
             return glib::ControlFlow::Break;
         };
         if crate::launches::loading() {
@@ -319,7 +377,10 @@ pub fn agent_sessions(
             .collect();
         let mut targets = crate::launches::agent_targets();
         targets.sort_by_key(|target| !names.contains_key(target.session.as_str()));
-        let mut buttons = Vec::new();
+        let any_local = !targets.is_empty();
+        let any_live = targets
+            .iter()
+            .any(|target| names.contains_key(target.session.as_str()));
         for target in targets {
             let name = names
                 .get(target.session.as_str())
@@ -332,31 +393,9 @@ pub fn agent_sessions(
                 (Some(name), None) => name.clone(),
                 (None, _) => "Saved terminal".into(),
             };
-            let label = format!("{} · {} · {title}", target.provider, target.machine);
-            let button = gtk::Button::new();
-            button.set_widget_name("agent-session");
-            button.add_css_class("flat");
-            button.set_tooltip_text(Some(&format!("{}\n{label}", target.pane)));
-            let details = target.configured_session.as_ref().map_or_else(
-                || activity.clone(),
-                |session| format!("{activity} · Configured session: {session}"),
-            );
-            let accessible = format!("{label}. {details}");
-            button.update_property(&[gtk::accessible::Property::Label(&accessible)]);
-            let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-            let title_label = gtk::Label::new(Some(&label));
-            title_label.set_xalign(0.0);
-            title_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            content.append(&title_label);
-            let summary = gtk::Label::new(Some(&details));
-            summary.set_xalign(0.0);
-            summary.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            summary.add_css_class("dim-label");
-            content.append(&summary);
-            button.set_child(Some(&content));
+            let button = agent_button(&target, &title, &activity);
             let (t, v, s, b) = (tabs.clone(), views.clone(), socket.clone(), broker.clone());
             let status = status.clone();
-            let searchable = format!("{label} {} {details}", target.pane).to_lowercase();
             button.set_sensitive(name.is_some());
             button.connect_clicked(move |button| {
                 let Some(name) = &name else {
@@ -378,44 +417,96 @@ pub fn agent_sessions(
                     pop.popdown();
                 }
             });
-            buttons.push((button, searchable));
+            add_agent_row(&rows, &search, &button);
         }
-        status.set_text(if !live_list_available {
-            "Live terminal list unavailable"
-        } else if buttons.is_empty() {
-            "None yet — start one from a host below"
-        } else if !buttons.iter().any(|(button, _)| button.is_sensitive()) {
-            "No saved terminal is currently available"
-        } else {
-            "Choose a saved agent terminal"
-        });
-        if buttons.len() > 1 {
-            let search = gtk::SearchEntry::new();
-            search.set_placeholder_text(Some("Provider, machine, session or state"));
-            search.connect_search_changed({
-                let buttons: Vec<_> = buttons
-                    .iter()
-                    .map(|(button, text)| (button.downgrade(), text.clone()))
-                    .collect();
-                move |search| {
-                    let query = search.text().to_lowercase();
-                    for (button, text) in &buttons {
-                        if let Some(button) = button.upgrade() {
-                            button.set_visible(
-                                query.split_whitespace().all(|word| text.contains(word)),
-                            );
-                        }
-                    }
-                }
+        if status.text() == "Loading…" {
+            status.set_text(if !live_list_available {
+                "Live terminal list unavailable"
+            } else if !any_local {
+                "None yet — start one from a host below"
+            } else if !any_live {
+                "No saved terminal is currently available"
+            } else {
+                "Choose a saved agent terminal"
             });
-            body.append(&search);
-        }
-        for (button, _) in buttons {
-            body.append(&button);
         }
         glib::ControlFlow::Break
     });
     body
+}
+
+fn list_preserved_agents(
+    rows: &gtk::Box,
+    search: &gtk::SearchEntry,
+    status: &gtk::Label,
+    socket: PathBuf,
+) {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let _ = tx.send(crate::launches::preserved_agents(&socket));
+    });
+    let (rows, search, status) = (rows.downgrade(), search.downgrade(), status.downgrade());
+    glib::timeout_add_local(Duration::from_millis(50), move || {
+        let (Some(rows), Some(search), Some(status)) =
+            (rows.upgrade(), search.upgrade(), status.upgrade())
+        else {
+            return glib::ControlFlow::Break;
+        };
+        let (agents, incomplete) = match rx.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
+            Ok(Ok(snapshot)) => snapshot,
+            _ => (Vec::new(), true),
+        };
+        for agent in agents {
+            let Some(target) = agent.target() else {
+                continue;
+            };
+            let session = agent.job["session_name"]
+                .as_str()
+                .unwrap_or("Saved terminal");
+            let title = match agent.job["window_name"].as_str() {
+                Some(window) => format!("{session} / {window} · Engine {}", agent.version),
+                None => format!("{session} · Engine {}", agent.version),
+            };
+            let activity = agent_terminal_activity(&target, Some(&agent.job), true);
+            let button = agent_button(&target, &title, &activity);
+            let weak_status = status.downgrade();
+            button.connect_clicked(move |button| {
+                let Some(status) = weak_status.upgrade() else {
+                    return;
+                };
+                if agent.target().as_ref() != Some(&target) {
+                    status.set_text("Saved agent changed. Reopen this menu to refresh it.");
+                    return;
+                }
+                let weak_status = status.downgrade();
+                crate::updates::open_preserved_agent(button, &agent, move |result| {
+                    if let Some(status) = weak_status.upgrade() {
+                        match result {
+                            Ok(()) => status
+                                .set_text("Opening the saved terminal in its engine’s window…"),
+                            Err(error) => status
+                                .set_text(&format!("Unable to open the saved terminal: {error}")),
+                        }
+                    }
+                });
+            });
+            add_agent_row(&rows, &search, &button);
+            status.set_text("Choose a saved agent terminal");
+        }
+        if incomplete {
+            let note = gtk::Label::new(Some(
+                "Some saved terminals on other engines could not be checked",
+            ));
+            note.set_xalign(0.0);
+            note.set_wrap(true);
+            note.add_css_class("dim-label");
+            if let Some(parent) = rows.parent().and_downcast::<gtk::Box>() {
+                parent.append(&note);
+            }
+        }
+        glib::ControlFlow::Break
+    });
 }
 
 #[cfg(test)]

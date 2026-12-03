@@ -252,11 +252,13 @@ pub struct Catalog {
     folder: PathBuf,
     daemon: String,
 }
-fn directory(path: &Path) -> io::Result<()> {
-    match fs::DirBuilder::new().mode(0o700).create(path) {
-        Ok(()) => (),
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
-        Err(e) => return Err(e),
+fn directory(path: &Path, create: bool) -> io::Result<()> {
+    if create {
+        match fs::DirBuilder::new().mode(0o700).create(path) {
+            Ok(()) => (),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+            Err(e) => return Err(e),
+        }
     }
     let m = fs::symlink_metadata(path)?;
     if !m.is_dir()
@@ -270,20 +272,26 @@ fn directory(path: &Path) -> io::Result<()> {
 }
 impl Catalog {
     pub fn new(root: &Path, daemon: &str) -> io::Result<Self> {
+        Self::at(root, daemon, true)
+    }
+    pub fn existing(root: &Path, daemon: &str) -> io::Result<Self> {
+        Self::at(root, daemon, false)
+    }
+    fn at(root: &Path, daemon: &str, create: bool) -> io::Result<Self> {
         if !digest(daemon) {
             return Err(io::Error::other("Invalid daemon identity"));
         }
-        directory(root)?;
+        directory(root, create)?;
         let base = root.join("launches");
-        directory(&base)?;
+        directory(&base, create)?;
         let folder = base.join(daemon);
-        directory(&folder)?;
+        directory(&folder, create)?;
         Ok(Self {
             folder,
             daemon: daemon.into(),
         })
     }
-    fn read(&self, pane: &str) -> io::Result<Entry> {
+    pub fn read(&self, pane: &str) -> io::Result<Entry> {
         if !ruwac_protocol::valid_id(pane, "pane") {
             return Err(io::Error::other("Invalid pane identity"));
         }
@@ -422,10 +430,19 @@ mod tests {
     #[test]
     fn private_atomic_identity_and_no_credential_duplication() {
         let (root, _, e) = fixture();
+        assert!(Catalog::existing(&root, &e.daemon).is_err());
+        assert!(!root.join("launches").exists());
         let c = Catalog::new(&root, &e.daemon).unwrap();
         c.write(&e).unwrap();
         c.write(&e).unwrap();
         assert_eq!(c.list().unwrap(), vec![e.clone()]);
+        assert_eq!(
+            Catalog::existing(&root, &e.daemon)
+                .unwrap()
+                .read(&e.pane)
+                .unwrap(),
+            e
+        );
         let bytes = fs::read_to_string(c.folder.join(format!("{}.json", e.pane))).unwrap();
         assert!(
             !bytes.contains("generated-user")
