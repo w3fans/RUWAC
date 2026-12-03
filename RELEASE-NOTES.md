@@ -1,4 +1,5 @@
-RUWAC v0.6.5
+RUWAC v0.6.6
 
-- The Agents menu shows terminal state and elapsed time since the last output, when the engine can verify the pane and process.
-- Unavailable saved sessions stay visible with navigation disabled. The menu search includes the configured remote multiplexer session and observed terminal state.
+- Open a saved terminal from an older engine in a separate window without freezing the desktop. Agents opens the verified saved pane on the engine that owns it.
+- Use `ruwac update check` or the desktop Updates menu to check the installed Fedora packages against COPR. Checks report unavailable repositories and package query failures explicitly.
+- Use `ruwac --host HOST update check` to check a remote Fedora host through the existing authenticated SSH connection.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.6.6 — 2026-12-03 — Stable source release
+
+- Open saved agents in their preserved engine and exact pane without freezing the desktop.
+- Check for Fedora RUWAC updates from the CLI, desktop, or SSH without installing packages.
+
 ## v0.6.5 — 2026-12-03 — Stable source release
 
 - The Agents menu shows observed terminal activity and retains unavailable saved sessions.
