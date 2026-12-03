@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.4 — 2026-12-03 — Stable source release
+
+- Jobs opens the selected pane even when its terminal tab is already open.
+
 ## v0.6.3 — 2026-12-03 — Stable source release
 
 - Open the exact saved agent pane from Agents and filter saved terminals by provider, machine or session.
