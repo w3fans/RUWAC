@@ -11,13 +11,13 @@ pub fn append(
     broker: &Broker,
     id: &str,
     name: &str,
-) {
+) -> Rc<View> {
     if let Some(v) = views.borrow().iter().find(|v| v.session == id).cloned() {
         if let Some(page) = crate::tiles::page(tabs, &v.root) {
             tabs.set_selected_page(&page);
         }
         v.focus();
-        return;
+        return v;
     }
     let v = View::new(socket.clone(), id.into(), broker.clone());
     let page = crate::tiles::append(tabs, &v.root);
@@ -25,6 +25,7 @@ pub fn append(
     views.borrow_mut().push(v.clone());
     tabs.set_selected_page(&page);
     v.focus();
+    v
 }
 /// Create the replacement before closing an ended view, including the only tab.
 pub fn install_recovery(
@@ -332,14 +333,11 @@ pub fn agent_sessions(
                     status.set_text("Saved agent changed. Reopen this menu to refresh it.");
                     return;
                 }
-                append(&t, &v, &s, &b, &target.session, &name);
-                if let Some(view) = v
-                    .borrow()
-                    .iter()
-                    .find(|view| view.session == target.session)
-                {
-                    view.focus_launch_pane(&target.window, &target.pane, target.pid);
-                }
+                append(&t, &v, &s, &b, &target.session, &name).focus_launch_pane(
+                    &target.window,
+                    &target.pane,
+                    target.pid,
+                );
                 if let Some(pop) = button
                     .ancestor(gtk::Popover::static_type())
                     .and_downcast::<gtk::Popover>()
