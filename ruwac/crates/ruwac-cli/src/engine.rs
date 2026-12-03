@@ -173,9 +173,17 @@ fn call(socket: &Path, method: &str, params: Value) -> io::Result<Value> {
     let mut stream = super::startup::connect(socket)?;
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
+    call_on_stream(&mut stream, method, params)
+}
+
+pub(crate) fn call_on_stream(
+    stream: &mut std::os::unix::net::UnixStream,
+    method: &str,
+    params: Value,
+) -> io::Result<Value> {
     let req = request(method, params);
-    write_frame(&mut stream, &req)?;
-    let reply = read_frame(&mut stream)?;
+    write_frame(stream, &req)?;
+    let reply = read_frame(stream)?;
     if reply["version"] != 0 || reply["id"] != req.id {
         return Err(io::Error::other("engine response rejected"));
     }
@@ -194,7 +202,7 @@ fn peer_pid(socket: &Path) -> Option<u32> {
     stream_pid(&stream)
 }
 
-fn stream_pid(stream: &std::os::unix::net::UnixStream) -> Option<u32> {
+pub(crate) fn stream_pid(stream: &std::os::unix::net::UnixStream) -> Option<u32> {
     use std::os::unix::io::AsRawFd;
     let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
     let mut size = std::mem::size_of_val(&cred) as libc::socklen_t;

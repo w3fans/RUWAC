@@ -5,10 +5,19 @@ import argparse
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import pty
+import select
 import subprocess
 import tempfile
+import time
 
 from spike import Client, eventually
+
+
+def fixture_env(root):
+    env = {name: value for name, value in os.environ.items()
+           if not name.startswith('RUWAC_') and name not in ('STY', 'TMUX')}
+    return dict(env, HOME=str(root), XDG_RUNTIME_DIR=str(root), XDG_STATE_HOME=str(root))
 
 
 @contextmanager
@@ -16,10 +25,7 @@ def engine(binary, root):
     root.mkdir(mode=0o700, exist_ok=True)
     socket = root / 'control.sock'
     state = root / 'checkpoint.json'
-    env = {name: value for name, value in os.environ.items()
-           if not name.startswith('RUWAC_') and name not in ('STY', 'TMUX')}
-    env.update(HOME=str(root), XDG_RUNTIME_DIR=str(root), XDG_STATE_HOME=str(root),
-               RUWAC_STATE_FILE=str(state))
+    env = dict(fixture_env(root), RUWAC_STATE_FILE=str(state))
     with (root / 'daemon.log').open('ab') as log:
         process = subprocess.Popen([binary, '--socket', socket, 'serve'], env=env,
                                    stdout=log, stderr=subprocess.STDOUT)
@@ -117,10 +123,57 @@ def verify(binary, scratch):
         assert panes[0]['pid'] == unaffected['pid'] and not panes[0]['ended']
 
 
+def confirm_from_terminal(binary, socket, env, answer):
+    master, slave = pty.openpty()
+    try:
+        with subprocess.Popen([binary, '--socket', socket, 'engine', 'restart'], env=env,
+                              stdin=slave, stdout=slave, stderr=slave,
+                              start_new_session=True) as command:
+            try:
+                until = time.monotonic() + 5
+                output = bytearray()
+                while b'to confirm' not in output and time.monotonic() < until:
+                    if select.select([master], [], [], 0.1)[0]:
+                        output.extend(os.read(master, 8192))
+                    if command.poll() is not None:
+                        break
+                assert b'to confirm' in output, output.decode(errors='replace')
+                os.write(master, answer.encode() + b'\n')
+                assert command.wait(timeout=25) == 0
+            finally:
+                if command.poll() is None:
+                    command.kill()
+    finally:
+        os.close(slave)
+        os.close(master)
+
+
+def verify_cli(binary, root):
+    with engine(binary, root) as (original, socket):
+        opened = session(socket, 'Interactive fixture')
+        env = fixture_env(root)
+        refusal = subprocess.run([binary, '--socket', socket, 'engine', 'restart'], env=env,
+                                 input=b'', capture_output=True, timeout=5)
+        assert refusal.returncode and b'interactive terminal' in refusal.stderr
+        confirm_from_terminal(binary, socket, env, '')
+        assert request(socket, 'health')['pid'] == original.pid
+        try:
+            confirm_from_terminal(binary, socket, env, f'restart {original.pid}')
+            assert original.wait(timeout=5) == 0
+            assert request(socket, 'health')['pid'] != original.pid
+            panes = request(socket, 'pane.list', {'session': opened['session']})
+            assert panes[0]['id'] == opened['pane'] and panes[0]['restored']
+        finally:
+            if socket.exists():
+                request(socket, 'daemon.stop')
+                eventually(lambda: not socket.exists())
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, required=True)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='ruwac-restart-') as name:
         verify(args.binary.resolve(), Path(name))
+        verify_cli(args.binary.resolve(), Path(name) / 'cli')
     print('Confirmed engine restart preserves recovered history and unrelated processes')

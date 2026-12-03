@@ -14,7 +14,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 const MAX_FILE: u64 = 128 * 1024 * 1024;
-pub(super) const CHECKPOINT_SCHEMA: u8 = 5;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Checkpoint {
@@ -238,7 +237,7 @@ impl State {
         // Clipboard registers, requests, input, argv, client identities and
         // authentication are intentionally absent from this schema.
         let mut checkpoint = Checkpoint {
-            schema: CHECKPOINT_SCHEMA,
+            schema: 5,
             revision: self.revision,
             sessions: self
                 .sessions
@@ -303,7 +302,7 @@ impl State {
             .iter()
             .any(|s| !s.size_policy.is_legacy())
         {
-            checkpoint.schema = 7;
+            checkpoint.schema = ruwac_protocol::TERMINAL_CHECKPOINT_SCHEMA_MAX;
         }
         checkpoint
     }
@@ -315,7 +314,7 @@ impl State {
             return Ok(());
         };
         let invalid = || io::Error::other("checkpoint resource graph rejected; original preserved");
-        if !matches!(saved.schema, 1 | 2 | 3 | 4 | 5 | 6 | 7)
+        if !(1..=ruwac_protocol::TERMINAL_CHECKPOINT_SCHEMA_MAX).contains(&saved.schema)
             || saved.sessions.len() > 64
             || saved.windows.len() > 128
             || saved.panes.len() > 128

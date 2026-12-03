@@ -1,5 +1,5 @@
-use super::{State, recovery::CHECKPOINT_SCHEMA};
-use ruwac_protocol::{Error, Result, id};
+use super::State;
+use ruwac_protocol::{Error, Result, TERMINAL_CHECKPOINT_SCHEMA_MAX, id};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
@@ -97,7 +97,7 @@ impl State {
         let impact = self.restart_impact();
         let confirmation = id("restart");
         let preview = json!({"pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"),
-            "checkpoint": {"path": path, "schema": CHECKPOINT_SCHEMA},
+            "checkpoint": {"path": path, "max_schema": TERMINAL_CHECKPOINT_SCHEMA_MAX},
             "confirmation": confirmation, "expires_in_seconds": CONFIRMATION_LIFETIME.as_secs(),
             "sessions": impact["sessions"], "clients": impact["clients"],
             "attached_clients": self.clients.len()});

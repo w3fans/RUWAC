@@ -207,6 +207,24 @@ impl Remote {
         }
         Ok(v)
     }
+    pub fn engine_restart(&self) -> io::Result<()> {
+        crate::restart::require_terminal()?;
+        if self.socket.as_ref().is_none_or(|path| !path.is_absolute()) {
+            return Err(io::Error::other(
+                "Select an absolute remote socket from engine show using --socket",
+            ));
+        }
+        println!("SSH endpoint {} (verified host key required)", self.host);
+        if self
+            .command(true, &["engine", "restart"])
+            .status()?
+            .success()
+        {
+            Ok(())
+        } else {
+            Err(io::Error::other("Remote engine restart did not complete"))
+        }
+    }
     pub fn update_apply(&self) -> io::Result<()> {
         if self.update_status()?["result"]["manual_apply"] != true {
             return Err(io::Error::other(
