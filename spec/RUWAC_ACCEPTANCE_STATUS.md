@@ -1,5 +1,36 @@
 # RUWAC acceptance status
 
+## Published reconciliation for v0.6.6, 2026-12-03
+
+Release v0.6.6, commit `2df6830d2f72390a93230f9226cb6b9b70d19970`, passed
+the required development release gates, including the quality, privacy and
+unsuppressed advisory checks on the stamped source. The desktop dependency
+audit passed for this revision. Earlier sections retain their findings for the
+revisions named there. [Release](https://github.com/w3fans/RUWAC/releases/tag/v0.6.6) ·
+[Stamped source checks](https://github.com/w3fans/RUWAC/actions/runs/47180642337) ·
+[Publication workflow](https://github.com/w3fans/RUWAC/actions/runs/47180642302)
+
+The shared COPR published both signed x86_64 RPMs for Fedora 43, 44, 45 and
+Rawhide. During the Fedora 45 rollout, a newly opened disposable terminal used
+v0.6.6 while an older engine retained its live sessions and clients. The
+installed CLI reported the current COPR package state without changing the
+installation. In a separate Xvfb fixture, the installed desktop detected
+package-query errors and opened the exact saved agent pane on a preserved
+v0.6.5 engine while a second view kept its own pane focus.
+[COPR build](https://copr.fedorainfracloud.org/coprs/zvegelj/apps/build/11431363/)
+
+The published portable CLI package and tar archive matched their release
+checksums and attested subjects. The package passed CLI and session lifecycle
+checks in Debian 12 and 13 and Ubuntu 22.04 and 24.04 userspaces. Native Proxmox
+installation and the external Windows RDP matrix still require acceptance.
+
+The Linux [remote voice transport](RUWAC_REMOTE_VOICE.md) has generated-audio
+coverage over authenticated OpenSSH and PipeWire. Physical microphone and
+playback, and signed-in Codex and Claude Code native voice remain separate
+acceptance cases. The desktop fixtures use generated peers and disposable
+sessions. Physical keyboard, touchpad and clipboard checks are tracked in the
+[clipboard and RDP matrix](RUWAC_CLIPBOARD_RDP_TEST_MATRIX.md).
+
 ## Published reconciliation — v0.4.98, 2026-12-01
 
 Release v0.4.98, commit `3148feaf6f0c2d0c8e20bd054c8816e3772a208b`, passed
