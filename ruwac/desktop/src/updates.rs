@@ -52,14 +52,17 @@ fn engine_inventory(socket: &std::path::Path) -> Result<Value, String> {
             "Installed RUWAC CLI does not report engines yet; finish the package update".into()
         })
 }
-fn run_cli(args: Vec<std::ffi::OsString>) -> Result<String, String> {
+fn cli_command(args: &[std::ffi::OsString]) -> Result<std::process::Command, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let output = std::process::Command::new(installed_cli(&executable)?)
+    let mut command = std::process::Command::new(installed_cli(&executable)?);
+    command
         .args(args)
         .env_remove("RUWAC_SOCKET")
-        .env_remove("RUWAC_STATE_FILE")
-        .output()
-        .map_err(|e| e.to_string())?;
+        .env_remove("RUWAC_STATE_FILE");
+    Ok(command)
+}
+fn run_cli(args: Vec<std::ffi::OsString>) -> Result<String, String> {
+    let output = cli_command(&args)?.output().map_err(|e| e.to_string())?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     } else {
@@ -70,6 +73,34 @@ fn run_cli(args: Vec<std::ffi::OsString>) -> Result<String, String> {
             text
         })
     }
+}
+fn open_engine_window(
+    button: &gtk::Button,
+    args: &[std::ffi::OsString],
+    update_status: impl Fn(Result<(), String>) + 'static,
+) {
+    let pid = match cli_command(args).and_then(|mut command| {
+        command
+            .stdin(std::process::Stdio::null())
+            .spawn()
+            .map(|child| glib::Pid(child.id() as i32))
+            .map_err(|e| e.to_string())
+    }) {
+        Ok(pid) => pid,
+        Err(error) => return update_status(Err(error)),
+    };
+    button.set_sensitive(false);
+    update_status(Ok(()));
+    let button = button.downgrade();
+    // GLib reaps the child on exit without holding the GTK thread or polling.
+    glib::child_watch_add_local(pid, move |_, status| {
+        if let Some(button) = button.upgrade() {
+            button.set_sensitive(true);
+        }
+        if let Err(error) = glib::spawn_check_wait_status(status) {
+            update_status(Err(error.to_string()));
+        }
+    });
 }
 fn in_background<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
@@ -112,37 +143,20 @@ fn engine_controls(content: &gtk::Box, status: &gtk::Label, socket: &std::path::
         // the engine this window uses, in the same private directory, and never
         // stops or moves running work. A neutral base lets it reopen an already
         // selected versioned engine.
-        let launched = std::env::current_exe()
-            .map_err(|e| e.to_string())
-            .and_then(|exe| installed_cli(&exe))
-            .and_then(|cli| {
-                let base = engine_socket
-                    .parent()
-                    .ok_or("Engine socket directory unavailable")?
-                    .join("control.sock");
-                std::process::Command::new(cli)
-                    .arg("--socket")
-                    .arg(base)
-                    .args(["engine", "gui"])
-                    .env_remove("RUWAC_SOCKET")
-                    .env_remove("RUWAC_STATE_FILE")
-                    .spawn()
-                    .map_err(|e| e.to_string())
-            });
         let Some(status) = weak_status.upgrade() else { return };
-        match launched {
-            Err(error) => status.set_text(&format!("Unable to open the installed engine: {error}")),
-            Ok(mut child) => {
-                button.set_sensitive(false);
-                status.set_text("Opening a window on the installed engine. Existing terminals stay where they run.");
-                let button = button.downgrade();
-                in_background(move || child.wait(), move |_| {
-                    if let Some(button) = button.upgrade() {
-                        button.set_sensitive(true);
-                    }
-                });
+        let Some(directory) = engine_socket.parent() else {
+            status.set_text("Engine socket directory unavailable");
+            return;
+        };
+        let args = ["--socket".into(), directory.join("control.sock").into(), "engine".into(), "gui".into()];
+        let status = status.downgrade();
+        open_engine_window(button, &args, move |result| {
+            let Some(status) = status.upgrade() else { return };
+            match result {
+                Ok(()) => status.set_text("Opening a window on the installed engine. Existing terminals stay where they run."),
+                Err(error) => status.set_text(&format!("Unable to open the installed engine: {error}")),
             }
-        }
+        });
     });
     content.append(&button);
     refresh_engines(&list, &socket);
@@ -227,13 +241,26 @@ fn engine_row(list: &gtk::Box, engine: &Value, machine: &Value, own: &std::path:
         let open = gtk::Button::with_label("Open window");
         open.set_widget_name(&format!("engine-open-{version}"));
         let target = socket.clone();
-        open.connect_clicked(move |_| {
-            let _ = run_cli(vec![
+        let label = label.downgrade();
+        open.connect_clicked(move |button| {
+            let label = label.clone();
+            let description = text.clone();
+            let args = [
                 "--socket".into(),
                 target.clone().into(),
                 "gui".into(),
                 "--new-instance".into(),
-            ]);
+            ];
+            open_engine_window(button, &args, move |result| {
+                if let Some(label) = label.upgrade() {
+                    match result {
+                        Ok(()) => label.set_text(&description),
+                        Err(error) => label.set_text(&format!(
+                            "{description}\nUnable to open this engine: {error}"
+                        )),
+                    }
+                }
+            });
         });
         row.append(&open);
     }
