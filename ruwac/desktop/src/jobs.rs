@@ -14,7 +14,7 @@ thread_local! {static SEARCH_PROBES:RefCell<Vec<glib::WeakRef<gtk::SearchEntry>>
 fn retained_search_widgets() -> usize {
     SEARCH_PROBES.with(|p| p.borrow().iter().filter(|w| w.upgrade().is_some()).count())
 }
-fn age(v: &Value) -> String {
+pub(crate) fn age(v: &Value) -> String {
     v.as_u64()
         .map(|n| format!("{}s", n / 1000))
         .unwrap_or_else(|| "unknown".into())

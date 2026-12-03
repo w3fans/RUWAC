@@ -239,9 +239,25 @@ fn observed_agent_terminal(
     let matches_pid = pid == Some(u64::from(target.pid));
     match job["phase"].as_str() {
         Some("running") if matches_pid => "Terminal running",
-        Some("exited" | "restored_history") if matches_pid || pid.is_none() => "Terminal ended",
+        Some("ended" | "exited" | "restored_history") if matches_pid || pid.is_none() => {
+            "Terminal ended"
+        }
         _ => "Terminal state unknown",
     }
+}
+
+fn agent_terminal_activity(target: &crate::launches::AgentTarget, job: Option<&Value>) -> String {
+    let state = observed_agent_terminal(target, job);
+    if let Some(job) = job.filter(|row| row["pid"].as_u64() == Some(u64::from(target.pid))) {
+        let age = &job["last_output_age_ms"];
+        if age.is_u64() {
+            return format!(
+                "{state} · Last terminal output {} ago",
+                crate::jobs::age(age)
+            );
+        }
+    }
+    state.into()
 }
 
 /// Agent sessions for the agent menu, filled asynchronously.
@@ -307,27 +323,30 @@ pub fn agent_sessions(
                 continue;
             };
             let job = agent_job(&target, &jobs);
-            let state = observed_agent_terminal(&target, job);
+            let activity = agent_terminal_activity(&target, job);
             let window = job.and_then(|job| job["window_name"].as_str());
             let title = window.map_or_else(|| name.clone(), |window| format!("{name} / {window}"));
-            let button = gtk::Button::with_label(&format!(
-                "{} · {} · {title}",
-                target.provider, target.machine
-            ));
+            let label = format!("{} · {} · {title}", target.provider, target.machine);
+            let button = gtk::Button::new();
             button.set_widget_name("agent-session");
             button.add_css_class("flat");
-            button.set_tooltip_text(Some(&format!("{}\n{state}", target.pane)));
-            if let Some(label) = button.child().and_downcast::<gtk::Label>() {
-                label.set_xalign(0.0);
-                label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            }
+            button.set_tooltip_text(Some(&format!("{}\n{label}", target.pane)));
+            let accessible = format!("{label}. {activity}");
+            button.update_property(&[gtk::accessible::Property::Label(&accessible)]);
+            let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            let title_label = gtk::Label::new(Some(&label));
+            title_label.set_xalign(0.0);
+            title_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            content.append(&title_label);
+            let summary = gtk::Label::new(Some(&activity));
+            summary.set_xalign(0.0);
+            summary.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            summary.add_css_class("dim-label");
+            content.append(&summary);
+            button.set_child(Some(&content));
             let (t, v, s, b) = (tabs.clone(), views.clone(), socket.clone(), broker.clone());
             let status = status.clone();
-            let searchable = format!(
-                "{} {} {title} {} {state}",
-                target.provider, target.machine, target.pane
-            )
-            .to_lowercase();
+            let searchable = format!("{label} {} {activity}", target.pane).to_lowercase();
             button.connect_clicked(move |button| {
                 if !crate::launches::agent_target_current(&target) {
                     status.set_text("Saved agent changed. Reopen this menu to refresh it.");
@@ -354,7 +373,7 @@ pub fn agent_sessions(
         });
         if buttons.len() > 1 {
             let search = gtk::SearchEntry::new();
-            search.set_placeholder_text(Some("Provider, machine or session"));
+            search.set_placeholder_text(Some("Provider, machine, session or state"));
             search.connect_search_changed({
                 let buttons: Vec<_> = buttons
                     .iter()
@@ -395,14 +414,27 @@ mod agent_menu_tests {
             provider: "codex".into(),
             machine: "host".into(),
         };
-        let mut row = json!({"id":"pane-a","session":"session-a","window":"window-a","pid":3,"phase":"running"});
+        let mut row = json!({"id":"pane-a","session":"session-a","window":"window-a","pid":3,
+                             "phase":"running","last_output_age_ms":12_000});
         let observed = |row| {
             let jobs = [row];
             observed_agent_terminal(&target, agent_job(&target, &jobs))
         };
         assert_eq!(observed(row.clone()), "Terminal running");
+        assert_eq!(
+            agent_terminal_activity(&target, Some(&row)),
+            "Terminal running · Last terminal output 12s ago"
+        );
         row["pid"] = json!(4);
         assert_eq!(observed(row.clone()), "Terminal state unknown");
+        assert_eq!(
+            agent_terminal_activity(&target, Some(&row)),
+            "Terminal state unknown"
+        );
+        row["pid"] = json!(3);
+        row["phase"] = json!("ended");
+        assert_eq!(observed(row.clone()), "Terminal ended");
+        row["pid"] = json!(4);
         row["phase"] = json!("exited");
         assert_eq!(observed(row.clone()), "Terminal state unknown");
         row["pid"] = Value::Null;
