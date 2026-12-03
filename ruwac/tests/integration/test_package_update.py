@@ -52,6 +52,7 @@ if name == 'dnf':
     if 'check-upgrade' in args: sys.exit(state['check_rc'])
     if 'upgrade' in args:
         if state['upgrade_fails']: sys.exit(1)
+        if state.get('upgrade_noop'): sys.exit(0)
         for p in [a for a in args if not a.startswith('-')][1:]:
             if p in state['installed']: state['installed'][p] = state['available']
         save(); sys.exit(0)
@@ -175,6 +176,39 @@ class PackageUpdate(unittest.TestCase):
             rc, status = f.update()
         self.assertEqual((rc, status), (0, None))
         self.assertFalse(any(c[0] == 'dnf' for c in f.calls()))
+
+    def test_manual_update_works_when_timer_is_disabled(self):
+        f = self.fixture(check_rc=100)
+        f.ring('disabled')
+        q = subprocess.run(['bash', str(FEDORA / 'package-update'), '--manual'],
+                           env=f.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(q.returncode, 0, q.stderr)
+        self.assertEqual(f.installed()['ruwac'], '0.4.74-1.fc45')
+        self.assertIn('Updated from 0.4.73-1.fc45', q.stdout)
+        self.assertFalse(any(c[0] == 'systemctl' for c in f.calls()))
+        self.assertNeverTouchesEngines(f)
+
+    def test_successful_dnf_exit_without_package_progress_is_an_error(self):
+        f = self.fixture(check_rc=100, upgrade_noop=True)
+        rc, status = f.update()
+        self.assertEqual((rc, status['result']), (1, 'error'))
+        self.assertIn('did not advance', status['detail'])
+
+    def test_manual_update_reports_deferral_and_lock_contention(self):
+        f = self.fixture(check_rc=100)
+        (f.root / 'system-update').touch()
+        command = ['bash', str(FEDORA / 'package-update'), '--manual']
+        q = subprocess.run(command, env=f.env, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(q.returncode, 0)
+        self.assertIn('offline system update is queued', q.stderr)
+        (f.root / 'system-update').unlink()
+        with open(f.dir / 'update.lock', 'w') as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            q = subprocess.run(command, env=f.env, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(q.returncode, 0)
+        self.assertIn('Another RUWAC package update is running', q.stderr)
+        self.assertFalse(any(c[0] == 'dnf' for c in f.calls()))
+        self.assertNeverTouchesEngines(f)
 
     def test_legacy_copr_without_shared_repo_or_non_fedora_fails_closed(self):
         f = self.fixture(check_rc=100, repos=['fedora', 'updates', LEGACY_REPO])

@@ -207,6 +207,21 @@ impl Remote {
         }
         Ok(v)
     }
+    pub fn update_apply(&self) -> io::Result<()> {
+        if self.update_status()?["result"]["manual_apply"] != true {
+            return Err(io::Error::other(
+                "the SSH endpoint does not support manual Fedora package updates",
+            ));
+        }
+        // Preserve the SSH terminal for the remote administrator prompt and DNF.
+        let status = self.command(true, &["update", "apply"]).status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(io::Error::other("remote package update did not complete"))
+        }
+    }
+
     pub fn update_status(&self) -> io::Result<Value> {
         let v = self.exchange(&["update", "status", "--json"], Vec::new())?;
         if v["version"] != 0 || !v["result"]["automatic"].is_boolean() {

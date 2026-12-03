@@ -119,6 +119,13 @@ installed RUWAC packages from the COPR (dependencies from Fedora's own
 repositories), defers while an offline system update is queued, and records a
 sanitized result. It never stops, restarts or migrates a user's RUWAC engine:
 running terminals keep their engine and new sessions use the installed version.
+Use `ruwac update apply` for an on-demand update, or choose **Install Fedora
+package update…** in the desktop Updates menu. The command uses the same
+package-only updater and requires administrator authorization. It also works
+with the automatic timer disabled. For a remote machine, run
+`ruwac --host HOST update apply` from your terminal and authorize the update
+on that host.
+
 See the state on any machine, including over SSH:
 
 ```sh

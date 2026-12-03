@@ -52,7 +52,7 @@ fn engine_inventory(socket: &std::path::Path) -> Result<Value, String> {
             "Installed RUWAC CLI does not report engines yet; finish the package update".into()
         })
 }
-fn run_cli(args: Vec<std::ffi::OsString>) -> Result<(), String> {
+fn run_cli(args: Vec<std::ffi::OsString>) -> Result<String, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let output = std::process::Command::new(installed_cli(&executable)?)
         .args(args)
@@ -61,7 +61,7 @@ fn run_cli(args: Vec<std::ffi::OsString>) -> Result<(), String> {
         .output()
         .map_err(|e| e.to_string())?;
     if output.status.success() {
-        Ok(())
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     } else {
         let text = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         Err(if text.is_empty() {
@@ -92,7 +92,7 @@ fn in_background<T: Send + 'static>(
     });
 }
 /// One view of installed package, GUI and every engine, with guarded actions.
-fn engine_controls(content: &gtk::Box, status: &gtk::Label, socket: &std::path::Path) {
+fn engine_controls(content: &gtk::Box, status: &gtk::Label, socket: &std::path::Path) -> gtk::Box {
     let detail = gtk::Label::new(Some(
         "Package updates never stop running terminals. New sessions use an engine of the installed version; older engines keep their running programs until those end.",
     ));
@@ -146,6 +146,7 @@ fn engine_controls(content: &gtk::Box, status: &gtk::Label, socket: &std::path::
     });
     content.append(&button);
     refresh_engines(&list, &socket);
+    list
 }
 fn refresh_engines(list: &gtk::Box, socket: &std::path::Path) {
     while let Some(child) = list.first_child() {
@@ -457,7 +458,7 @@ pub fn attach(
     flag_engine_state(&button, socket);
     flag_replaced_program(&button);
     if std::env::current_exe().is_ok_and(|exe| ruwac_protocol::distribution_installation(&exe)) {
-        // Distribution packages never contact GitHub or start RUWAC's updater.
+        // Distribution packages use the system package manager.
         button.set_tooltip_text(Some(ruwac_protocol::DISTRIBUTION_UPDATE_HINT));
         let weak_window = window.downgrade();
         let socket = socket.to_path_buf();
@@ -478,7 +479,44 @@ pub fn attach(
                 label.set_margin_end(18);
                 let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
                 content.append(&label);
-                engine_controls(&content, &label, &socket);
+                let engines = engine_controls(&content, &label, &socket);
+                if std::path::Path::new("/usr/libexec/ruwac/package-update").is_file() {
+                    let install = gtk::Button::with_label("Install Fedora package update…");
+                    install.set_widget_name("update-install");
+                    content.append(&install);
+                    let status = label.downgrade();
+                    let engines = engines.downgrade();
+                    let socket = socket.clone();
+                    install.connect_clicked(move |button| {
+                        button.set_sensitive(false);
+                        if let Some(status) = status.upgrade() {
+                            status.set_text("Checking Fedora packages…");
+                        }
+                        let status = status.clone();
+                        let engines = engines.clone();
+                        let button = button.downgrade();
+                        let socket = socket.clone();
+                        in_background(
+                            || run_cli(vec!["update".into(), "apply".into(), "--graphical".into()]),
+                            move |result| {
+                                if let Some(button) = button.upgrade() {
+                                    button.set_sensitive(true);
+                                }
+                                if let Some(status) = status.upgrade() {
+                                    match result {
+                                        Ok(detail) => {
+                                            status.set_text(&detail);
+                                            if let Some(engines) = engines.upgrade() {
+                                                refresh_engines(&engines, &socket);
+                                            }
+                                        }
+                                        Err(detail) => status.set_text(&detail),
+                                    }
+                                }
+                            },
+                        );
+                    });
+                }
                 dialog.set_child(Some(&content));
                 dialog.present();
             }

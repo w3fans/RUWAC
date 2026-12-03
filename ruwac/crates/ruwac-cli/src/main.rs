@@ -564,17 +564,68 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if a.first().is_some_and(|command| command == "update") {
-        if host.is_some() || explicit_socket.is_some() {
-            return Err("run updates locally on each machine, without --host or --socket".into());
+        let apply = a.get(1).is_some_and(|arg| arg == "apply");
+        let graphical = apply && a.get(2).is_some_and(|arg| arg == "--graphical");
+        if apply && a.len() != 2 + usize::from(graphical) {
+            return Err("usage: ruwac update apply [--graphical]".into());
         }
-        if std::env::current_exe().is_ok_and(|exe| ruwac_protocol::distribution_installation(&exe))
-        {
-            // DNF owns updates. Retire a leftover per-user copy (its command
-            // links, launcher and timer) so it no longer shadows this package;
-            // its running daemon and sessions are untouched.
-            let status = std::process::Command::new("python3")
-                .arg("-c")
-                .arg(include_str!("../../../../scripts/update-user.py"))
+        if explicit_socket.is_some() {
+            return Err("package updates address a machine, without --socket".into());
+        }
+        if let Some(host) = host {
+            if !apply || graphical {
+                return Err("remote package update: ruwac --host HOST update apply".into());
+            }
+            let remote = remote::Remote {
+                host,
+                binary: remote_binary.unwrap_or_else(|| "ruwac".into()),
+                socket: None,
+            };
+            remote.validate()?;
+            remote.update_apply()?;
+            return Ok(());
+        }
+        let distribution = std::env::current_exe()
+            .is_ok_and(|exe| ruwac_protocol::distribution_installation(&exe));
+        let package_update = engine::PACKAGE_UPDATE;
+        let program = if apply {
+            if !engine::package_update_supported() {
+                return Err(ruwac_protocol::DISTRIBUTION_UPDATE_HINT.into());
+            }
+            if unsafe { libc::geteuid() } == 0 {
+                package_update
+            } else if graphical {
+                "/usr/bin/pkexec"
+            } else {
+                "/usr/bin/sudo"
+            }
+        } else {
+            "python3"
+        };
+        let mut update = std::process::Command::new(program);
+        if apply {
+            // The root updater gets no caller-controlled configuration or command path.
+            update
+                .env_clear()
+                .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin");
+            if program == "/usr/bin/pkexec" {
+                update.arg("--disable-internal-agent");
+            }
+            if program != package_update {
+                update.arg(package_update);
+            }
+            let status = update.arg("--manual").status()?;
+            if !status.success() {
+                return Err("package update did not complete; see the diagnostics above".into());
+            }
+            return Ok(());
+        }
+        update
+            .arg("-c")
+            .arg(include_str!("../../../../scripts/update-user.py"));
+        if distribution {
+            // Preserve the migration action for existing callers of bare `update`.
+            let status = update
                 .args(["--retire-user", "--current", env!("CARGO_PKG_VERSION")])
                 .status()?;
             if !status.success() {
@@ -582,13 +633,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             return Ok(());
         }
-        let managed =
-            std::env::current_exe().is_ok_and(|exe| ruwac_protocol::managed_rpm_installation(&exe));
-        let mut update = std::process::Command::new("python3");
-        update
-            .arg("-c")
-            .arg(include_str!("../../../../scripts/update-user.py"));
-        if managed {
+        if std::env::current_exe().is_ok_and(|exe| ruwac_protocol::managed_rpm_installation(&exe)) {
             update.arg("--managed-rpm");
         }
         let status = update
@@ -1343,7 +1388,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "Updates (Fedora 44): ruwac update --check | --install | --rollback | --auto-check on|off|status | --auto-install on|off|status | --testing-bundles on|off|status.\nTesting bundle delivery is opt-in for Fedora 44 x86_64; source builds require development dependencies; --headless retains a CLI-only installation. No running processes are restarted."
             );
             println!(
-                "RUWAC\n  ruwac -ls [--json]  # list persistent sessions\n  ruwac -wipe [NAME_OR_SESSION_ID] [--json]  # remove only dead windows/sessions\n  ruwac -S NAME -X COMMAND  # Screen control aliases; kill/quit close programs\n  ruwac -dmS NAME  # create a detached named session\n  ruwac -x NAME  # share an existing session (also -r)\n  ruwac -R NAME  # attach or create an exact named session\n  ruwac -S NAME  # create or attach a named terminal session\n  ruwac -r NAME_OR_SESSION_ID  # reattach an existing session\n  ruwac kill-session NAME_OR_SESSION_ID  # closes all programs in this session\n  tmux-style explicit-target controls: list-sessions; has-session/list-windows/new-window/next-window/previous-window/last-window -t SESSION; rename-window/select-window/split-window -t window_ID; select-pane/kill-pane/send-keys -t pane_ID (send-keys requires -l). See spec/RUWAC_MULTIPLEXER_COMMANDS.md for supported flags.\n  ruwac buffer set --session session_ID --text TEXT|--file UTF8_FILE\n  ruwac buffer show --session session_ID; buffer paste --id pane_ID\n  ruwac job list [--session session_ID] [--query TEXT] --json\n  ruwac job query --id pane_ID --json\n  ruwac workspace describe|list|saved [--json]\n  ruwac workspace events subscribe --types tab,focus,layout,rdp --json\n  ruwac workspace events poll --subscription subscription_ID --after CURSOR --limit 50 --json\n  ruwac workspace events unsubscribe --subscription subscription_ID --json\n  ruwac workspace save --name NAME --json\n  ruwac workspace open|restore --id workspace_ID --json\n  ruwac host list [--query TEXT] [--group GROUP] [--protocol SSH|RDP] [--favorites] [--limit 1..50] [--offset N --snapshot TOKEN] --json\n  ruwac host query --id endpoint_ID --json\n  ruwac rdp list --json\n  ruwac rdp query|reconnect|disconnect --id view_ID --json\n  ruwac rdp open --profile endpoint_ID [--activate] --json\n  ruwac workspace activate --id tab_ID --json\n  ruwac workspace focus --id view_ID --json\n  ruwac doctor [--desktop] [--terminal [--repair]] [--json]\n  ruwac --version  # also -v / -V\n  Short forms: -h help · ls/list/-l sessions · new NAME = -S NAME · kill NAME = kill-session NAME\n  ruwac engine status [--json]  # installed CLI and running engine, without starting it\n  ruwac engine new [--json]  # independent updated engine; preserves existing terminals\n  ruwac engine gui  # new GUI window on the separate updated engine\n  ruwac start  # starts/reuses a private persistent daemon\n  ruwac gui [--session session_ID]\n  ruwac session create --name NAME --detach --json\n  ruwac session list --json\n  ruwac pane list --session session_ID --json\n  ruwac pane send-text --id pane_ID --text TEXT --json\n  ruwac pane send-text --id pane_ID --file UTF8_FILE --json\n  ruwac pane send-key --id pane_ID --key Enter --json\n  ruwac pane capture --id pane_ID --lines 250 [--buffer active|primary] --json\n  ruwac pane wait --id pane_ID --contains TEXT --timeout-ms 5000 --json\n  ruwac --socket PATH serve\n  ruwac --socket PATH rpc METHOD --params JSON [--idempotency KEY]\n  ruwac --socket PATH request < request.json\n  ruwac --socket PATH attach --session session_ID [--window window_ID] [--viewer (-O)]\n  ruwac image-stage PNG PRIVATE_DIRECTORY\n  ruwac --socket PATH image-attach pane_ID PNG PRIVATE_DIRECTORY\n  ruwac --socket PATH health|version|capabilities|schema|describe\nRemote: ruwac --host SSH_HOST [--remote-binary PATH] [--socket REMOTE_PATH] COMMAND.\n  ruwac --host SSH_HOST describe\n  ruwac --host SSH_HOST pane send-text --id pane_ID --file LOCAL_UTF8_FILE\n  ruwac --host SSH_HOST attach --session session_ID [--window window_ID] [--viewer (-O)]\n  ruwac --host SSH_HOST image-attach pane_ID LOCAL_PNG REMOTE_PRIVATE_DIRECTORY\nHost/workspace/RDP commands address an already-running remote GUI with its explicit permissions. Uses existing SSH keys/config and verified host keys; no credential or agent forwarding. Without explicit --socket, the remote CLI selects its own private default.\nImage attachment: explicit local or SSH Codex draft; no automatic submission. No desktop clipboard or full Screen compatibility claim."
+                "RUWAC\n  ruwac -ls [--json]  # list persistent sessions\n  ruwac -wipe [NAME_OR_SESSION_ID] [--json]  # remove only dead windows/sessions\n  ruwac -S NAME -X COMMAND  # Screen control aliases; kill/quit close programs\n  ruwac -dmS NAME  # create a detached named session\n  ruwac -x NAME  # share an existing session (also -r)\n  ruwac -R NAME  # attach or create an exact named session\n  ruwac -S NAME  # create or attach a named terminal session\n  ruwac -r NAME_OR_SESSION_ID  # reattach an existing session\n  ruwac kill-session NAME_OR_SESSION_ID  # closes all programs in this session\n  tmux-style explicit-target controls: list-sessions; has-session/list-windows/new-window/next-window/previous-window/last-window -t SESSION; rename-window/select-window/split-window -t window_ID; select-pane/kill-pane/send-keys -t pane_ID (send-keys requires -l). See spec/RUWAC_MULTIPLEXER_COMMANDS.md for supported flags.\n  ruwac buffer set --session session_ID --text TEXT|--file UTF8_FILE\n  ruwac buffer show --session session_ID; buffer paste --id pane_ID\n  ruwac job list [--session session_ID] [--query TEXT] --json\n  ruwac job query --id pane_ID --json\n  ruwac workspace describe|list|saved [--json]\n  ruwac workspace events subscribe --types tab,focus,layout,rdp --json\n  ruwac workspace events poll --subscription subscription_ID --after CURSOR --limit 50 --json\n  ruwac workspace events unsubscribe --subscription subscription_ID --json\n  ruwac workspace save --name NAME --json\n  ruwac workspace open|restore --id workspace_ID --json\n  ruwac host list [--query TEXT] [--group GROUP] [--protocol SSH|RDP] [--favorites] [--limit 1..50] [--offset N --snapshot TOKEN] --json\n  ruwac host query --id endpoint_ID --json\n  ruwac rdp list --json\n  ruwac rdp query|reconnect|disconnect --id view_ID --json\n  ruwac rdp open --profile endpoint_ID [--activate] --json\n  ruwac workspace activate --id tab_ID --json\n  ruwac workspace focus --id view_ID --json\n  ruwac doctor [--desktop] [--terminal [--repair]] [--json]\n  ruwac --version  # also -v / -V\n  Short forms: -h help · ls/list/-l sessions · new NAME = -S NAME · kill NAME = kill-session NAME\n  ruwac [--host HOST] update apply  # install an available Fedora COPR package update\n  ruwac engine status [--json]  # installed CLI and running engine, without starting it\n  ruwac engine new [--json]  # independent updated engine; preserves existing terminals\n  ruwac engine gui  # new GUI window on the separate updated engine\n  ruwac start  # starts/reuses a private persistent daemon\n  ruwac gui [--session session_ID]\n  ruwac session create --name NAME --detach --json\n  ruwac session list --json\n  ruwac pane list --session session_ID --json\n  ruwac pane send-text --id pane_ID --text TEXT --json\n  ruwac pane send-text --id pane_ID --file UTF8_FILE --json\n  ruwac pane send-key --id pane_ID --key Enter --json\n  ruwac pane capture --id pane_ID --lines 250 [--buffer active|primary] --json\n  ruwac pane wait --id pane_ID --contains TEXT --timeout-ms 5000 --json\n  ruwac --socket PATH serve\n  ruwac --socket PATH rpc METHOD --params JSON [--idempotency KEY]\n  ruwac --socket PATH request < request.json\n  ruwac --socket PATH attach --session session_ID [--window window_ID] [--viewer (-O)]\n  ruwac image-stage PNG PRIVATE_DIRECTORY\n  ruwac --socket PATH image-attach pane_ID PNG PRIVATE_DIRECTORY\n  ruwac --socket PATH health|version|capabilities|schema|describe\nRemote: ruwac --host SSH_HOST [--remote-binary PATH] [--socket REMOTE_PATH] COMMAND.\n  ruwac --host SSH_HOST describe\n  ruwac --host SSH_HOST pane send-text --id pane_ID --file LOCAL_UTF8_FILE\n  ruwac --host SSH_HOST attach --session session_ID [--window window_ID] [--viewer (-O)]\n  ruwac --host SSH_HOST image-attach pane_ID LOCAL_PNG REMOTE_PRIVATE_DIRECTORY\nHost/workspace/RDP commands address an already-running remote GUI with its explicit permissions. Uses existing SSH keys/config and verified host keys; no credential or agent forwarding. Without explicit --socket, the remote CLI selects its own private default.\nImage attachment: explicit local or SSH Codex draft; no automatic submission. No desktop clipboard or full Screen compatibility claim."
             );
         }
         _ => return Err("unknown command; use --help".into()),

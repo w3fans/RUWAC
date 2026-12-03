@@ -20,8 +20,15 @@ import sys
 assert sys.argv[-2] == 'configured-fixture'
 command = shlex.split(sys.argv[-1])
 assert command[0] == '/usr/bin/ruwac'
+if command[1:] == ['update', 'apply']:
+    assert '-tt' in sys.argv
+    assert 'StrictHostKeyChecking=yes' in sys.argv and 'ForwardAgent=no' in sys.argv
+    print('Fixture package update completed')
+    sys.exit(1 if __import__('os').environ.get('FIXTURE_UPDATE_FAIL') else 0)
 if command[1:] == ['update', 'status', '--json']:
     result = {'installed_rpm': '42.0.0-1.fc45', 'automatic': False}
+    if not __import__('os').environ.get('FIXTURE_OLD_CLI'):
+        result['manual_apply'] = True
 else:
     assert command[1:] == ['engine', 'status', '--json']
     machine = {'installed_rpm': '42.0.0-1.fc45', 'route_for_new_sessions': '/fixture/engine.sock',
@@ -44,7 +51,22 @@ print(json.dumps({'version': 0, 'result': result}))
         )
         for field in ("42.0.0", "2 session(s)", "3 client(s)", "pid 113", "/fixture/engine.sock"):
             assert field in summary, summary
-        print("Remote update inventory PASS with a generated SSH command fixture")
+        applied = subprocess.check_output(
+            [*command, "update", "apply"], env=env, text=True, timeout=10,
+        )
+        assert applied.strip() == "Fixture package update completed", applied
+        refused = subprocess.run(
+            [*command, "update", "apply"], env={**env, "FIXTURE_UPDATE_FAIL": "1"},
+            text=True, capture_output=True, timeout=10,
+        )
+        assert refused.returncode != 0 and "remote package update did not complete" in refused.stderr
+        old = subprocess.run(
+            [*command, "update", "apply"], env={**env, "FIXTURE_OLD_CLI": "1"},
+            text=True, capture_output=True, timeout=10,
+        )
+        assert old.returncode != 0 and not old.stdout
+        assert "does not support manual Fedora package updates" in old.stderr
+        print("Remote update inventory and apply PASS with a generated SSH command fixture")
 
 
 if __name__ == "__main__":
