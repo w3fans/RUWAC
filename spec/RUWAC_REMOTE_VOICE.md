@@ -1,6 +1,10 @@
 # Remote terminal voice
 
-## Proposed behavior
+## Linux desktop support
+
+The Linux SSH audio transport shipped in [RUWAC v0.6.0](https://github.com/w3fans/RUWAC/releases/tag/v0.6.0).
+The generated transport fixtures and signed-in provider acceptance are tracked
+separately below.
 
 From a RUWAC Desktop SSH terminal, the user can explicitly share a local microphone with the selected remote coding agent. Codex uses its native voice controls and plays the conversation back through the local audio device when its CLI build and session support voice. Claude Code uses its native dictation controls where that client and account support the selected environment.
 
@@ -17,7 +21,7 @@ Claude Code documents a local microphone requirement and excludes ordinary SSH s
 - Use an audio device scoped to the agent process on the remote host. Keep the system audio configuration and live terminals intact. Existing agents keep running, and voice can be enabled for a subsequent explicitly configured launch.
 - Keep audio buffers bounded and ephemeral. A slow audio receiver can cause a reported audio interruption while terminal input continues. Status and test receipts contain device and transport state without recording spoken samples.
 
-## Linux audio transport candidate
+## Linux audio transport
 
 Use a private PipeWire graph on the desktop with a PulseAudio Unix socket. Forward that socket through the selected terminal's existing SSH master and expose the remote capture and playback devices through a process-scoped audio configuration. Keep the listener in an owned private directory. Verify the master's kernel identity before forwarding, and fail if the master disappears. Stop shuts down the private audio endpoint to disconnect open clients and cancels the SSH forward to refuse new clients.
 
@@ -58,6 +62,21 @@ generated audio to and from stand-ins for both agents. The tests verified
 focus revocation, terminal process continuity, and fresh consent after
 workspace restoration and reconnect. Signed-in voice and physical devices
 still require acceptance.
+
+## Android, iOS and macOS handoff
+
+Implement the session and audio ownership rules above using the platform’s
+audio and permission APIs. Bind capture and playback to the verified SSH
+connection and selected agent terminal. Stop both when that binding is revoked
+and require fresh consent before resuming. Keep provider-native activation and
+submission under the provider’s controls. The Linux PipeWire graph and its SSH
+socket forward are Linux implementation details.
+
+Use the [portable protocol vectors](../engineering/fixtures/protocol-v0.json)
+and [API contract](RUWAC_API_CONTRACT.md) for terminal and engine
+interoperability. Audio travels separately from PTY traffic and checkpoint
+state. Each native maintainer qualifies platform audio, signed-in provider
+support and lifecycle behavior for their release.
 
 ## Acceptance
 

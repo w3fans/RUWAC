@@ -22,6 +22,29 @@ On an authorized SSH endpoint, use `ruwac --host HOST update check` or
 Use `ruwac engine activate` to select the installed engine for new terminals.
 Older terminal engines and their programs remain running while they own work.
 
+### Verify the update without rebooting
+
+Run `ruwac engine show` to see the installed RPM, the CLI executable you
+invoked, the running desktop processes and each engine’s socket and PID. The
+engine marked **new sessions** is the route for new work. **Preserved** engines
+still own their existing sessions. A desktop marked **reopen to load the
+update** is still running the previous executable. Use `ruwac engine gui` or
+the desktop’s **Open updated engine** action to open the installed version
+alongside the current workspace.
+
+To retire an older engine after finishing its live work, close its attached
+views and target the exact socket shown in `ruwac engine show`.
+
+```sh
+ruwac --socket ENGINE_SOCKET engine stop
+```
+
+Engines with safe stop refuse while they have live terminals or attached
+clients. Where confirmed restart is supported, the restart dialog shows which
+programs will end and requires explicit confirmation. See the [restart
+contract](RUWAC_API_CONTRACT.md#optional-confirmed-engine-restart) for history
+recovery and compatibility details.
+
 Published releases also include source, upstream Fedora 44 x86_64 testing RPMs
 and checked per-user binary bundles. The following system timer instructions
 apply to those upstream testing RPMs, rather than the COPR packages. Official
