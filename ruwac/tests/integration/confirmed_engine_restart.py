@@ -21,10 +21,10 @@ def fixture_env(root):
 
 
 @contextmanager
-def engine(binary, root):
+def engine(binary, root, socket_name='control.sock', state_name='checkpoint.json'):
     root.mkdir(mode=0o700, exist_ok=True)
-    socket = root / 'control.sock'
-    state = root / 'checkpoint.json'
+    socket = root / socket_name
+    state = root / state_name
     env = dict(fixture_env(root), RUWAC_STATE_FILE=str(state))
     with (root / 'daemon.log').open('ab') as log:
         process = subprocess.Popen([binary, '--socket', socket, 'serve'], env=env,

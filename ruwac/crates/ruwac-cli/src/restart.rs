@@ -172,6 +172,55 @@ pub(crate) fn require_terminal() -> io::Result<()> {
 
 pub(crate) fn interactive(socket: &Path) -> io::Result<()> {
     require_terminal()?;
+    let result = run(socket, |description, phrase, _| {
+        let mut output = io::stdout().lock();
+        write!(
+            output,
+            "{description}Type {phrase:?} to confirm, or press Enter to cancel: "
+        )?;
+        output.flush()?;
+        drop(output);
+        confirmed(phrase)
+    })?;
+    println!(
+        "{}",
+        result.as_deref().unwrap_or("Engine restart cancelled.")
+    );
+    Ok(())
+}
+
+pub(crate) fn desktop_pipe(socket: &Path) -> io::Result<()> {
+    if io::stdin().is_terminal() || io::stdout().is_terminal() {
+        return Err(io::Error::other(
+            "Desktop restart expects private subprocess pipes",
+        ));
+    }
+    let result = run(socket, |description, phrase, expires_in_seconds| {
+        let mut output = io::stdout().lock();
+        writeln!(
+            output,
+            "{}",
+            json!({"preview": description, "phrase": phrase,
+            "expires_in_seconds": expires_in_seconds})
+        )?;
+        output.flush()?;
+        drop(output);
+        confirmed(phrase)
+    })?;
+    println!("{}", json!({"result": result}));
+    Ok(())
+}
+
+fn confirmed(phrase: &str) -> io::Result<bool> {
+    let mut answer = String::new();
+    io::stdin().lock().take(128).read_line(&mut answer)?;
+    Ok(answer.ends_with('\n') && answer.trim_end_matches(['\r', '\n']) == phrase)
+}
+
+fn run(
+    socket: &Path,
+    confirm: impl FnOnce(&str, &str, u64) -> io::Result<bool>,
+) -> io::Result<Option<String>> {
     if !socket.is_absolute() {
         return Err(io::Error::other(
             "Select an absolute socket from engine show",
@@ -216,7 +265,7 @@ pub(crate) fn interactive(socket: &Path) -> io::Result<()> {
         .filter(|path| path.is_absolute())
         .ok_or_else(|| io::Error::other("Engine did not report an absolute checkpoint path"))?;
     let confirmation = identifier(&preview["confirmation"], "restart")?;
-    let mut output = io::stdout().lock();
+    let mut output = Vec::new();
     writeln!(output, "Restart engine PID {old_pid} at {socket:?}")?;
     writeln!(
         output,
@@ -230,17 +279,13 @@ pub(crate) fn interactive(socket: &Path) -> io::Result<()> {
     )?;
     let affected = print_impact(&preview, &mut output)?;
     let phrase = format!("restart {old_pid}");
-    write!(
-        output,
-        "Type {phrase:?} to confirm, or press Enter to cancel: "
-    )?;
-    output.flush()?;
-    drop(output);
-    let mut answer = String::new();
-    io::stdin().lock().take(128).read_line(&mut answer)?;
-    if answer.trim_end_matches(['\r', '\n']) != phrase {
-        println!("Engine restart cancelled.");
-        return Ok(());
+    let description = String::from_utf8(output).map_err(io::Error::other)?;
+    let expires_in = preview["expires_in_seconds"]
+        .as_u64()
+        .filter(|seconds| (1..=60).contains(seconds))
+        .ok_or_else(|| io::Error::other("Invalid restart preview expiry"))?;
+    if !confirm(&description, &phrase, expires_in)? {
+        return Ok(None);
     }
     verify_installed_executable()?;
     if stream_pid(&startup::connect(socket)?) != Some(old_pid) {
@@ -261,10 +306,9 @@ pub(crate) fn interactive(socket: &Path) -> io::Result<()> {
     let pid = replace(socket, path, old_pid, &affected).map_err(|error| io::Error::other(format!(
         "Engine stopped but replacement verification failed: {error}. The checkpoint is {path:?}. Retry `ruwac --socket SOCKET start` with RUWAC_STATE_FILE set to that checkpoint when the socket is free."
     )))?;
-    println!(
+    Ok(Some(format!(
         "Engine PID {pid} is running RUWAC {}. Recovered {} ended session(s).",
         env!("CARGO_PKG_VERSION"),
         affected.len()
-    );
-    Ok(())
+    )))
 }

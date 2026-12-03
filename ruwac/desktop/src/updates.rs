@@ -1,4 +1,5 @@
 //! GitHub checks, opt-in unattended updates and reversible source installation off the GTK thread.
+mod restart;
 use adw::prelude::*;
 use gtk::glib;
 use serde_json::Value;
@@ -189,10 +190,10 @@ fn engine_controls(content: &gtk::Box, status: &gtk::Label, socket: &std::path::
         });
     });
     content.append(&button);
-    refresh_engines(&list, &socket);
+    refresh_engines(&list, status, &socket);
     list
 }
-fn refresh_engines(list: &gtk::Box, socket: &std::path::Path) {
+fn refresh_engines(list: &gtk::Box, status: &gtk::Label, socket: &std::path::Path) {
     while let Some(child) = list.first_child() {
         list.remove(&child);
     }
@@ -200,12 +201,15 @@ fn refresh_engines(list: &gtk::Box, socket: &std::path::Path) {
     pending.set_xalign(0.0);
     list.append(&pending);
     let weak = list.downgrade();
+    let weak_status = status.downgrade();
     let own_socket = socket.to_path_buf();
     let query = socket.to_path_buf();
     in_background(
         move || engine_inventory(&query),
         move |result| {
-            let Some(list) = weak.upgrade() else { return };
+            let (Some(list), Some(status)) = (weak.upgrade(), weak_status.upgrade()) else {
+                return;
+            };
             while let Some(child) = list.first_child() {
                 list.remove(&child);
             }
@@ -228,7 +232,7 @@ fn refresh_engines(list: &gtk::Box, socket: &std::path::Path) {
             header.set_widget_name("engine-installed");
             list.append(&header);
             for engine in machine["engines"].as_array().cloned().unwrap_or_default() {
-                list.append(&engine_row(&list, &engine, &machine, &own_socket));
+                list.append(&engine_row(&list, &status, &engine, &machine, &own_socket));
             }
             let summary = gtk::Label::new(machine["summary"].as_str());
             summary.set_wrap(true);
@@ -238,7 +242,13 @@ fn refresh_engines(list: &gtk::Box, socket: &std::path::Path) {
         },
     );
 }
-fn engine_row(list: &gtk::Box, engine: &Value, machine: &Value, own: &std::path::Path) -> gtk::Box {
+fn engine_row(
+    list: &gtk::Box,
+    status: &gtk::Label,
+    engine: &Value,
+    machine: &Value,
+    own: &std::path::Path,
+) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let socket = std::path::PathBuf::from(engine["socket"].as_str().unwrap_or_default());
     let version = engine["version"].as_str().unwrap_or("?").to_owned();
@@ -299,7 +309,7 @@ fn engine_row(list: &gtk::Box, engine: &Value, machine: &Value, own: &std::path:
     stop.set_widget_name(&format!("engine-stop-{version}"));
     stop.set_sensitive(live == 0 && clients == 0 && socket != own);
     stop.set_tooltip_text(Some(if live > 0 {
-        "Programs are running on this engine; it is never stopped while they run"
+        "Idle stop requires all programs on this engine to exit"
     } else {
         "Stop this idle engine; its ended history stays readable"
     }));
@@ -307,7 +317,11 @@ fn engine_row(list: &gtk::Box, engine: &Value, machine: &Value, own: &std::path:
         .then(|| engine["pid"].as_u64())
         .flatten();
     let weak_list = list.downgrade();
+    let weak_status = status.downgrade();
     let target = socket.clone();
+    if engine["confirmed_restart"] == true {
+        row.append(&restart::button(list, status, own, socket));
+    }
     let own = own.to_path_buf();
     stop.connect_clicked(move |stop| {
         let mut args: Vec<std::ffi::OsString> = vec![
@@ -322,6 +336,7 @@ fn engine_row(list: &gtk::Box, engine: &Value, machine: &Value, own: &std::path:
         }
         stop.set_sensitive(false);
         let weak_list = weak_list.clone();
+        let weak_status = weak_status.clone();
         let own = own.clone();
         in_background(
             move || run_cli(args),
@@ -331,8 +346,8 @@ fn engine_row(list: &gtk::Box, engine: &Value, machine: &Value, own: &std::path:
                         let label = gtk::Label::new(Some(&error));
                         label.set_wrap(true);
                         list.append(&label);
-                    } else {
-                        refresh_engines(&list, &own);
+                    } else if let Some(status) = weak_status.upgrade() {
+                        refresh_engines(&list, &status, &own);
                     }
                 }
             },
@@ -590,7 +605,7 @@ pub fn attach(
                                         Ok(detail) => {
                                             status.set_text(&detail);
                                             if let Some(engines) = engines.upgrade() {
-                                                refresh_engines(&engines, &socket);
+                                                refresh_engines(&engines, &status, &socket);
                                             }
                                         }
                                         Err(detail) => status.set_text(&detail),

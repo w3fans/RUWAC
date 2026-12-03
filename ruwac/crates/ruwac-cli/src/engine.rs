@@ -297,6 +297,7 @@ pub fn describe_engine(socket: &Path) -> Value {
         "sessions":sessions.len(),"live_terminals":live,"ended_terminals":ended,
         "attached_clients":health["clients"],
         "safe_stop":capabilities["safe_stop"] == "daemon.stopIfIdle",
+        "confirmed_restart":capabilities["confirmed_restart"] == true,
         "checkpoint_error":health["persistence"]["error"],
     })
 }
@@ -560,7 +561,7 @@ pub fn inventory(default: &Path) -> io::Result<Value> {
     let summary = match (&route_version, preserved) {
         (Some(v), 0) if v == own => "All engines run the installed version.".to_owned(),
         (Some(v), n) if v == own => format!(
-            "New sessions use the installed engine {own}. {n} older engine(s) are preserved with their terminals; they are never stopped while programs run."
+            "New sessions use the installed engine {own}. {n} older engine(s) are preserved with their terminals."
         ),
         (Some(v), _) => format!(
             "New sessions currently use engine {v}; the next new session starts the installed engine {own} without stopping existing terminals."

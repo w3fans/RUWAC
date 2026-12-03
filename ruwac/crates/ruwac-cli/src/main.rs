@@ -989,6 +989,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     restart::interactive(&socket)?;
                     return Ok(());
                 }
+                ["restart", "--desktop-pipe"] if has_explicit_socket => {
+                    restart::desktop_pipe(&socket)?;
+                    return Ok(());
+                }
                 ["restart"] => return Err("Choose the engine socket from engine show, then run ruwac --socket PATH engine restart.".into()),
                 ["new"] | ["new", "--json"] => engine::start_separate(&socket)?,
                 ["gui"] => {
