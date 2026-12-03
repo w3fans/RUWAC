@@ -61,6 +61,20 @@ def token(preview):
     return {'confirmation': preview['confirmation']}
 
 
+def visible_history(client):
+    # Restored grids retain colors. ANSI capture of a restored archive has an
+    # established plain-text fallback, so inspect the data used by the viewer.
+    marker = 'RESTART_HISTORY'
+    for pane in client.call('client.render')['panes']:
+        for row in pane['grid']['cells']:
+            start = ''.join(cell[0] for cell in row).find(marker)
+            if start >= 0:
+                colors = [cell[2] for cell in row[start:start + len(marker)]]
+                assert colors == [1] * len(marker), colors
+                return
+    raise AssertionError('The terminal marker is missing from the rendered cells')
+
+
 def verify(binary, scratch):
     with engine(binary, scratch / 'other') as (other, other_socket):
         unaffected = session(other_socket, 'Unrelated fixture')
@@ -107,6 +121,7 @@ def verify(binary, scratch):
                         for pane in window['panes']} == {selected['pid'], new_pane['pid']}
                 with Client(other_socket) as mistaken:
                     mistaken.call('daemon.stopConfirmed', token(preview), error='STALE_CONFIRMATION')
+                visible_history(viewer)
                 assert control.call('daemon.stopConfirmed', token(preview))['stopped']
                 assert process.wait(timeout=10) == 0
 
@@ -115,8 +130,9 @@ def verify(binary, scratch):
             panes = request(socket, 'pane.list', {'session': selected['session']})
             assert {pane['id'] for pane in panes} == {selected['pane'], new_pane['pane']}
             assert all(pane['ended'] and pane['restored'] and pane['pid'] is None for pane in panes)
-            text = request(socket, 'pane.capture', {'pane': selected['pane'], 'format': 'ansi'})['text']
-            assert '\x1b[' in text and 'RESTART_HISTORY' in text
+            with Client(socket) as viewer:
+                viewer.call('session.attach', {'session': selected['session'], 'rows': 24, 'cols': 80})
+                visible_history(viewer)
 
         assert other.poll() is None
         panes = request(other_socket, 'pane.list', {'session': unaffected['session']})
