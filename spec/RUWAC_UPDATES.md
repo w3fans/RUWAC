@@ -1,12 +1,26 @@
 # Fedora installation and automatic updates
 
-COPR provides `ruwac` and `ruwac-desktop` for Fedora 43, 44, 45 and Rawhide on
-x86_64. Enable `zvegelj/ruwac` once with `sudo dnf copr enable zvegelj/ruwac`, then
-install the needed packages with DNF. One source package produces both binaries.
-Use `sudo dnf upgrade --refresh ruwac ruwac-desktop` to check new releases without
-waiting for cached repository metadata to expire. COPR packages use DNF and do
-not include the upstream testing-update timer. Reopen the GUI after updating;
-existing terminal engines and their programs remain running.
+The shared `zvegelj/apps` COPR provides `ruwac` and `ruwac-desktop` for Fedora
+43, 44, 45 and Rawhide on x86_64. See the [Fedora packaging guide](../ruwac/packaging/fedora/README.md)
+to enable it, set its five-minute metadata expiry, or migrate from the older
+dedicated COPR. One source package produces both binaries.
+
+For an existing desktop installation, refresh the repository before upgrading.
+On headless systems, omit `ruwac-desktop`.
+
+```sh
+sudo dnf upgrade --refresh ruwac ruwac-desktop
+ruwac engine status
+```
+
+Use `ruwac update check` or **Updates → Check for Fedora package updates** to
+see available versions for installed packages. A failed repository or package
+query is reported as an error. Add `--json` for machine-readable output.
+Use `ruwac update apply` or the desktop **Updates** menu to install the update.
+On an authorized SSH endpoint, use `ruwac --host HOST update check` or
+`ruwac --host HOST update apply`. Reopen the GUI to load its installed version.
+Use `ruwac engine activate` to select the installed engine for new terminals.
+Older terminal engines and their programs remain running while they own work.
 
 Published releases also include source, upstream Fedora 44 x86_64 testing RPMs
 and checked per-user binary bundles. The following system timer instructions
@@ -32,8 +46,8 @@ with a randomized delay. It requires the exact release commit's quality/privacy
 checks, all installed component assets, checksums, signed workflow provenance and
 matching RPM headers before one DNF upgrade. It does not add the desktop to a
 headless installation, restart sessions or modify user profiles/credentials.
-The separate dependency advisory remains open; this explicit opt-in accepts upstream
-testing packages, not complete security qualification or official Fedora inclusion.
+This opt-in accepts upstream testing packages. The [dependency assessment](RUWAC_DEPENDENCY_SECURITY.md)
+and [acceptance status](RUWAC_ACCEPTANCE_STATUS.md) describe their test coverage.
 
 Manual installation and opt-out also support the desktop authorization agent:
 
@@ -102,8 +116,7 @@ This explicit opt-in creates a per-user systemd timer. While the user manager is
 running, it checks after activation and every six hours, with a randomized delay.
 It compiles eligible updates in the private user cache and installs them atomically.
 Unattended installation waits for successful source quality and privacy jobs on the
-exact release commit. The separate dependency-security advisory remains unsuppressed;
-source-testing delivery is distinct from qualified binary security/distribution.
+exact release commit. Consult the release evidence for dependency and package tests.
 
 Existing windows, RDP connections and daemon sessions keep running. The next
 application restart uses the installed update. Closing the frontend preserves

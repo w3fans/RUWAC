@@ -1,5 +1,16 @@
 # RUWAC dependency security assessment
 
+## Published Linux status
+
+The v0.6.0 Linux desktop upgraded to stable RSA 0.10.0 through compatible
+Picky and SSPI changes. RustSec lists RSA 0.10.0 as patched for
+RUSTSEC-2023-0071. The v0.6.4 job scanned both lockfiles without exceptions and
+passed. The headless workspace retains its independent dependency graph.
+[RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) ·
+[v0.6.4 advisory check](https://github.com/w3fans/RUWAC/actions/runs/47133639885/job/144349741259)
+
+The following assessments record the versions and evidence at their dates.
+
 ## Desktop smart-card dependency candidate — 2026-11-29
 
 The v0.4.87 desktop lockfile pulls `heapless 0.7.17` through SSPI's
