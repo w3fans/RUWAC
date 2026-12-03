@@ -74,6 +74,11 @@ def ssh_peer(root, binary, target):
             for key in ('SSH_AUTH_SOCK', 'SSH_AGENT_PID', 'SSH_ASKPASS'):
                 env.pop(key, None)
             yield env
+        except Exception as error:
+            server_log = (root / 'ssh.log').read_text(errors='replace')
+            if server_log:
+                error.add_note(server_log)
+            raise
         finally:
             if server.poll() is None:
                 server.terminate()
@@ -107,6 +112,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, required=True)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix='ruwac-ssh-restart-') as name:
+    # OpenSSH StrictModes rejects authorized_keys below public /tmp on CI.
+    runtime = Path('/run/user') / str(os.getuid())
+    with tempfile.TemporaryDirectory(prefix='ruwac-ssh-restart-', dir=runtime) as name:
         verify(args.binary.resolve(), Path(name))
     print('Authenticated SSH restart cancellation, confirmation and recovery PASS')
