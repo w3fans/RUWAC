@@ -40,11 +40,6 @@ ironrdp-server = { version = "=0.13.0", default-features = false, features = ["h
 async-trait = "0.1"
 anyhow = "1"
 bytes = "1"
-
-[[example]]
-name = "rdp-fixture"
-test = true
-
 [profile.dev]
 debug = 0
 [profile.release]
