@@ -246,6 +246,38 @@ Changed state checkpoints on a two-second timer. Disk serialization is buffered 
 
 Each pane retains up to 50,000 canonical history rows or 512 KiB of text; dropped_lines is explicit when truncation occurs. The overall archive has a 128 MiB streaming/read cap. Cell snapshots retain Unicode, wide-cell flags and colors; ended panes disable mouse, bracketed-paste and application-input modes. Internal clipboard registers, raw input, RPC/idempotency logs, argv, client identities and credentials are excluded. This is a private terminal-state file, not an ordinary output/request log; already displayed text may contain sensitive content. Removing an ended pane and checkpointing removes its retained history.
 
+## Optional confirmed engine restart
+
+Offer this operation only when `capabilities.confirmed_restart` is `true`.
+`daemon.restartPreview` takes no parameters and returns the daemon version and
+PID, affected session, window, pane and attached client IDs, known PTY child
+PIDs, the private checkpoint path and maximum write schema, and an opaque
+confirmation with a 60-second lifetime. The preview excludes commands and
+process environments. Request it from a control connection independent of the
+terminal being replaced.
+
+After the operator confirms the displayed impact, send `daemon.stopConfirmed`
+with `confirmation` on the same connection. Closing the connection cancels the
+preview. A changed pane or client set, changed foreground group, expired or
+foreign confirmation returns `STALE_CONFIRMATION`. The daemon writes a fresh
+durable checkpoint before returning `stopped` and `checkpoint_revision`.
+`CHECKPOINT` denotes a failed write and leaves the engine running. A successful
+stop disconnects the selected daemon's clients and ends its live PTYs. Other
+daemons are independent. Do not retry a disconnected stop without inspecting
+the selected socket.
+
+The operator-facing clients verify checkpoint compatibility before stopping and
+start the installed engine on the released socket with the same checkpoint.
+Recovered panes retain their IDs and visible cell styles as ended history.
+The checkpoint's existing text history limits and ANSI fallback apply. Native
+platforms can support this client operation without implementing a compatible
+server or Linux checkpoint reader.
+
+The [local PTY fixture](../ruwac/tests/integration/confirmed_engine_restart.py),
+[desktop fixture](../ruwac/tests/integration/native_confirmed_restart.py) and
+[OpenSSH fixture](../ruwac/tests/integration/ssh_confirmed_restart.py) exercise
+disposable engines in the Fedora source checks.
+
 
 ## Current persistent graphical identities and permission-scoped workspace API — 2026-10-11
 

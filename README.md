@@ -87,6 +87,21 @@ GUI only detaches its views. Existing plain-text recovery checkpoints cannot
 recover discarded colors. New styled history requires a matching updated engine
 and GUI.
 
+For engines that support confirmed restart, select the exact socket from
+`engine show` and run the command from an independent terminal.
+
+```sh
+ruwac --socket ENGINE_SOCKET engine restart
+ruwac --host HOST --socket REMOTE_ENGINE_SOCKET engine restart
+```
+
+Review the listed sessions, panes and clients. Type `restart` followed by the
+displayed PID to end those live PTYs and start the installed engine on the same
+socket. Saved history reopens read-only. Cancel to leave the engine running.
+In the desktop, open **Updates → Restart…** for the selected engine from a
+window on another engine. With an older engine, finish its running work and
+detach before using the idle stop command.
+
 `ruwac --host HOST engine status` checks an updated remote CLI and its running
 engine through the existing verified SSH route. Older remote CLIs need updating
 before they can provide this report; no remote engine is restarted automatically.
