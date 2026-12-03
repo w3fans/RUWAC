@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.1 — 2026-12-03 — Stable source release
+
+- Add `ruwac engine activate` and its SSH equivalent to start new work on the installed engine while keeping existing sessions alive.
+
 ## v0.6.0 — 2026-12-02 — Stable source release
 
 - Add opt-in bidirectional audio over verified SSH for Codex and Claude Code sessions, with fresh consent on reattach.
