@@ -836,3 +836,49 @@ pub fn update_human(report: &Value) -> String {
     }
     out.trim_end().to_owned()
 }
+
+#[cfg(test)]
+mod update_check_tests {
+    use super::{check_human, json, update_check_result};
+    use std::{
+        os::unix::process::ExitStatusExt,
+        process::{ExitStatus, Output},
+    };
+
+    fn output(code: i32, stdout: &str, stderr: &str) -> Output {
+        Output {
+            status: ExitStatus::from_raw(code << 8),
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: stderr.as_bytes().to_vec(),
+        }
+    }
+
+    #[test]
+    fn empty_success_and_available_pair_are_distinct() {
+        let current = update_check_result(output(0, "", "")).unwrap();
+        assert_eq!(current, json!({"packages": {}}));
+        assert!(check_human(&current).unwrap().contains("no newer"));
+
+        let available = update_check_result(output(
+            0,
+            "ruwac 0:42.0.1-1.fc45\nruwac-desktop 0:42.0.1-1.fc45\n",
+            "",
+        ))
+        .unwrap();
+        assert_eq!(available["packages"]["ruwac"], "0:42.0.1-1.fc45");
+        assert!(
+            check_human(&available)
+                .unwrap()
+                .contains("ruwac-desktop 0:42.0.1-1.fc45")
+        );
+    }
+
+    #[test]
+    fn unsuccessful_partial_and_duplicate_results_are_rejected() {
+        let failure = update_check_result(output(7, "ruwac 42.0.1-1.fc45\n", "DNF failed\n"));
+        assert_eq!(failure.unwrap_err().to_string(), "DNF failed");
+        let duplicate = output(0, "ruwac 42.0.0-1.fc45\nruwac 42.0.1-1.fc45\n", "");
+        assert!(update_check_result(duplicate).is_err());
+        assert!(check_human(&json!({"packages": {"ruwac": "\x1b[0m"}})).is_err());
+    }
+}
