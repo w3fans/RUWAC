@@ -1,4 +1,4 @@
-RUWAC v0.6.1
+RUWAC v0.6.2
 
-- Use `ruwac engine activate` after updating to prepare the installed engine for new sessions. From another machine, use `ruwac --host HOST engine activate`.
-- Existing sessions and their processes stay on their original engine. Use `ruwac engine status --json` to see the running engines and where new sessions will start.
+- Use `ruwac update apply`, `ruwac --host HOST update apply`, or **Install Fedora package update…** in the desktop Updates menu.
+- Manual updates use the existing Fedora package updater, require administrator authorization, and preserve running engines and terminal sessions. They work with the automatic timer disabled and defer while a system offline update is queued.
