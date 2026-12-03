@@ -222,6 +222,19 @@ impl Remote {
         }
     }
 
+    pub fn update_check(&self) -> io::Result<Value> {
+        if self.update_status()?["result"]["manual_check"] != true {
+            return Err(io::Error::other(
+                "the SSH endpoint does not support a read-only Fedora package check",
+            ));
+        }
+        let v = self.exchange(&["update", "check", "--json"], Vec::new())?;
+        if v["version"] != 0 || !v["result"]["packages"].is_object() {
+            return Err(io::Error::other("remote Fedora package check rejected"));
+        }
+        Ok(v)
+    }
+
     pub fn update_status(&self) -> io::Result<Value> {
         let v = self.exchange(&["update", "status", "--json"], Vec::new())?;
         if v["version"] != 0 || !v["result"]["automatic"].is_boolean() {
