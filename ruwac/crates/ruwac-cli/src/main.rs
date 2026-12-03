@@ -488,6 +488,17 @@ fn gui_entry() -> io::Result<PathBuf> {
     Ok(entry)
 }
 
+fn update_command(program: &str, package_tool: bool) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    if package_tool {
+        // The system updater receives no caller-selected search path or configuration.
+        command
+            .env_clear()
+            .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin");
+    }
+    command
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut a: Vec<_> = std::env::args().skip(1).collect();
     flags::normalize(&mut a);
@@ -554,7 +565,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             remote.validate()?;
             remote.update_check()?["result"].clone()
         } else {
-            engine::update_check()?
+            if !engine::package_update_supported() {
+                return Err(ruwac_protocol::DISTRIBUTION_UPDATE_HINT.into());
+            }
+            let output = update_command(engine::PACKAGE_UPDATE, true)
+                .arg("--check")
+                .output()?;
+            engine::update_check_result(output)?
         };
         let message = engine::check_human(&report)?;
         if a.len() == 3 {
@@ -627,12 +644,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             "python3"
         };
-        let mut update = std::process::Command::new(program);
+        let mut update = update_command(program, apply);
         if apply {
-            // The root updater gets no caller-controlled configuration or command path.
-            update
-                .env_clear()
-                .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin");
             if program == "/usr/bin/pkexec" {
                 update.arg("--disable-internal-agent");
             }

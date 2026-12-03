@@ -668,15 +668,7 @@ pub fn package_update_supported() -> bool {
         && std::path::Path::new(PACKAGE_UPDATE).is_file()
 }
 
-pub fn update_check() -> io::Result<Value> {
-    if !package_update_supported() {
-        return Err(io::Error::other(ruwac_protocol::DISTRIBUTION_UPDATE_HINT));
-    }
-    let output = std::process::Command::new(PACKAGE_UPDATE)
-        .arg("--check")
-        .env_clear()
-        .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
-        .output()?;
+pub fn update_check_result(output: std::process::Output) -> io::Result<Value> {
     if !output.status.success() {
         let detail = String::from_utf8_lossy(&output.stderr);
         return Err(io::Error::other(if detail.trim().is_empty() {
