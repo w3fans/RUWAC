@@ -391,3 +391,73 @@ pub fn recreated(old: &str, pane: &str, reply: &Value, name: &str, argv: &[Strin
 pub fn inspect() -> Value {
     ENTRIES.with(|e|serde_json::json!({"entries":e.borrow().values().map(|e|serde_json::json!({"session":e.session,"pane":e.pane,"provider":e.recipe.provider()})).collect::<Vec<_>>()}))
 }
+
+#[cfg(test)]
+mod agent_menu_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn keeps_two_saved_agent_panes_in_one_session_and_revalidates_the_target() {
+        let profile: Profile = serde_json::from_value(json!({
+            "id": ruwac_protocol::id("endpoint"),
+            "machine_id": ruwac_protocol::id("machine"),
+            "name": "Generated host",
+            "group": "",
+            "protocol": "SSH",
+            "server": "127.0.0.1:22222",
+            "username": "generated-user",
+            "secret_reference": "generated-reference",
+            "favorite": false,
+            "last_used": 0,
+            "tags": []
+        }))
+        .unwrap();
+        let daemon = "a".repeat(64);
+        let session = ruwac_protocol::id("session");
+        let window = ruwac_protocol::id("window");
+        let mut panes = [ruwac_protocol::id("pane"), ruwac_protocol::id("pane")];
+        panes.sort();
+        let make_entry = |index: usize, provider, pid| {
+            Entry::new(
+                daemon.clone(),
+                &session,
+                &panes[index],
+                &window,
+                pid,
+                &profile,
+                Recipe::agent(&profile, provider, "ruwac", "/run/ruwac.sock").unwrap(),
+            )
+            .unwrap()
+        };
+        let codex = make_entry(0, 0, 41);
+        let claude = make_entry(1, 1, 42);
+        let resolver = profile.clone();
+        CONFIGURATION.with(|config| {
+            *config.borrow_mut() = Some(Configuration {
+                catalog: None,
+                root: Default::default(),
+                daemon,
+                reader: Rc::new(move |_| Ok(resolver.clone())),
+                status: Rc::new(|_, _| {}),
+            });
+        });
+        ENTRIES.with(|entries| {
+            let mut entries = entries.borrow_mut();
+            entries.insert(claude.pane.clone(), claude);
+            entries.insert(codex.pane.clone(), codex);
+        });
+        let targets = agent_targets();
+        assert_eq!(targets.len(), 2);
+        assert_eq!(targets[0].pane, panes[0]);
+        assert_eq!(targets[0].provider, "codex");
+        assert_eq!(targets[1].pane, panes[1]);
+        assert_eq!(targets[1].provider, "claude");
+        assert!(targets.iter().all(agent_target_current));
+        ENTRIES.with(|entries| entries.borrow_mut().get_mut(&panes[1]).unwrap().pid = 43);
+        assert!(agent_target_current(&targets[0]));
+        assert!(!agent_target_current(&targets[1]));
+        ENTRIES.with(|entries| entries.borrow_mut().clear());
+        CONFIGURATION.with(|config| *config.borrow_mut() = None);
+    }
+}
