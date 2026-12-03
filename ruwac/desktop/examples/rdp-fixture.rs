@@ -385,9 +385,9 @@ async fn run(dir: PathBuf) -> anyhow::Result<()> {
                                     cliprdr::encode(offered_kind, &offered).ok()
                                 };
                                 delayed = Some((tokio::time::Instant::now() + data_delay, data));
-                                let _ = std::fs::write(
-                                    d.join(format!("server-{tab}-pending.json")),
-                                    json!({"requests":request_count}).to_string(),
+                                let _ = fixture_stamp(
+                                    &d.join(format!("server-{tab}-pending.json")),
+                                    json!({"requests":request_count}),
                                 );
                             }
                         }
@@ -426,9 +426,9 @@ async fn run(dir: PathBuf) -> anyhow::Result<()> {
                                 }
                                 Err(e) => json!({"received":received,"error":e}),
                             };
-                            let _ = std::fs::write(
-                                d.join(format!("server-{tab}-receipt.json")),
-                                receipt.to_string(),
+                            let _ = fixture_stamp(
+                                &d.join(format!("server-{tab}-receipt.json")),
+                                receipt,
                             );
                         }
                         _ => (),
