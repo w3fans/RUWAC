@@ -2,13 +2,15 @@
 use crate::{
     launch_context::{Catalog, Entry, Recipe},
     profiles::{ImageProfileReader, Profile},
+    worker::Rpc,
 };
 use gtk::glib;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
-    path::Path,
+    io,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::atomic::{AtomicUsize, Ordering},
     time::Duration,
@@ -341,6 +343,114 @@ pub fn agent_target_current(target: &AgentTarget) -> bool {
         == Some(target)
 }
 
+pub struct PreservedAgent {
+    pub socket: PathBuf,
+    pub version: String,
+    pub entry: Entry,
+    pub job: Value,
+}
+
+impl PreservedAgent {
+    pub fn target(&self) -> Option<AgentTarget> {
+        agent_target(&self.entry, profile(&self.entry)?.name)
+    }
+}
+
+fn saved_agent_running(entry: &Entry, job: &Value) -> bool {
+    job["id"] == entry.pane
+        && job["window"] == entry.window
+        && job["session"] == entry.session
+        && job["pid"].as_u64() == Some(u64::from(entry.pid))
+        && job["phase"] == "running"
+}
+
+pub fn preserved_agents(own: &Path) -> Result<(Vec<PreservedAgent>, bool), String> {
+    let _permit = Permit::acquire().ok_or("Saved launch catalog is busy")?;
+    let root = crate::workspace::shared_directory().map_err(|error| error.to_string())?;
+    let inventory = crate::updates::engine_inventory(own)?;
+    let engines = inventory["engines"]
+        .as_array()
+        .ok_or("Engine inventory unavailable")?;
+    let mut agents = Vec::new();
+    let mut incomplete = false;
+    for engine in engines {
+        if engine["live_terminals"].as_u64() == Some(0) {
+            continue;
+        }
+        let Some(socket) = engine["socket"].as_str().map(PathBuf::from) else {
+            continue;
+        };
+        if socket == own || socket.parent() != own.parent() {
+            continue;
+        }
+        let result = (|| -> io::Result<_> {
+            let mut rpc = Rpc::connect(&socket)?;
+            let daemon = rpc.daemon_identity()?;
+            let catalog = match Catalog::existing(&root, &daemon) {
+                Ok(catalog) => catalog,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+                Err(error) => return Err(error),
+            };
+            let entries = catalog.list()?;
+            if !entries
+                .iter()
+                .any(|entry| entry.recipe.provider().is_some())
+            {
+                return Ok(Vec::new());
+            }
+            let jobs = crate::jobs::fetch_with(|method, params| rpc.call(method, params))?;
+            Ok(entries
+                .into_iter()
+                .filter_map(|entry| {
+                    entry.recipe.provider()?;
+                    let job = jobs
+                        .iter()
+                        .find(|job| saved_agent_running(&entry, job))?
+                        .clone();
+                    Some(PreservedAgent {
+                        socket: socket.clone(),
+                        version: engine["version"].as_str().unwrap_or("unknown").into(),
+                        entry,
+                        job,
+                    })
+                })
+                .collect::<Vec<_>>())
+        })();
+        match result {
+            Ok(entries) => agents.extend(entries),
+            Err(_) => incomplete = true,
+        }
+    }
+    agents.sort_by(|a, b| {
+        (&a.socket, &a.entry.session, &a.entry.window, &a.entry.pane).cmp(&(
+            &b.socket,
+            &b.entry.session,
+            &b.entry.window,
+            &b.entry.pane,
+        ))
+    });
+    Ok((agents, incomplete))
+}
+
+pub fn saved_agent_for_window(
+    rpc: &mut Rpc,
+    pane: &str,
+    expected_daemon: &str,
+) -> io::Result<Entry> {
+    if rpc.daemon_identity()? != expected_daemon {
+        return Err(io::Error::other("The selected engine changed"));
+    }
+    let root = crate::workspace::shared_directory()?;
+    let entry = Catalog::existing(&root, expected_daemon)?.read(pane)?;
+    let job = rpc.call("job.query", json!({"pane":pane}))?;
+    if entry.recipe.provider().is_none() || !saved_agent_running(&entry, &job) {
+        return Err(io::Error::other(
+            "The saved agent terminal is no longer available",
+        ));
+    }
+    Ok(entry)
+}
+
 pub fn set_reopen(reopen: Reopen) {
     REOPEN.with(|r| *r.borrow_mut() = Some(reopen));
 }
@@ -443,6 +553,20 @@ mod agent_menu_tests {
         };
         let codex = make_entry(0, 0, 41);
         let claude = make_entry(1, 1, 42);
+        let job = json!({"id":codex.pane,"session":codex.session,"window":codex.window,
+                         "pid":codex.pid,"phase":"running"});
+        assert!(saved_agent_running(&codex, &job));
+        assert!(!saved_agent_running(&claude, &job));
+        for (field, replacement) in [
+            ("pid", json!(42)),
+            ("phase", json!("ended")),
+            ("window", json!(ruwac_protocol::id("window"))),
+            ("session", json!(ruwac_protocol::id("session"))),
+        ] {
+            let mut unrelated = job.clone();
+            unrelated[field] = replacement;
+            assert!(!saved_agent_running(&codex, &unrelated));
+        }
         let mut configured = codex.clone();
         if let Recipe::Agent { session, .. } = &mut configured.recipe {
             *session = "remote-work".into();

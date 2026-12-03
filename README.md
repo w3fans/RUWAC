@@ -343,10 +343,15 @@ New saved SSH and agent launches retain their endpoint, provider and original
 pane association across frontend restarts and independent windows. The private
 catalog is bound to the running daemon and its pane/process identities. A new
 local split does not inherit that SSH image destination. The Agents menu selects
-the recorded agent pane/window rather than whichever local split was last active. Changed or deleted
-connection identities refuse image delivery and require opening the current
-bookmark. Restoring launch metadata never starts a session or an agent. Older sessions without
-launch metadata remain available through Sessions; their endpoint is not guessed.
+the recorded window and pane. If the agent is still running on a preserved
+engine, its row shows the engine version and opens a separate window connected
+to that engine. Opening it preserves the agent and the other clients’ active
+panes. Use **Updates** to see installed and running engine versions.
+
+Changed or deleted connection identities refuse image delivery and require
+opening the current bookmark. Restoring launch metadata never starts a session
+or an agent. Older sessions without launch metadata remain available through
+Sessions; their endpoint is not guessed.
 
 Reconnect rebuilds the explicit launch recipe with the current installed client.
 Agent commands and backend choices are retained as nonsecret launch settings;

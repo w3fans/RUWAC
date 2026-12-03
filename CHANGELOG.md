@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.5 — 2026-12-03 — Stable source release
+
+- The Agents menu shows observed terminal activity and retains unavailable saved sessions.
+
 ## v0.6.4 — 2026-12-03 — Stable source release
 
 - Jobs opens the selected pane even when its terminal tab is already open.

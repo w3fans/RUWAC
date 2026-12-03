@@ -1,4 +1,4 @@
-RUWAC v0.6.4
+RUWAC v0.6.5
 
-- Selecting a job focuses its pane in the existing terminal tab. Other attached clients retain their focus.
-- If the target closes or changes during navigation, RUWAC reports the failure and discards input queued for that jump.
+- The Agents menu shows terminal state and elapsed time since the last output, when the engine can verify the pane and process.
+- Unavailable saved sessions stay visible with navigation disabled. The menu search includes the configured remote multiplexer session and observed terminal state.
