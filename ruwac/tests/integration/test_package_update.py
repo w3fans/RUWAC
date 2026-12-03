@@ -38,7 +38,7 @@ if name == 'dnf':
     if args[:1] == ['repolist']:
         print('repo id                     repo name')
         for r in state['repos']: print(r + '   ' + r)
-        sys.exit(0)
+        sys.exit(state.get('repolist_rc', 0))
     if args[:2] == ['copr', '--help']: sys.exit(0)
     if 'copr' in args and 'enable' in args:
         state['repos'].append(os.environ['STUB_REPO']); save(); sys.exit(0)
@@ -50,6 +50,10 @@ if name == 'dnf':
         (d / '99-config_manager.repo').write_text('[%s]\n%s=%s\n' % (section, option, value))
         sys.exit(0)
     if 'check-upgrade' in args: sys.exit(state['check_rc'])
+    if 'repoquery' in args:
+        for package in state['repo_candidates']:
+            print(package)
+        sys.exit(state.get('repoquery_rc', 0))
     if 'upgrade' in args:
         if state['upgrade_fails']: sys.exit(1)
         if state.get('upgrade_noop'): sys.exit(0)
@@ -157,6 +161,56 @@ class PackageUpdate(unittest.TestCase):
         rc, status = f.update()
         self.assertEqual((rc, status['result'], f.installed()['ruwac']), (1, 'error', '0.4.73-1.fc45'))
 
+    def test_failed_repo_discovery_rejects_empty_and_partial_results(self):
+        for repos in ([], ['fedora', REPO]):
+            with self.subTest(repos=repos):
+                f = self.fixture(repolist_rc=7, check_rc=100, repos=repos)
+                rc, status = f.update()
+                self.assertEqual((rc, status['result'], status['installed']), (1, 'error', '0.4.73-1.fc45'))
+                self.assertIn('Listing enabled DNF repositories failed (dnf exit 7)', status['detail'])
+                self.assertEqual([call for call in f.calls() if call[0] == 'dnf'],
+                                 [['dnf', 'repolist', '--enabled']])
+                self.assertEqual(f.installed()['ruwac'], '0.4.73-1.fc45')
+                self.assertNeverTouchesEngines(f)
+
+    def test_check_reports_available_packages_without_installing(self):
+        f = self.fixture(installed={'ruwac': '0.4.73-1.fc45', 'ruwac-desktop': '0.4.73-1.fc45'},
+                         repo_candidates=['ruwac 0.4.74-1.fc45', 'ruwac-desktop 0.4.74-1.fc45'])
+        f.ring('disabled')
+        (f.root / 'system-update').touch()
+        previous_status = f.dir / 'status.json'
+        previous_status.write_text('previous update status')
+        result = subprocess.run(['bash', str(FEDORA / 'package-update'), '--check'],
+                                env=f.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ['ruwac 0.4.74-1.fc45', 'ruwac-desktop 0.4.74-1.fc45'])
+        self.assertEqual(previous_status.read_text(), 'previous update status')
+        self.assertFalse((f.dir / 'update.lock').exists())
+        self.assertEqual(f.installed(), {'ruwac': '0.4.73-1.fc45', 'ruwac-desktop': '0.4.73-1.fc45'})
+        query = [call for call in f.calls() if call[0] == 'dnf'][1]
+        self.assertIn('--refresh', query)
+        self.assertIn('--upgrades', query)
+        self.assertIn(f'--setopt={REPO}.skip_if_unavailable=0', query)
+        self.assertEqual([arg for arg in query if arg.startswith('--repo=')], [f'--repo={REPO}'])
+        self.assertEqual(query[-2:], ['ruwac', 'ruwac-desktop'])
+        self.assertNeverTouchesEngines(f)
+
+    def test_check_distinguishes_current_from_failed_query(self):
+        for code, candidates in ((0, []), (1, ['ruwac 0.4.74-1.fc45'])):
+            with self.subTest(dnf_exit=code):
+                f = self.fixture(repoquery_rc=code, repo_candidates=candidates)
+                result = subprocess.run(['bash', str(FEDORA / 'package-update'), '--check'],
+                                        env=f.env, capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stdout, '')
+                if code:
+                    self.assertIn('Checking the RUWAC COPR repository failed (dnf exit 1)', result.stderr)
+                else:
+                    self.assertEqual(result.stderr, '')
+                self.assertEqual(f.calls()[-1][-1], 'ruwac')
+                self.assertFalse((f.dir / 'status.json').exists())
+                self.assertNeverTouchesEngines(f)
+
     def test_queued_offline_system_update_defers_without_calling_dnf(self):
         f = self.fixture(check_rc=100)
         (f.root / 'system-update').symlink_to('/var/lib/system-update')
@@ -214,6 +268,7 @@ class PackageUpdate(unittest.TestCase):
         f = self.fixture(check_rc=100, repos=['fedora', 'updates', LEGACY_REPO])
         rc, status = f.update()
         self.assertEqual((rc, status['result']), (1, 'error'))
+        self.assertIn('COPR repository is not enabled', status['detail'])
         self.assertFalse(any('upgrade' in c for c in f.calls()))
         f = self.fixture(check_rc=100)
         (f.root / 'etc/os-release').write_text('ID=ubuntu\n')

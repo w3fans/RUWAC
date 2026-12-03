@@ -668,6 +668,62 @@ pub fn package_update_supported() -> bool {
         && std::path::Path::new(PACKAGE_UPDATE).is_file()
 }
 
+pub fn update_check_result(output: std::process::Output) -> io::Result<Value> {
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        return Err(io::Error::other(if detail.trim().is_empty() {
+            "Fedora package check failed".to_owned()
+        } else {
+            detail.trim().to_owned()
+        }));
+    }
+    let text = std::str::from_utf8(&output.stdout).map_err(io::Error::other)?;
+    let mut packages = serde_json::Map::new();
+    for line in text.lines() {
+        let (name, version) = line
+            .split_once(' ')
+            .filter(|(name, version)| {
+                matches!(*name, "ruwac" | "ruwac-desktop") && package_version(version)
+            })
+            .ok_or_else(|| io::Error::other("Invalid Fedora package result"))?;
+        if packages.insert(name.into(), json!(version)).is_some() {
+            return Err(io::Error::other("Duplicate Fedora package result"));
+        }
+    }
+    Ok(json!({"packages": packages}))
+}
+
+fn package_version(version: &str) -> bool {
+    version.len() <= 128
+        && version.bytes().next().is_some_and(|b| b.is_ascii_digit())
+        && version
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-_+~^:".contains(&b))
+}
+
+pub fn check_human(report: &Value) -> io::Result<String> {
+    let packages = report["packages"]
+        .as_object()
+        .filter(|packages| {
+            packages.iter().all(|(name, version)| {
+                matches!(name.as_str(), "ruwac" | "ruwac-desktop")
+                    && version.as_str().is_some_and(package_version)
+            })
+        })
+        .ok_or_else(|| io::Error::other("Invalid Fedora package result"))?;
+    if packages.is_empty() {
+        return Ok("The Fedora COPR has no newer RUWAC packages for this installation.".into());
+    }
+    let mut message = "Available from the Fedora COPR".to_owned();
+    for (name, version) in packages {
+        message.push_str(&format!(
+            "\n  {name} {}",
+            version.as_str().unwrap_or_default()
+        ));
+    }
+    Ok(message)
+}
+
 /// Package-update status (fleet timer) plus whether engines still run an older
 /// version than the installed package. Read-only; works without a GUI.
 pub fn update_status(default: &Path) -> Value {
@@ -703,6 +759,7 @@ pub fn update_status(default: &Path) -> Value {
                 .find_map(|l| l.strip_prefix("RING=").map(str::to_owned))
         });
     let installed = installed_rpm();
+    let supports_package_update = package_update_supported();
     let installed_version = installed
         .as_str()
         .and_then(|v| v.split('-').next())
@@ -718,7 +775,8 @@ pub fn update_status(default: &Path) -> Value {
     json!({
         "installed_rpm":installed,
         "automatic":timer["UnitFileState"] == "enabled",
-        "manual_apply":package_update_supported(),
+        "manual_apply":supports_package_update,
+        "manual_check":supports_package_update,
         "ring":ring,
         "timer":timer,
         "last":last,
@@ -777,4 +835,50 @@ pub fn update_human(report: &Value) -> String {
         out.push_str(&human(&report["machine"]));
     }
     out.trim_end().to_owned()
+}
+
+#[cfg(test)]
+mod update_check_tests {
+    use super::{check_human, json, update_check_result};
+    use std::{
+        os::unix::process::ExitStatusExt,
+        process::{ExitStatus, Output},
+    };
+
+    fn output(code: i32, stdout: &str, stderr: &str) -> Output {
+        Output {
+            status: ExitStatus::from_raw(code << 8),
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: stderr.as_bytes().to_vec(),
+        }
+    }
+
+    #[test]
+    fn empty_success_and_available_pair_are_distinct() {
+        let current = update_check_result(output(0, "", "")).unwrap();
+        assert_eq!(current, json!({"packages": {}}));
+        assert!(check_human(&current).unwrap().contains("no newer"));
+
+        let available = update_check_result(output(
+            0,
+            "ruwac 0:42.0.1-1.fc45\nruwac-desktop 0:42.0.1-1.fc45\n",
+            "",
+        ))
+        .unwrap();
+        assert_eq!(available["packages"]["ruwac"], "0:42.0.1-1.fc45");
+        assert!(
+            check_human(&available)
+                .unwrap()
+                .contains("ruwac-desktop 0:42.0.1-1.fc45")
+        );
+    }
+
+    #[test]
+    fn unsuccessful_partial_and_duplicate_results_are_rejected() {
+        let failure = update_check_result(output(7, "ruwac 42.0.1-1.fc45\n", "DNF failed\n"));
+        assert_eq!(failure.unwrap_err().to_string(), "DNF failed");
+        let duplicate = output(0, "ruwac 42.0.0-1.fc45\nruwac 42.0.1-1.fc45\n", "");
+        assert!(update_check_result(duplicate).is_err());
+        assert!(check_human(&json!({"packages": {"ruwac": "\x1b[0m"}})).is_err());
+    }
 }

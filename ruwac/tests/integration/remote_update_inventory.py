@@ -25,10 +25,18 @@ if command[1:] == ['update', 'apply']:
     assert 'StrictHostKeyChecking=yes' in sys.argv and 'ForwardAgent=no' in sys.argv
     print('Fixture package update completed')
     sys.exit(1 if __import__('os').environ.get('FIXTURE_UPDATE_FAIL') else 0)
+if command[1:] == ['update', 'check', '--json']:
+    assert '-T' in sys.argv and '-tt' not in sys.argv
+    assert 'StrictHostKeyChecking=yes' in sys.argv and 'ForwardAgent=no' in sys.argv
+    assert not __import__('os').environ.get('FIXTURE_OLD_CLI')
+    name = 'other-package' if __import__('os').environ.get('FIXTURE_BAD_CHECK') else 'ruwac'
+    print(json.dumps({'version': 0, 'result': {'packages': {name: '42.0.1-1.fc45'}}}))
+    sys.exit(0)
 if command[1:] == ['update', 'status', '--json']:
     result = {'installed_rpm': '42.0.0-1.fc45', 'automatic': False}
     if not __import__('os').environ.get('FIXTURE_OLD_CLI'):
         result['manual_apply'] = True
+        result['manual_check'] = True
 else:
     assert command[1:] == ['engine', 'status', '--json']
     machine = {'installed_rpm': '42.0.0-1.fc45', 'route_for_new_sessions': '/fixture/engine.sock',
@@ -66,7 +74,18 @@ print(json.dumps({'version': 0, 'result': result}))
         )
         assert old.returncode != 0 and not old.stdout
         assert "does not support manual Fedora package updates" in old.stderr
-        print("Remote update inventory and apply PASS with a generated SSH command fixture")
+        checked = subprocess.check_output(
+            [*command, "update", "check"], env=env, text=True, timeout=10,
+        )
+        assert "ruwac 42.0.1-1.fc45" in checked, checked
+        for flag, diagnostic in (
+            ("FIXTURE_OLD_CLI", "does not support a read-only Fedora package check"),
+            ("FIXTURE_BAD_CHECK", "Invalid Fedora package result"),
+        ):
+            check = subprocess.run([*command, "update", "check", "--json"],
+                                   env={**env, flag: "1"}, capture_output=True, text=True, timeout=10)
+            assert check.returncode != 0 and not check.stdout and diagnostic in check.stderr, check
+        print("Remote update inventory, check and apply PASS with a generated SSH command fixture")
 
 
 if __name__ == "__main__":

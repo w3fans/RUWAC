@@ -538,6 +538,32 @@ pub fn attach(
                 content.append(&label);
                 let engines = engine_controls(&content, &label, &socket);
                 if std::path::Path::new("/usr/libexec/ruwac/package-update").is_file() {
+                    let check = gtk::Button::with_label("Check for Fedora package updates");
+                    check.set_widget_name("update-check");
+                    content.append(&check);
+                    let check_status = label.downgrade();
+                    check.connect_clicked(move |button| {
+                        let Some(status) = check_status.upgrade() else {
+                            return;
+                        };
+                        button.set_sensitive(false);
+                        status.set_text("Checking Fedora packages…");
+                        let status = status.downgrade();
+                        let button = button.downgrade();
+                        in_background(
+                            || run_cli(vec!["update".into(), "check".into()]),
+                            move |result| {
+                                if let Some(button) = button.upgrade() {
+                                    button.set_sensitive(true);
+                                }
+                                if let Some(status) = status.upgrade() {
+                                    match result {
+                                        Ok(detail) | Err(detail) => status.set_text(&detail),
+                                    }
+                                }
+                            },
+                        );
+                    });
                     let install = gtk::Button::with_label("Install Fedora package update…");
                     install.set_widget_name("update-install");
                     content.append(&install);

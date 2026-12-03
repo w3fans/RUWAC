@@ -11,10 +11,12 @@ set -u
 umask 022
 
 manual=0
+check=0
 case "$#:${1-}" in
     0:) ;;
     1:--manual) manual=1 ;;
-    *) echo "usage: package-update [--manual]" >&2; exit 2 ;;
+    1:--check) check=1 ;;
+    *) echo "usage: package-update [--manual|--check]" >&2; exit 2 ;;
 esac
 
 conf=${RUWAC_PKGUPDATE_CONF:-/etc/ruwac/update.conf}
@@ -56,6 +58,56 @@ write_status() {
 
 installed_version() { rpm -q --qf '%{VERSION}-%{RELEASE}' ruwac 2>/dev/null || true; }
 
+find_package_repo() {
+    local repo_list rc
+    repo_list=$(dnf repolist --enabled 2>/dev/null)
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+        repo_error="Listing enabled DNF repositories failed (dnf exit $rc)."
+        return 1
+    fi
+    enabled=$(printf '%s\n' "$repo_list" | awk 'NR>1{print $1}')
+    if ! printf '%s\n' "$enabled" | grep -qx "$repo"; then
+        repo_error="The RUWAC COPR repository is not enabled; run fleet-setup."
+        return 1
+    fi
+}
+
+installed_packages() {
+    packages=(ruwac)
+    if rpm -q ruwac-desktop >/dev/null 2>&1; then
+        packages+=(ruwac-desktop)
+    fi
+}
+
+if [ "$check" = 1 ]; then
+    if ! grep -qx 'ID=fedora' "$os_release" 2>/dev/null; then
+        printf 'Not a Fedora system; RUWAC COPR updates are unavailable.\n' >&2
+        exit 1
+    fi
+    if [ -z "$(installed_version)" ]; then
+        printf 'The ruwac package is not installed.\n' >&2
+        exit 1
+    fi
+    if ! find_package_repo; then
+        printf '%s\n' "$repo_error" >&2
+        exit 1
+    fi
+    installed_packages
+    candidates=$(timeout --kill-after=2s 25s dnf -q --refresh repoquery --upgrades \
+        --repo="$repo" --setopt="$repo.skip_if_unavailable=0" --latest-limit=1 \
+        --queryformat '%{name} %{evr}\n' "${packages[@]}" 2>/dev/null)
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+        printf 'Checking the RUWAC COPR repository failed (dnf exit %s).\n' "$rc" >&2
+        exit 1
+    fi
+    if [ -n "$candidates" ]; then
+        printf '%s\n' "$candidates"
+    fi
+    exit 0
+fi
+
 exec 9>"$lock_file" || exit 1
 if ! flock -n 9; then
     echo "Another RUWAC package update is running." >&2
@@ -86,9 +138,8 @@ if [ -e "$offline_marker" ] || [ -L "$offline_marker" ]; then
     write_status deferred "$before" "" "An offline system update is queued; RUWAC will update after it."
     exit "$manual"
 fi
-enabled=$(dnf repolist --enabled 2>/dev/null | awk 'NR>1{print $1}')
-if ! printf '%s\n' "$enabled" | grep -qx "$repo"; then
-    write_status error "$before" "" "The RUWAC COPR repository is not enabled; run fleet-setup."
+if ! find_package_repo; then
+    write_status error "$before" "" "$repo_error"
     exit 1
 fi
 # Dependencies may come from Fedora's own repositories only.
@@ -96,8 +147,7 @@ repos=(--repo="$repo")
 for id in fedora updates rawhide; do
     printf '%s\n' "$enabled" | grep -qx "$id" && repos+=(--repo="$id")
 done
-packages=(ruwac)
-rpm -q ruwac-desktop >/dev/null 2>&1 && packages+=(ruwac-desktop)
+installed_packages
 
 dnf -q --refresh check-upgrade --repo="$repo" \
     --setopt="$repo.skip_if_unavailable=0" "${packages[@]}" >/dev/null 2>&1
