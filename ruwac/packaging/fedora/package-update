@@ -10,6 +10,13 @@
 set -u
 umask 022
 
+manual=0
+case "$#:${1-}" in
+    0:) ;;
+    1:--manual) manual=1 ;;
+    *) echo "usage: package-update [--manual]" >&2; exit 2 ;;
+esac
+
 conf=${RUWAC_PKGUPDATE_CONF:-/etc/ruwac/update.conf}
 status_file=${RUWAC_PKGUPDATE_STATUS:-/var/lib/ruwac/package-update.json}
 lock_file=${RUWAC_PKGUPDATE_LOCK:-/run/ruwac-package-update.lock}
@@ -39,6 +46,12 @@ write_status() {
     } > "$tmp"
     chmod 0644 "$tmp"
     mv -f "$tmp" "$status_file"
+    if [ "$manual" = 1 ]; then
+        case "$1" in
+            current|upgraded) printf '%s\n' "$4" ;;
+            *) printf '%s\n' "$4" >&2 ;;
+        esac
+    fi
 }
 
 installed_version() { rpm -q --qf '%{VERSION}-%{RELEASE}' ruwac 2>/dev/null || true; }
@@ -46,14 +59,16 @@ installed_version() { rpm -q --qf '%{VERSION}-%{RELEASE}' ruwac 2>/dev/null || t
 exec 9>"$lock_file" || exit 1
 if ! flock -n 9; then
     echo "Another RUWAC package update is running." >&2
-    exit 0
+    exit "$manual"
 fi
 
 before=$(installed_version)
 case "$ring" in
     disabled)
-        write_status disabled "$before" "" "Automatic RUWAC package updates are disabled."
-        exit 0 ;;
+        if [ "$manual" = 0 ]; then
+            write_status disabled "$before" "" "Automatic RUWAC package updates are disabled."
+            exit 0
+        fi ;;
     canary|standard) ;;
     *)
         write_status error "$before" "" "Unknown RING in update.conf."
@@ -69,7 +84,7 @@ if [ -z "$before" ]; then
 fi
 if [ -e "$offline_marker" ] || [ -L "$offline_marker" ]; then
     write_status deferred "$before" "" "An offline system update is queued; RUWAC will update after it."
-    exit 0
+    exit "$manual"
 fi
 enabled=$(dnf repolist --enabled 2>/dev/null | awk 'NR>1{print $1}')
 if ! printf '%s\n' "$enabled" | grep -qx "$repo"; then
@@ -102,6 +117,10 @@ if ! dnf -y -q upgrade "${repos[@]}" --setopt="$repo.skip_if_unavailable=0" \
     exit 1
 fi
 after=$(installed_version)
+if [ -z "$after" ] || [ "$after" = "$before" ]; then
+    write_status error "$after" "" "DNF reported an available update, but the installed RUWAC version did not advance."
+    exit 1
+fi
 write_status upgraded "$after" "$after" \
     "Updated from $before. Running terminals keep their engine; new sessions use $after."
 exit 0

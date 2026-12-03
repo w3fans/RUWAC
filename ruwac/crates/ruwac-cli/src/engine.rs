@@ -661,6 +661,13 @@ pub fn human(machine: &Value) -> String {
     out
 }
 
+pub const PACKAGE_UPDATE: &str = "/usr/libexec/ruwac/package-update";
+
+pub fn package_update_supported() -> bool {
+    std::env::current_exe().is_ok_and(|exe| ruwac_protocol::distribution_installation(&exe))
+        && std::path::Path::new(PACKAGE_UPDATE).is_file()
+}
+
 /// Package-update status (fleet timer) plus whether engines still run an older
 /// version than the installed package. Read-only; works without a GUI.
 pub fn update_status(default: &Path) -> Value {
@@ -711,6 +718,7 @@ pub fn update_status(default: &Path) -> Value {
     json!({
         "installed_rpm":installed,
         "automatic":timer["UnitFileState"] == "enabled",
+        "manual_apply":package_update_supported(),
         "ring":ring,
         "timer":timer,
         "last":last,
