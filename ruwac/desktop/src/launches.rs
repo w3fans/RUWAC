@@ -295,16 +295,27 @@ pub struct AgentTarget {
     pub pid: u32,
     pub provider: String,
     pub machine: String,
+    pub configured_session: Option<String>,
 }
 
 fn agent_target(entry: &Entry, machine: String) -> Option<AgentTarget> {
+    let Recipe::Agent {
+        provider,
+        backend,
+        session,
+        ..
+    } = &entry.recipe
+    else {
+        return None;
+    };
     Some(AgentTarget {
         session: entry.session.clone(),
         window: entry.window.clone(),
         pane: entry.pane.clone(),
         pid: entry.pid,
-        provider: entry.recipe.provider()?.into(),
+        provider: provider.clone(),
         machine,
+        configured_session: (backend != "direct" && !session.is_empty()).then(|| session.clone()),
     })
 }
 
@@ -432,6 +443,26 @@ mod agent_menu_tests {
         };
         let codex = make_entry(0, 0, 41);
         let claude = make_entry(1, 1, 42);
+        let mut configured = codex.clone();
+        if let Recipe::Agent { session, .. } = &mut configured.recipe {
+            *session = "remote-work".into();
+        }
+        assert_eq!(
+            agent_target(&configured, profile.name.clone())
+                .unwrap()
+                .configured_session
+                .as_deref(),
+            Some("remote-work")
+        );
+        if let Recipe::Agent { backend, .. } = &mut configured.recipe {
+            *backend = "direct".into();
+        }
+        assert_eq!(
+            agent_target(&configured, profile.name.clone())
+                .unwrap()
+                .configured_session,
+            None
+        );
         let resolver = profile.clone();
         CONFIGURATION.with(|config| {
             *config.borrow_mut() = Some(Configuration {
