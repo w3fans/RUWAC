@@ -8,6 +8,53 @@ waiting for cached repository metadata to expire. COPR packages use DNF and do
 not include the upstream testing-update timer. Reopen the GUI after updating;
 existing terminal engines and their programs remain running.
 
+## Proposed contract for an explicitly confirmed engine restart
+
+Package upgrades and opening new sessions continue to preserve running engines.
+An operator can explicitly replace one busy engine from an independent terminal
+or the desktop Updates menu. Any session outside the selected engine remains
+available. This operation ends the selected engine’s live PTYs. Recovered
+terminal history is read-only and agent commands stay under the operator’s
+control.
+
+1. Preview the selected machine, engine version, PID, socket, replacement
+   version and whether the history store can be retained. List each affected
+   session, window and pane with its known PTY child PID and identify the
+   attached clients that will disconnect. The report covers processes owned
+   by the engine and uses IDs and display names. It includes neither command
+   arguments or environment values, nor provider credentials.
+2. Require an explicit confirmation for that preview. The CLI asks from an
+   independent TTY and the desktop presents the same impact and a Cancel action.
+   An SSH controller shows the verified endpoint and requires the same consent.
+   Closing the dialog, losing the connection before confirmation or declining
+   confirmation leaves both running processes and history alone.
+3. Before stopping anything, the selected daemon rechecks the confirmed engine
+   identity and affected pane and client set in the same serialized operation.
+   A newly attached client, changed pane, replaced listener, or expired preview
+   invalidates the confirmation. A changed output viewport by itself does not.
+   Stop only after the existing private checkpoint succeeds and the installed
+   engine is known to support its format. Preserve the existing history limits
+   and report truncation using the existing recovery metadata.
+4. Start the installed engine on the selected socket and existing checkpoint
+   route. Report the verified PID and version and the recovered ended sessions.
+   If startup fails, leave the durable checkpoint intact and report how to
+   retry the replacement without rerunning terminal commands. Keep saved
+   workspaces, machine profiles and provider identities in their existing
+   stores. Connectivity, same-user checks and catalog identity still apply.
+
+An older engine lacking the guarded restart operation remains eligible for the
+existing non-disruptive update, separate-engine start and explicit idle stop.
+It cannot atomically guarantee a confirmed list of interruptions. Prompt the
+operator to finish its work and detach before stopping it.
+
+Acceptance uses disposable local and authenticated SSH fixtures. Check a
+successful restart with styled history and two affected clients, preservation of
+another live engine and its pane PIDs, cancellation, a changed pane or client
+set, a replaced socket, an unsupported legacy engine, a failed checkpoint and
+a failed replacement start. Check that the CLI and desktop report the same
+affected identities and both require confirmation. Check that neither route
+relaunches agents or overwrites provider metadata.
+
 Published releases also include source, upstream Fedora 44 x86_64 testing RPMs
 and checked per-user binary bundles. The following system timer instructions
 apply to those upstream testing RPMs, rather than the COPR packages. Official
