@@ -40,6 +40,13 @@ fn fixture_stamp(path: &std::path::Path, value: serde_json::Value) -> anyhow::Re
     std::fs::rename(temporary, path)?;
     Ok(())
 }
+fn write_clipboard_receipt(directory: &std::path::Path, tab: usize, receipt: serde_json::Value) {
+    let _ = fixture_stamp(
+        &directory.join(format!("server-{tab}-receipt.json")),
+        receipt,
+    );
+}
+
 /// Receipt for generated loopback input only; never stores typed text.
 struct InputReceipt {
     path: PathBuf,
@@ -426,10 +433,7 @@ async fn run(dir: PathBuf) -> anyhow::Result<()> {
                                 }
                                 Err(e) => json!({"received":received,"error":e}),
                             };
-                            let _ = fixture_stamp(
-                                &d.join(format!("server-{tab}-receipt.json")),
-                                receipt,
-                            );
+                            write_clipboard_receipt(&d, tab, receipt);
                         }
                         _ => (),
                     }
@@ -456,4 +460,27 @@ async fn run(dir: PathBuf) -> anyhow::Result<()> {
     )?;
     std::future::pending::<()>().await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipboard_receipt_replaces_the_path_without_mutating_an_open_snapshot() {
+        let directory = std::env::temp_dir().join(ruwac_protocol::id("rdp-receipt-test"));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("server-0-receipt.json");
+        let before = json!({"received":1});
+        let after = json!({"received":2});
+        write_clipboard_receipt(&directory, 0, before.clone());
+        let open = std::fs::File::open(&path).unwrap();
+        write_clipboard_receipt(&directory, 0, after.clone());
+        let original: serde_json::Value = serde_json::from_reader(open).unwrap();
+        let published: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
+        assert_eq!(original, before);
+        assert_eq!(published, after);
+    }
 }
