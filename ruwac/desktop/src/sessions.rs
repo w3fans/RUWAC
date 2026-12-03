@@ -219,6 +219,30 @@ pub fn controls(
     root
 }
 
+fn agent_job<'a>(target: &crate::launches::AgentTarget, jobs: &'a [Value]) -> Option<&'a Value> {
+    jobs.iter().find(|job| {
+        job["id"] == target.pane
+            && job["session"] == target.session
+            && job["window"] == target.window
+    })
+}
+
+fn observed_agent_terminal(
+    target: &crate::launches::AgentTarget,
+    job: Option<&Value>,
+) -> &'static str {
+    let Some(job) = job else {
+        return "Terminal state unknown";
+    };
+    let pid = job["pid"].as_u64();
+    let matches_pid = pid == Some(u64::from(target.pid));
+    match job["phase"].as_str() {
+        Some("running") if matches_pid => "Terminal running",
+        Some("exited" | "restored_history") if matches_pid || pid.is_none() => "Terminal ended",
+        _ => "Terminal state unknown",
+    }
+}
+
 /// Agent sessions for the agent menu, filled asynchronously.
 pub fn agent_sessions(
     tabs: adw::TabView,
@@ -240,8 +264,17 @@ pub fn agent_sessions(
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let list_socket = socket.clone();
     std::thread::spawn(move || {
-        let r = Rpc::connect(&list_socket).and_then(|mut rpc| rpc.call("session.list", json!({})));
-        let _ = tx.send(r);
+        let result = Rpc::connect(&list_socket).and_then(|mut rpc| {
+            let sessions = rpc.call("session.list", json!({}))?;
+            let jobs = if sessions.as_array().is_some_and(|rows| !rows.is_empty()) {
+                crate::jobs::fetch_with(|method, params| rpc.call(method, params))
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            Ok((sessions, jobs))
+        });
+        let _ = tx.send(result);
     });
     let weak = body.downgrade();
     glib::timeout_add_local(Duration::from_millis(20), move || {
@@ -251,48 +284,61 @@ pub fn agent_sessions(
         if crate::launches::loading() {
             return glib::ControlFlow::Continue;
         }
-        let rows = match rx.try_recv() {
+        let (sessions, jobs) = match rx.try_recv() {
             Err(std::sync::mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
-            Ok(Ok(Value::Array(rows))) => rows,
+            Ok(Ok((Value::Array(sessions), jobs))) => (sessions, jobs),
             _ => {
                 status.set_text("Session list unavailable");
                 return glib::ControlFlow::Break;
             }
         };
-        let rows: Vec<_> = rows
+        let names: std::collections::HashMap<_, _> = sessions
             .iter()
-            .filter_map(|r| Some((r["id"].as_str()?.to_owned(), r["name"].as_str()?.to_owned())))
-            .filter(|(id, _)| crate::launches::is_agent(id))
+            .filter_map(|row| Some((row["id"].as_str()?, row["name"].as_str()?)))
             .collect();
-        status.set_text(if rows.is_empty() {
-            "None yet — start one from a host below"
-        } else {
-            "Open a saved agent session; ended connections offer Reconnect"
-        });
-        for (id, name) in rows {
-            let open = views
-                .borrow()
-                .iter()
-                .any(|v| v.session == id && !v.finished.get());
-            let button = gtk::Button::with_label(&if open {
-                format!("{name} · open")
-            } else {
-                name.clone()
-            });
+        let targets = crate::launches::agent_targets();
+        let mut buttons = Vec::new();
+        for target in targets {
+            let Some(name) = names
+                .get(target.session.as_str())
+                .map(|name| (*name).to_owned())
+            else {
+                continue;
+            };
+            let job = agent_job(&target, &jobs);
+            let state = observed_agent_terminal(&target, job);
+            let window = job.and_then(|job| job["window_name"].as_str());
+            let title = window.map_or_else(|| name.clone(), |window| format!("{name} / {window}"));
+            let button = gtk::Button::with_label(&format!(
+                "{} · {} · {title}",
+                target.provider, target.machine
+            ));
             button.set_widget_name("agent-session");
             button.add_css_class("flat");
-            button.set_tooltip_text(Some(&id));
+            button.set_tooltip_text(Some(&format!("{}\n{state}", target.pane)));
             if let Some(label) = button.child().and_downcast::<gtk::Label>() {
                 label.set_xalign(0.0);
                 label.set_ellipsize(gtk::pango::EllipsizeMode::End);
             }
             let (t, v, s, b) = (tabs.clone(), views.clone(), socket.clone(), broker.clone());
+            let status = status.clone();
+            let searchable = format!(
+                "{} {} {title} {} {state}",
+                target.provider, target.machine, target.pane
+            )
+            .to_lowercase();
             button.connect_clicked(move |button| {
-                append(&t, &v, &s, &b, &id, &name);
-                if let Some((window, pane, pid)) = crate::launches::agent_target(&id) {
-                    if let Some(view) = v.borrow().iter().find(|v| v.session == id) {
-                        view.focus_launch_pane(&window, &pane, pid);
-                    }
+                if !crate::launches::agent_target_current(&target) {
+                    status.set_text("Saved agent changed. Reopen this menu to refresh it.");
+                    return;
+                }
+                append(&t, &v, &s, &b, &target.session, &name);
+                if let Some(view) = v
+                    .borrow()
+                    .iter()
+                    .find(|view| view.session == target.session)
+                {
+                    view.focus_launch_pane(&target.window, &target.pane, target.pid);
                 }
                 if let Some(pop) = button
                     .ancestor(gtk::Popover::static_type())
@@ -301,11 +347,71 @@ pub fn agent_sessions(
                     pop.popdown();
                 }
             });
+            buttons.push((button, searchable));
+        }
+        status.set_text(if buttons.is_empty() {
+            "None yet — start one from a host below"
+        } else {
+            "Choose a saved agent terminal"
+        });
+        if buttons.len() > 1 {
+            let search = gtk::SearchEntry::new();
+            search.set_placeholder_text(Some("Provider, machine or session"));
+            search.connect_search_changed({
+                let buttons: Vec<_> = buttons
+                    .iter()
+                    .map(|(button, text)| (button.downgrade(), text.clone()))
+                    .collect();
+                move |search| {
+                    let query = search.text().to_lowercase();
+                    for (button, text) in &buttons {
+                        if let Some(button) = button.upgrade() {
+                            button.set_visible(
+                                query.split_whitespace().all(|word| text.contains(word)),
+                            );
+                        }
+                    }
+                }
+            });
+            body.append(&search);
+        }
+        for (button, _) in buttons {
             body.append(&button);
         }
         glib::ControlFlow::Break
     });
     body
+}
+
+#[cfg(test)]
+mod agent_menu_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_matching_saved_pane_and_pid_can_report_running() {
+        let target = crate::launches::AgentTarget {
+            session: "session-a".into(),
+            window: "window-a".into(),
+            pane: "pane-a".into(),
+            pid: 3,
+            provider: "codex".into(),
+            machine: "host".into(),
+        };
+        let mut row = json!({"id":"pane-a","session":"session-a","window":"window-a","pid":3,"phase":"running"});
+        let observed = |row| {
+            let jobs = [row];
+            observed_agent_terminal(&target, agent_job(&target, &jobs))
+        };
+        assert_eq!(observed(row.clone()), "Terminal running");
+        row["pid"] = json!(4);
+        assert_eq!(observed(row.clone()), "Terminal state unknown");
+        row["phase"] = json!("exited");
+        assert_eq!(observed(row.clone()), "Terminal state unknown");
+        row["pid"] = Value::Null;
+        assert_eq!(observed(row.clone()), "Terminal ended");
+        row["window"] = json!("window-b");
+        assert_eq!(observed(row), "Terminal state unknown");
+    }
 }
 
 pub fn fixture(widget: &impl IsA<gtk::Widget>, label: &str) -> bool {

@@ -287,21 +287,49 @@ pub fn is_remote(session: &str, pane: &str) -> bool {
     }
     LAUNCHES.with(|l| l.borrow().contains_key(session))
 }
-pub fn is_agent(session: &str) -> bool {
-    ENTRIES.with(|e| {
-        e.borrow()
-            .values()
-            .any(|e| e.session == session && e.recipe.provider().is_some() && profile(e).is_some())
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentTarget {
+    pub session: String,
+    pub window: String,
+    pub pane: String,
+    pub pid: u32,
+    pub provider: String,
+    pub machine: String,
+}
+
+fn agent_target(entry: &Entry, machine: String) -> Option<AgentTarget> {
+    Some(AgentTarget {
+        session: entry.session.clone(),
+        window: entry.window.clone(),
+        pane: entry.pane.clone(),
+        pid: entry.pid,
+        provider: entry.recipe.provider()?.into(),
+        machine,
     })
 }
-pub fn agent_target(session: &str) -> Option<(String, String, u32)> {
-    ENTRIES.with(|e| {
-        e.borrow()
+
+pub fn agent_targets() -> Vec<AgentTarget> {
+    ENTRIES.with(|entries| {
+        let mut targets: Vec<_> = entries
+            .borrow()
             .values()
-            .find(|e| e.session == session && e.recipe.provider().is_some() && profile(e).is_some())
-            .map(|e| (e.window.clone(), e.pane.clone(), e.pid))
+            .filter(|entry| entry.recipe.provider().is_some())
+            .filter_map(|entry| agent_target(entry, profile(entry)?.name))
+            .collect();
+        targets.sort_by(|a, b| {
+            (&a.session, &a.window, &a.pane).cmp(&(&b.session, &b.window, &b.pane))
+        });
+        targets
     })
 }
+
+pub fn agent_target_current(target: &AgentTarget) -> bool {
+    entry(&target.session, &target.pane)
+        .and_then(|entry| agent_target(&entry, profile(&entry)?.name))
+        .as_ref()
+        == Some(target)
+}
+
 pub fn set_reopen(reopen: Reopen) {
     REOPEN.with(|r| *r.borrow_mut() = Some(reopen));
 }
@@ -362,4 +390,74 @@ pub fn recreated(old: &str, pane: &str, reply: &Value, name: &str, argv: &[Strin
 /// Fixture metadata is IDs and kinds only; never commands or endpoint details.
 pub fn inspect() -> Value {
     ENTRIES.with(|e|serde_json::json!({"entries":e.borrow().values().map(|e|serde_json::json!({"session":e.session,"pane":e.pane,"provider":e.recipe.provider()})).collect::<Vec<_>>()}))
+}
+
+#[cfg(test)]
+mod agent_menu_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn keeps_two_saved_agent_panes_in_one_session_and_revalidates_the_target() {
+        let profile: Profile = serde_json::from_value(json!({
+            "id": ruwac_protocol::id("endpoint"),
+            "machine_id": ruwac_protocol::id("machine"),
+            "name": "Generated host",
+            "group": "",
+            "protocol": "SSH",
+            "server": "127.0.0.1:22222",
+            "username": "generated-user",
+            "secret_reference": "generated-reference",
+            "favorite": false,
+            "last_used": 0,
+            "tags": []
+        }))
+        .unwrap();
+        let daemon = "a".repeat(64);
+        let session = ruwac_protocol::id("session");
+        let window = ruwac_protocol::id("window");
+        let mut panes = [ruwac_protocol::id("pane"), ruwac_protocol::id("pane")];
+        panes.sort();
+        let make_entry = |index: usize, provider, pid| {
+            Entry::new(
+                daemon.clone(),
+                &session,
+                &panes[index],
+                &window,
+                pid,
+                &profile,
+                Recipe::agent(&profile, provider, "ruwac", "/run/ruwac.sock").unwrap(),
+            )
+            .unwrap()
+        };
+        let codex = make_entry(0, 0, 41);
+        let claude = make_entry(1, 1, 42);
+        let resolver = profile.clone();
+        CONFIGURATION.with(|config| {
+            *config.borrow_mut() = Some(Configuration {
+                catalog: None,
+                root: Default::default(),
+                daemon,
+                reader: Rc::new(move |_| Ok(resolver.clone())),
+                status: Rc::new(|_, _| {}),
+            });
+        });
+        ENTRIES.with(|entries| {
+            let mut entries = entries.borrow_mut();
+            entries.insert(claude.pane.clone(), claude);
+            entries.insert(codex.pane.clone(), codex);
+        });
+        let targets = agent_targets();
+        assert_eq!(targets.len(), 2);
+        assert_eq!(targets[0].pane, panes[0]);
+        assert_eq!(targets[0].provider, "codex");
+        assert_eq!(targets[1].pane, panes[1]);
+        assert_eq!(targets[1].provider, "claude");
+        assert!(targets.iter().all(agent_target_current));
+        ENTRIES.with(|entries| entries.borrow_mut().get_mut(&panes[1]).unwrap().pid = 43);
+        assert!(agent_target_current(&targets[0]));
+        assert!(!agent_target_current(&targets[1]));
+        ENTRIES.with(|entries| entries.borrow_mut().clear());
+        CONFIGURATION.with(|config| *config.borrow_mut() = None);
+    }
 }
