@@ -287,21 +287,49 @@ pub fn is_remote(session: &str, pane: &str) -> bool {
     }
     LAUNCHES.with(|l| l.borrow().contains_key(session))
 }
-pub fn is_agent(session: &str) -> bool {
-    ENTRIES.with(|e| {
-        e.borrow()
-            .values()
-            .any(|e| e.session == session && e.recipe.provider().is_some() && profile(e).is_some())
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentTarget {
+    pub session: String,
+    pub window: String,
+    pub pane: String,
+    pub pid: u32,
+    pub provider: String,
+    pub machine: String,
+}
+
+fn agent_target(entry: &Entry, machine: String) -> Option<AgentTarget> {
+    Some(AgentTarget {
+        session: entry.session.clone(),
+        window: entry.window.clone(),
+        pane: entry.pane.clone(),
+        pid: entry.pid,
+        provider: entry.recipe.provider()?.into(),
+        machine,
     })
 }
-pub fn agent_target(session: &str) -> Option<(String, String, u32)> {
-    ENTRIES.with(|e| {
-        e.borrow()
+
+pub fn agent_targets() -> Vec<AgentTarget> {
+    ENTRIES.with(|entries| {
+        let mut targets: Vec<_> = entries
+            .borrow()
             .values()
-            .find(|e| e.session == session && e.recipe.provider().is_some() && profile(e).is_some())
-            .map(|e| (e.window.clone(), e.pane.clone(), e.pid))
+            .filter(|entry| entry.recipe.provider().is_some())
+            .filter_map(|entry| agent_target(entry, profile(entry)?.name))
+            .collect();
+        targets.sort_by(|a, b| {
+            (&a.session, &a.window, &a.pane).cmp(&(&b.session, &b.window, &b.pane))
+        });
+        targets
     })
 }
+
+pub fn agent_target_current(target: &AgentTarget) -> bool {
+    entry(&target.session, &target.pane)
+        .and_then(|entry| agent_target(&entry, profile(&entry)?.name))
+        .as_ref()
+        == Some(target)
+}
+
 pub fn set_reopen(reopen: Reopen) {
     REOPEN.with(|r| *r.borrow_mut() = Some(reopen));
 }
