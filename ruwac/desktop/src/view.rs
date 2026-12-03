@@ -1509,7 +1509,7 @@ impl View {
     }
     fn navigate(&self, method: &str, mut params: Value) {
         self.focus_epoch.set(self.focus_epoch.get().wrapping_add(1));
-        if method == "client.focusLaunch" {
+        if matches!(method, "client.focusLaunch" | "client.focusJob") {
             params["focus_epoch"] = json!(self.focus_epoch.get());
         }
         self.release_mouse();
@@ -1993,6 +1993,14 @@ impl View {
         );
         self.focus();
     }
+    pub fn focus_job_pane(&self, window: &str, pane: &str, pid: Option<u32>) {
+        self.cancel_image_paste();
+        self.navigate(
+            "client.focusJob",
+            json!({"session":self.session,"window":window,"pane":pane,"pid":pid}),
+        );
+        self.focus();
+    }
     pub fn image_paste_destination_alive(&self, pane: &str) -> bool {
         let worker = self.worker.borrow();
         let state = worker.state.lock().unwrap();
@@ -2086,6 +2094,10 @@ impl View {
             }
         }
         if let Err(e) = self.worker.borrow().send(Command::Rpc(m.into(), p)) {
+            if matches!(m, "client.focusLaunch" | "client.focusJob") {
+                self.navigation.set(false);
+                self.early.borrow_mut().clear();
+            }
             self.warn(&e);
         }
     }
@@ -2436,10 +2448,15 @@ impl View {
             if method == "client.retireEnded" && v["closed"] == true && self.retiring.get() {
                 self.finished.set(true);
             }
-            if method == "client.focusLaunch"
+            if matches!(method.as_str(), "client.focusLaunch" | "client.focusJob")
                 && v["focus_epoch"].as_u64() == Some(self.focus_epoch.get())
             {
-                if let Some(pane) = v["pane"].as_str() {
+                if let Some(error) = v["focus_error"].as_str() {
+                    self.navigation.set(false);
+                    *self.expected_window.borrow_mut() = None;
+                    self.early.borrow_mut().clear();
+                    self.warn(error);
+                } else if let Some(pane) = v["pane"].as_str() {
                     self.set_target(pane.into());
                     self.navigation.set(false);
                     *self.expected_window.borrow_mut() = None;

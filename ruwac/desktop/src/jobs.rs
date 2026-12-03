@@ -72,10 +72,46 @@ pub fn control(
                     let location=format!("{} · {}",row["host"].as_str().unwrap_or("unknown host"),row["foreground"]["cwd"].as_str().or(row["cwd"].as_str()).unwrap_or("working directory unavailable"));let location=gtk::Label::new(Some(&location));location.set_xalign(0.0);location.set_ellipsize(gtk::pango::EllipsizeMode::Middle);location.set_selectable(true);item.append(&location);list.append(&item);if focused.as_deref()==Some(pid){jump.grab_focus();}
                     let(t,v,s,b,status,d,pane)=(t.clone(),v.clone(),s.clone(),b.clone(),status.clone(),d.clone(),pid.to_owned());
                     jump.connect_clicked(move|button| {
-                        button.set_sensitive(false);let(tx,rx)=std::sync::mpsc::sync_channel(1);let socket=s.clone();let pane=pane.clone();
-                        std::thread::spawn(move|| {let result=(||{let mut rpc=Rpc::connect(&socket)?;let job=rpc.call("job.query",json!({"pane":pane}))?;rpc.call("window.select",json!({"window":job["window"]}))?;rpc.call("pane.select",json!({"pane":pane}))?;Ok::<_,std::io::Error>(job)})();let _=tx.send(result);});
+                        button.set_sensitive(false);
+                        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+                        let socket = s.clone();
+                        let pane = pane.clone();
+                        std::thread::spawn(move || {
+                            let result = Rpc::connect(&socket)
+                                .and_then(|mut rpc| rpc.call("job.query", json!({"pane":pane})));
+                            let _ = tx.send(result);
+                        });
                         let(t,v,s,b,status,d)=(t.clone(),v.clone(),s.clone(),b.clone(),status.clone(),d.clone());
-                        glib::timeout_add_local(Duration::from_millis(20),move||{let Some(d)=d.upgrade().filter(|d|d.is_visible())else{return glib::ControlFlow::Break;};match rx.try_recv(){Ok(Ok(row))=>{sessions::append(&t,&v,&s,&b,row["session"].as_str().unwrap(),row["session_name"].as_str().unwrap_or("Terminal"));d.close();if let Some(parent)=d.transient_for(){parent.present();}glib::ControlFlow::Break},Ok(Err(_))=>{status.set_text("Job target closed or unavailable. Refresh and select its stable pane ID again.");glib::ControlFlow::Break},Err(std::sync::mpsc::TryRecvError::Empty)=>glib::ControlFlow::Continue,Err(_)=>{status.set_text("Job jump failed");glib::ControlFlow::Break}}});
+                        glib::timeout_add_local(Duration::from_millis(20), move || {
+                            let Some(d) = d.upgrade().filter(|d| d.is_visible()) else {
+                                return glib::ControlFlow::Break;
+                            };
+                            match rx.try_recv() {
+                                Ok(Ok(row)) => {
+                                    if let (Some(session), Some(window), Some(pane)) =
+                                        (row["session"].as_str(), row["window"].as_str(), row["pane"].as_str())
+                                    {
+                                        let pid = row["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok());
+                                        let view = sessions::append(
+                                            &t, &v, &s, &b, session,
+                                            row["session_name"].as_str().unwrap_or("Terminal"),
+                                        );
+                                        let parent = d.transient_for();
+                                        d.close();
+                                        if let Some(parent) = parent {
+                                            parent.present();
+                                        }
+                                        view.focus_job_pane(window, pane, pid);
+                                    } else {
+                                        status.set_text("Job target information is incomplete. Refresh Jobs.");
+                                    }
+                                }
+                                Ok(Err(_)) => status.set_text("Job target closed or unavailable. Refresh and select it again."),
+                                Err(std::sync::mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
+                                Err(_) => status.set_text("Job jump failed"),
+                            }
+                            glib::ControlFlow::Break
+                        });
                     });
                 }
             })

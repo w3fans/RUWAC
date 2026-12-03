@@ -183,27 +183,27 @@ impl Rpc {
             }
             return Ok(reply);
         }
-        if method == "client.focusLaunch" {
+        if matches!(method, "client.focusLaunch" | "client.focusJob") {
             let panes = self.request("pane.list", json!({"session":params["session"]}))?;
             let valid = panes.as_array().is_some_and(|rows| {
                 rows.iter().any(|p| {
                     p["id"] == params["pane"]
                         && p["window"] == params["window"]
                         && p["pid"] == params["pid"]
-                        && p["restored"] != true
+                        && (method == "client.focusJob" || p["restored"] != true)
                 })
             });
             if !valid {
-                return Err(io::Error::other(
-                    "Saved agent pane no longer belongs to this live engine/session",
-                ));
+                return Err(io::Error::other(if method == "client.focusLaunch" {
+                    "Saved agent pane no longer belongs to this live engine/session"
+                } else {
+                    "Job target closed or changed. Select it again in Jobs."
+                }));
             }
             self.request("window.select", json!({"window":params["window"]}))?;
             let reply = self.request("pane.select", json!({"pane":params["pane"]}))?;
             if reply["selected"] != params["pane"] {
-                return Err(io::Error::other(
-                    "Agent pane selection was not acknowledged",
-                ));
+                return Err(io::Error::other("Pane selection was not acknowledged"));
             }
             return Ok(
                 json!({"window":params["window"],"pane":params["pane"],"focus_epoch":params["focus_epoch"]}),
@@ -725,6 +725,18 @@ impl Worker {
                                 v["request_serial"] = serial;
                                 Ok((m, v))
                             }
+                            Command::Rpc(m, p)
+                                if matches!(
+                                    m.as_str(),
+                                    "client.focusLaunch" | "client.focusJob"
+                                ) =>
+                            {
+                                let epoch = p["focus_epoch"].clone();
+                                let reply = rpc.call(&m, p).unwrap_or_else(|error| {
+                                    json!({"focus_epoch":epoch,"focus_error":error.to_string()})
+                                });
+                                Ok((m, reply))
+                            }
                             Command::Rpc(m, p) => rpc.call(&m, p).map(|v| (m, v)),
                             Command::Close => {
                                 halt.store(true, Ordering::Relaxed);
@@ -971,6 +983,7 @@ impl Worker {
                                 if reply.0 == "pane.history"
                                     || reply.0 == "client.retireEnded"
                                     || reply.0 == "client.focusLaunch"
+                                    || reply.0 == "client.focusJob"
                                     || reply.0.starts_with("window.")
                                     || reply.0 == "pane.create"
                                     || reply.0 == "pane.capture"
@@ -1127,19 +1140,34 @@ impl Drop for Worker {
 mod launch_focus_tests {
     use super::*;
     #[test]
-    fn launch_focus_checks_membership_before_any_selection() {
-        for fault in ["none", "pid", "pane", "window", "restored"] {
+    fn pane_focus_checks_membership_before_any_selection() {
+        for (command, fault, should_select) in [
+            ("client.focusLaunch", "none", true),
+            ("client.focusLaunch", "pid", false),
+            ("client.focusLaunch", "pane", false),
+            ("client.focusLaunch", "window", false),
+            ("client.focusLaunch", "restored", false),
+            ("client.focusJob", "none", true),
+            ("client.focusJob", "pid", false),
+            ("client.focusJob", "pane", false),
+            ("client.focusJob", "window", false),
+            ("client.focusJob", "restored", true),
+        ] {
             let (client, mut server) = UnixStream::pair().unwrap();
             client
                 .set_read_timeout(Some(Duration::from_secs(2)))
                 .unwrap();
-            let target = json!({"session":"generated-session","window":"generated-window","pane":"generated-pane","pid":42,"focus_epoch":7});
+            let mut target = json!({"session":"generated-session","window":"generated-window","pane":"generated-pane","pid":42,"focus_epoch":7});
             let mut row = json!({"id":"generated-pane","window":"generated-window","pid":42,"restored":false});
             match fault {
                 "pid" => row["pid"] = json!(43),
                 "pane" => row["id"] = json!("different-pane"),
                 "window" => row["window"] = json!("different-window"),
-                "restored" => row["restored"] = json!(true),
+                "restored" => {
+                    row["restored"] = json!(true);
+                    row["pid"] = Value::Null;
+                    target["pid"] = Value::Null;
+                }
                 _ => (),
             }
             let expected = target.clone();
@@ -1154,7 +1182,7 @@ mod launch_focus_tests {
                     &json!({"version":0,"id":request["id"],"result":[row]}),
                 )
                 .unwrap();
-                if fault == "none" {
+                if should_select {
                     for (method, key) in [("window.select", "window"), ("pane.select", "pane")] {
                         let request = ruwac_protocol::read_frame_with_limit(
                             &mut server,
@@ -1181,9 +1209,9 @@ mod launch_focus_tests {
                 legacy_wrap_history: true,
                 sizing_lease: None,
             };
-            let result = rpc.call("client.focusLaunch", target);
-            assert_eq!(result.is_ok(), fault == "none");
-            if fault == "none" {
+            let result = rpc.call(command, target);
+            assert_eq!(result.is_ok(), should_select, "{command}: {fault}");
+            if should_select {
                 let reply = result.unwrap();
                 assert_eq!(reply["pane"], "generated-pane");
                 assert_eq!(reply["window"], "generated-window");
