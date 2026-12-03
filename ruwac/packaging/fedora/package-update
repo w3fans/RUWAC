@@ -86,7 +86,13 @@ if [ -e "$offline_marker" ] || [ -L "$offline_marker" ]; then
     write_status deferred "$before" "" "An offline system update is queued; RUWAC will update after it."
     exit "$manual"
 fi
-enabled=$(dnf repolist --enabled 2>/dev/null | awk 'NR>1{print $1}')
+repo_list=$(dnf repolist --enabled 2>/dev/null)
+rc=$?
+if [ "$rc" -ne 0 ]; then
+    write_status error "$before" "" "Listing enabled DNF repositories failed (dnf exit $rc)."
+    exit 1
+fi
+enabled=$(printf '%s\n' "$repo_list" | awk 'NR>1{print $1}')
 if ! printf '%s\n' "$enabled" | grep -qx "$repo"; then
     write_status error "$before" "" "The RUWAC COPR repository is not enabled; run fleet-setup."
     exit 1

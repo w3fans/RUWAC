@@ -38,7 +38,7 @@ if name == 'dnf':
     if args[:1] == ['repolist']:
         print('repo id                     repo name')
         for r in state['repos']: print(r + '   ' + r)
-        sys.exit(0)
+        sys.exit(state.get('repolist_rc', 0))
     if args[:2] == ['copr', '--help']: sys.exit(0)
     if 'copr' in args and 'enable' in args:
         state['repos'].append(os.environ['STUB_REPO']); save(); sys.exit(0)
@@ -157,6 +157,18 @@ class PackageUpdate(unittest.TestCase):
         rc, status = f.update()
         self.assertEqual((rc, status['result'], f.installed()['ruwac']), (1, 'error', '0.4.73-1.fc45'))
 
+    def test_failed_repo_discovery_rejects_empty_and_partial_results(self):
+        for repos in ([], ['fedora', REPO]):
+            with self.subTest(repos=repos):
+                f = self.fixture(repolist_rc=7, check_rc=100, repos=repos)
+                rc, status = f.update()
+                self.assertEqual((rc, status['result'], status['installed']), (1, 'error', '0.4.73-1.fc45'))
+                self.assertIn('Listing enabled DNF repositories failed (dnf exit 7)', status['detail'])
+                self.assertEqual([call for call in f.calls() if call[0] == 'dnf'],
+                                 [['dnf', 'repolist', '--enabled']])
+                self.assertEqual(f.installed()['ruwac'], '0.4.73-1.fc45')
+                self.assertNeverTouchesEngines(f)
+
     def test_queued_offline_system_update_defers_without_calling_dnf(self):
         f = self.fixture(check_rc=100)
         (f.root / 'system-update').symlink_to('/var/lib/system-update')
@@ -214,6 +226,7 @@ class PackageUpdate(unittest.TestCase):
         f = self.fixture(check_rc=100, repos=['fedora', 'updates', LEGACY_REPO])
         rc, status = f.update()
         self.assertEqual((rc, status['result']), (1, 'error'))
+        self.assertIn('COPR repository is not enabled', status['detail'])
         self.assertFalse(any('upgrade' in c for c in f.calls()))
         f = self.fixture(check_rc=100)
         (f.root / 'etc/os-release').write_text('ID=ubuntu\n')
