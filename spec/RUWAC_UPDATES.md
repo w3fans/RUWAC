@@ -1,12 +1,24 @@
 # Fedora installation and automatic updates
 
-COPR provides `ruwac` and `ruwac-desktop` for Fedora 43, 44, 45 and Rawhide on
-x86_64. Enable `zvegelj/ruwac` once with `sudo dnf copr enable zvegelj/ruwac`, then
-install the needed packages with DNF. One source package produces both binaries.
-Use `sudo dnf upgrade --refresh ruwac ruwac-desktop` to check new releases without
-waiting for cached repository metadata to expire. COPR packages use DNF and do
-not include the upstream testing-update timer. Reopen the GUI after updating;
-existing terminal engines and their programs remain running.
+The shared `zvegelj/apps` COPR provides `ruwac` and `ruwac-desktop` for Fedora
+43, 44, 45 and Rawhide on x86_64. See the [Fedora packaging guide](../ruwac/packaging/fedora/README.md)
+to enable it, set its five-minute metadata expiry, or migrate from the older
+dedicated COPR. One source package produces both binaries.
+
+For an existing desktop installation, refresh the repository before upgrading.
+On headless systems, omit `ruwac-desktop`.
+
+```sh
+sudo dnf upgrade --refresh ruwac ruwac-desktop
+ruwac engine status
+```
+
+The supported Fedora COPR installation also offers `ruwac update apply` and
+the equivalent **Updates** action in the desktop. They use the existing Fedora
+package updater. `ruwac --host HOST update apply` requests the same update on
+an authorized SSH endpoint. Reopen the GUI to load its installed version.
+Use `ruwac engine activate` to select the installed engine for new terminals.
+Older terminal engines and their programs remain running while they own work.
 
 Published releases also include source, upstream Fedora 44 x86_64 testing RPMs
 and checked per-user binary bundles. The following system timer instructions
