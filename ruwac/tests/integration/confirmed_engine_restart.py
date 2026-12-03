@@ -123,10 +123,10 @@ def verify(binary, scratch):
         assert panes[0]['pid'] == unaffected['pid'] and not panes[0]['ended']
 
 
-def confirm_from_terminal(binary, socket, env, answer):
+def confirm_from_terminal(args, env, answer):
     master, slave = pty.openpty()
     try:
-        with subprocess.Popen([binary, '--socket', socket, 'engine', 'restart'], env=env,
+        with subprocess.Popen(args, env=env,
                               stdin=slave, stdout=slave, stderr=slave,
                               start_new_session=True) as command:
             try:
@@ -152,13 +152,14 @@ def verify_cli(binary, root):
     with engine(binary, root) as (original, socket):
         opened = session(socket, 'Interactive fixture')
         env = fixture_env(root)
-        refusal = subprocess.run([binary, '--socket', socket, 'engine', 'restart'], env=env,
+        args = [binary, '--socket', socket, 'engine', 'restart']
+        refusal = subprocess.run(args, env=env,
                                  input=b'', capture_output=True, timeout=5)
         assert refusal.returncode and b'interactive terminal' in refusal.stderr
-        confirm_from_terminal(binary, socket, env, '')
+        confirm_from_terminal(args, env, '')
         assert request(socket, 'health')['pid'] == original.pid
         try:
-            confirm_from_terminal(binary, socket, env, f'restart {original.pid}')
+            confirm_from_terminal(args, env, f'restart {original.pid}')
             assert original.wait(timeout=5) == 0
             assert request(socket, 'health')['pid'] != original.pid
             panes = request(socket, 'pane.list', {'session': opened['session']})
