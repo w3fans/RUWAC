@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.3 — 2026-12-03 — Stable source release
+
+- Open the exact saved agent pane from Agents and filter saved terminals by provider, machine or session.
+
 ## v0.6.2 — 2026-12-03 — Stable source release
 
 - Apply Fedora COPR updates from the CLI, over authenticated SSH, or from the desktop Updates menu.
