@@ -1,5 +1,81 @@
 # RUWAC acceptance status
 
+## Published reconciliation for v0.6.9, 2026-12-04
+
+Release v0.6.9, commit `aaf06dde73e6afec3b76d1f324b49e82d25d314b`, passed
+all 19 required development release gates. Quality, privacy and unsuppressed
+advisory checks passed for the stamped source. Release readback verified all
+18 published assets and six attested subjects.
+[Release](https://github.com/w3fans/RUWAC/releases/tag/v0.6.9) ·
+[Stamped source checks](https://github.com/w3fans/RUWAC/actions/runs/47270992158) ·
+[Publication workflow](https://github.com/w3fans/RUWAC/actions/runs/47270992138)
+
+The Agents view discovers recognized foreground agent processes on preserved
+engines and opens their exact panes. Foreground process evidence identifies
+the program and its terminal. Provider activity and approval state remain
+unknown without separate provider evidence.
+[Preserved-engine agent discovery](https://github.com/w3fans/RUWAC/pull/41)
+
+COPR built and published signed CLI and desktop x86_64 RPMs for Fedora 43, 44,
+45 and Rawhide. During the Fedora 45 rollout, a disposable session used the
+new engine while the v0.4.84 engine retained its five live terminals and three
+attached clients. The installed CLI’s `ruwac update check` reported both
+packages current without changing the RPM database. A GTK/Xvfb fixture used
+the signed RPM binaries and a disposable v0.4.84 engine to verify foreground
+agent discovery, exact pane navigation and refusal to open a stale pane target.
+[COPR build](https://copr.fedorainfracloud.org/coprs/zvegelj/apps/build/11433370/)
+
+## Published reconciliation for v0.6.8, 2026-12-04
+
+Release v0.6.8, commit `b2f936208267fa01f379edb603965b6ae15f74de`, passed
+all 19 required development release gates. Quality, privacy and unsuppressed
+advisory checks passed for the stamped source. Earlier sections retain their
+findings for the revisions named there.
+[Release](https://github.com/w3fans/RUWAC/releases/tag/v0.6.8) ·
+[Stamped source checks](https://github.com/w3fans/RUWAC/actions/runs/47256709749) ·
+[Publication workflow](https://github.com/w3fans/RUWAC/actions/runs/47256712226)
+
+COPR built and published signed CLI and desktop x86_64 RPMs for Fedora 43, 44,
+45 and Rawhide. During the Fedora 45 rollout, a disposable terminal used v0.6.8
+and the preserved engine kept its five live terminals. The installed CLI’s
+`ruwac update check` reported both packages current without changing package
+state. A GTK/Xvfb fixture using the signed binaries passed local foreground
+agent discovery, project filtering and refusal to open a stale pane target.
+[COPR build](https://copr.fedorainfracloud.org/coprs/zvegelj/apps/build/11432875/)
+
+Release readback verified all 18 published assets and six attested subjects.
+The portable CLI passed terminal lifecycle checks in Debian 12 and 13 and
+Ubuntu 22.04 and 24.04 userspaces. Native Proxmox installation and the external
+Windows RDP matrix still require acceptance.
+
+### Local terminal typing on signed v0.6.7
+
+The Fedora 45 x86_64 benchmark used signed RUWAC v0.6.7, GNU Screen 5.0.2
+and tmux 3.8 on the same host. Each topology received 120 active ASCII
+keystrokes in each of three trials per scenario. The 20-window scenario
+prepared 5,000 history lines per window first. All 4,320 keystrokes completed.
+Each cell gives the median of the three run-level p50 and p99 values in
+milliseconds. [RUWAC v0.6.7](https://github.com/w3fans/RUWAC/releases/tag/v0.6.7)
+
+| Quiet windows | Direct PTY p50 / p99 | GNU Screen p50 / p99 | tmux p50 / p99 | RUWAC TUI p50 / p99 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 0.15 / 0.22 | 0.28 / 0.87 | 0.38 / 0.74 | 2.08 / 3.48 |
+| 5 | 0.15 / 0.30 | 0.30 / 0.53 | 0.41 / 2.25 | 2.15 / 4.71 |
+| 20 | 0.15 / 0.53 | 0.36 / 0.73 | 0.49 / 1.34 | 2.78 / 4.87 |
+
+These measurements cover local terminal echo timing. Physical input, desktop
+painting and SSH network latency have separate test cases.
+
+### Voice and physical input
+
+The Linux remote voice transport has generated-audio coverage over
+authenticated OpenSSH and PipeWire. Physical microphone and playback, and
+signed-in Codex and Claude Code native voice remain separate acceptance cases.
+The desktop fixtures use generated peers and disposable sessions. Physical
+keyboard, touchpad and clipboard checks are tracked separately.
+[Remote voice](RUWAC_REMOTE_VOICE.md) ·
+[Clipboard and RDP matrix](RUWAC_CLIPBOARD_RDP_TEST_MATRIX.md)
+
 ## Published reconciliation — v0.4.98, 2026-12-01
 
 Release v0.4.98, commit `3148feaf6f0c2d0c8e20bd054c8816e3772a208b`, passed
