@@ -54,7 +54,7 @@ jobs:
         run: |
           printf 'CARGO_HOME=%s/cargo\nCARGO_TARGET_DIR=%s/target\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Install Fedora test tools
-        run: dnf install -y acl git cargo rust rustfmt clippy gcc gcc-c++ pkgconf-pkg-config gtk4-devel libadwaita-devel webkitgtk6.0-devel openssl openssl-devel libssh2-devel sqlite-devel python3 python3-pyyaml python3-pillow tesseract tesseract-langpack-eng screen tmux fzf openssh-server openssh-clients shadow-utils rsync util-linux
+        run: dnf install -y acl git cargo rust rustfmt clippy gcc gcc-c++ pkgconf-pkg-config gtk4-devel libadwaita-devel webkitgtk6.0-devel openssl openssl-devel libssh2-devel sqlite-devel python3 python3-pyyaml python3-pillow tesseract tesseract-langpack-eng screen tmux fzf openssh-server openssh-clients shadow-utils rsync util-linux xorg-x11-server-Xvfb xorg-x11-xauth xdotool dbus-daemon
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
@@ -146,6 +146,11 @@ jobs:
           runuser -u generated-ssh-test -- python3 ruwac/tests/integration/ssh_recovery_identity.py --driver "$CARGO_TARGET_DIR/debug/examples/files-fixture" --evidence "$RUNNER_TEMP/ssh-jump-evidence"
           cargo build --locked --manifest-path ruwac/Cargo.toml
           runuser -u generated-ssh-test -- python3 ruwac/tests/integration/agent_session.py --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$RUNNER_TEMP/ssh-jump-evidence" --run-owned-fixture
+      - name: Confirmed engine restart in isolated CLI, GTK and SSH sessions
+        run: |
+          timeout 110s runuser -u generated-ssh-test -- python3 ruwac/tests/integration/confirmed_engine_restart.py --binary "$CARGO_TARGET_DIR/debug/ruwac"
+          timeout 110s runuser -u generated-ssh-test -- dbus-run-session -- xvfb-run -a python3 ruwac/tests/integration/native_confirmed_restart.py --binary "$CARGO_TARGET_DIR/debug/ruwac" --desktop "$CARGO_TARGET_DIR/debug/ruwac-desktop"
+          timeout 110s runuser -u generated-ssh-test -- python3 ruwac/tests/integration/ssh_confirmed_restart.py --binary "$CARGO_TARGET_DIR/debug/ruwac"
       - name: Real remote voice launch and authenticated forwarding regressions
         run: |
           evidence="$RUNNER_TEMP/voice-evidence"

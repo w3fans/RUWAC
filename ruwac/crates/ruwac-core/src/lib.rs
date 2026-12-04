@@ -3,11 +3,14 @@ mod jobs;
 mod layout;
 mod paste;
 mod recovery;
+mod restart;
 mod sizing;
 mod viewer;
 use layout::{Layout, Rect};
 pub use recovery::Store;
-use ruwac_protocol::{Error, Request, Result, checked_text, id, target, text};
+use ruwac_protocol::{
+    Error, RESTART_PREVIEW, Request, Result, STOP_CONFIRMED, checked_text, id, target, text,
+};
 use ruwac_pty::Pty;
 use ruwac_term::Terminal;
 use serde_json::{Value, json};
@@ -141,6 +144,7 @@ struct State {
     checkpoint_revision: u64,
     checkpoint_pending: bool,
     checkpoint_error: Option<String>,
+    restart: Option<restart::Preview>,
     size_nonce: String,
 }
 pub fn start() -> Handle {
@@ -167,6 +171,7 @@ pub fn start_with_store(store: Option<Store>) -> std::io::Result<Handle> {
         checkpoint_revision: 0,
         checkpoint_pending: false,
         checkpoint_error: None,
+        restart: None,
         size_nonce: id("sizing"),
     };
     s.restore()?;
@@ -190,6 +195,7 @@ pub fn start_with_store(store: Option<Store>) -> std::io::Result<Handle> {
                         r.method.as_str(),
                         "daemon.stopIfIdle" | "daemon.stopIfEmpty"
                     );
+                    let confirmed_stop = r.method == STOP_CONFIRMED && control;
                     let busy = if safe_stop && control {
                         s.busy_for_stop(&c).or_else(|| {
                             if r.method != "daemon.stopIfEmpty" {
@@ -205,7 +211,11 @@ pub fn start_with_store(store: Option<Store>) -> std::io::Result<Handle> {
                     } else {
                         None
                     };
-                    let answer = if let Some(busy) = busy {
+                    let answer = if r.method == RESTART_PREVIEW && control {
+                        s.restart_preview(&r.params, &c)
+                    } else if confirmed_stop {
+                        s.stop_confirmed(&r.params, &c, &reply).await
+                    } else if let Some(busy) = busy {
                         Err(busy)
                     } else if matches!(
                         r.method.as_str(),
@@ -229,16 +239,19 @@ pub fn start_with_store(store: Option<Store>) -> std::io::Result<Handle> {
                     } else {
                         s.call(&r, &c)
                     };
-                    let stop = (safe_stop || r.method == "daemon.stop") && answer.is_ok();
+                    let stop = (confirmed_stop || safe_stop || r.method == "daemon.stop")
+                        && answer.is_ok();
                     let retained_cleanup = r.method == "pane.close"
                         && answer.as_ref().is_ok_and(|value| value["retained"] == true);
-                    let _ = reply.send(answer);
+                    let replied = reply.send(answer).is_ok();
                     if !retained_cleanup
                         && !matches!(
                             r.method.as_str(),
                             "health"
                                 | "daemon.checkpoint"
                                 | "daemon.stopIfEmpty"
+                                | RESTART_PREVIEW
+                                | STOP_CONFIRMED
                                 | "version"
                                 | "capabilities"
                                 | "schema"
@@ -264,7 +277,7 @@ pub fn start_with_store(store: Option<Store>) -> std::io::Result<Handle> {
                         s.revision += 1;
                         let _ = rev.send(s.revision);
                     }
-                    if stop {
+                    if stop && (!confirmed_stop || replied) {
                         break;
                     }
                 }
@@ -306,6 +319,7 @@ pub fn start_with_store(store: Option<Store>) -> std::io::Result<Handle> {
                     }
                 }
                 Message::Disconnect(c) => {
+                    s.abandon_restart(&c);
                     s.release_sizing(&c);
                     s.histories.retain(|_, pin| pin.owner != c);
                     if let Some(c) = s.clients.remove(&c) {
@@ -407,6 +421,8 @@ impl State {
                     | "daemon.stop"
                     | "daemon.stopIfIdle"
                     | "daemon.stopIfEmpty"
+                    | RESTART_PREVIEW
+                    | STOP_CONFIRMED
                     | "daemon.checkpoint"
             ) || (r.method == "pane.history" && r.params.get("snapshot").is_some())
             {
@@ -760,18 +776,17 @@ impl State {
                 json!({"name":"ruwac","implementation":"spike","package":env!("CARGO_PKG_VERSION"),"protocol":0}),
             ),
             "capabilities" => Ok(
-                json!({"terminal_size_limits":ruwac_protocol::TerminalLimits::CURRENT,"max_render_response_bytes":ruwac_protocol::MAX_RENDER_FRAME,"render_cell_encodings":["palette-v1"],"job_metadata":true,"job_metadata_no_argv":true,"structured_agent_state":false,"recovery":self.store.is_some(),"primary_buffer_history":true,"extended_terminal_styles":true,"kitty_keyboard_input":false,"history_checkpoints":"private canonical active and hidden primary tail, 50000 lines or 512 KiB per pane; processes restore ended","desktop_clipboard":false,"program_clipboard_offers":1,"primary":false,"graphics":false,"image_attachment":true,"image_attachment_adapters":["codex draft path"],"image_attachment_submits":false,"ssh_transport":"authenticated OpenSSH through CLI --host","shared_focus":false,"independent_client_focus":true,"non_sizing_viewer":1,"controller_owned_sizing":1,"pane_divider_cells":true,"client_zoom":true,"atomic_paste":true,"safe_stop":"daemon.stopIfIdle","max_paste_bytes":paste::MAX_BYTES,"pty_sizing":"legacy_minimum: minimum sizing attachments; controller_owned: canonical grid and explicit connection lease; viewers never vote","split":"persistent horizontal/vertical tree, sixteen panes","capture_limit":2000,"capture_formats":["plain","ansi"],"ansi_capture_max_bytes":65536,"history_page_limit":500,"history_style_encoding":"runs-v1","scrollback_default":50000,"max_text_bytes":ruwac_protocol::MAX_TEXT}),
+                json!({"terminal_size_limits":ruwac_protocol::TerminalLimits::CURRENT,"max_render_response_bytes":ruwac_protocol::MAX_RENDER_FRAME,"render_cell_encodings":["palette-v1"],"job_metadata":true,"job_metadata_no_argv":true,"structured_agent_state":false,"recovery":self.store.is_some(),"primary_buffer_history":true,"extended_terminal_styles":true,"kitty_keyboard_input":false,"history_checkpoints":"private canonical active and hidden primary tail, 50000 lines or 512 KiB per pane; processes restore ended","desktop_clipboard":false,"program_clipboard_offers":1,"primary":false,"graphics":false,"image_attachment":true,"image_attachment_adapters":["codex draft path"],"image_attachment_submits":false,"ssh_transport":"authenticated OpenSSH through CLI --host","shared_focus":false,"independent_client_focus":true,"non_sizing_viewer":1,"controller_owned_sizing":1,"pane_divider_cells":true,"client_zoom":true,"atomic_paste":true,"safe_stop":"daemon.stopIfIdle","confirmed_restart":self.store.is_some(),"max_paste_bytes":paste::MAX_BYTES,"pty_sizing":"legacy_minimum: minimum sizing attachments; controller_owned: canonical grid and explicit connection lease; viewers never vote","split":"persistent horizontal/vertical tree, sixteen panes","capture_limit":2000,"capture_formats":["plain","ansi"],"ansi_capture_max_bytes":65536,"history_page_limit":500,"history_style_encoding":"runs-v1","scrollback_default":50000,"max_text_bytes":ruwac_protocol::MAX_TEXT}),
             ),
             "schema" => Ok(schema()),
             "describe" => Ok(
                 json!({"protocol":0,"native_describe":true,"schema":schema(),"capabilities":self.dispatch("capabilities",v,client)?,"version":self.dispatch("version",v,client)?,"transport":{"local":"same-UID authenticated Unix socket","remote":"OpenSSH --host, explicit targets, verified host key","gui":"independent optional service; not owned by the headless daemon"}}),
             ),
-            "daemon.stop" | "daemon.stopIfIdle" | "daemon.stopIfEmpty" | "daemon.checkpoint" => {
-                Err(Error::new(
-                    "INVALID_PARAMS",
-                    "checkpoint/stop require object parameters and no idempotency key",
-                ))
-            }
+            "daemon.stop" | "daemon.stopIfIdle" | "daemon.stopIfEmpty" | "daemon.checkpoint"
+            | RESTART_PREVIEW | STOP_CONFIRMED => Err(Error::new(
+                "INVALID_PARAMS",
+                "checkpoint/stop require object parameters and no idempotency key",
+            )),
             "session.create" => {
                 if self.sessions.len() >= 64 {
                     return Err(Error::new("LIMIT", "maximum 64 sessions"));
@@ -1596,7 +1611,7 @@ impl State {
     }
 }
 pub fn schema() -> Value {
-    json!({"protocol":0,"framing":"u32 big-endian byte length + UTF-8 JSON","max_frame_bytes":ruwac_protocol::MAX_FRAME,"max_render_response_bytes":ruwac_protocol::MAX_RENDER_FRAME,"terminal_size_limits":ruwac_protocol::TerminalLimits::CURRENT,"methods":["job.list","job.query","agent.probe","health","version","capabilities","schema","describe","session.create","session.list","session.attach","session.detach","session.size","session.sizeClaim","session.sizeRelease","window.create","window.list","window.rename","window.select","window.cycle","window.previous","pane.create","pane.layout","pane.history","pane.history.freeze","pane.history.release","pane.close","pane.list","pane.select","pane.attachImage","pane.sendText","pane.sendKey","pane.capture","pane.wait","pane.selection","pane.clipboard","pane.selectionReply","buffer.set","buffer.get","buffer.paste","client.resize","client.render","client.input","client.paste","events.subscribe","daemon.checkpoint","daemon.stop","daemon.stopIfIdle","daemon.stopIfEmpty"],"targets":{"session":"session_ + 32 hex","window":"window_ + 32 hex","pane":"pane_ + 32 hex"},"request":{"version":0,"id":"JSON request correlation value","method":"method name","params":"object","idempotency_key":"optional 1..128 byte daemon-lifetime key"}})
+    json!({"protocol":0,"framing":"u32 big-endian byte length + UTF-8 JSON","max_frame_bytes":ruwac_protocol::MAX_FRAME,"max_render_response_bytes":ruwac_protocol::MAX_RENDER_FRAME,"terminal_size_limits":ruwac_protocol::TerminalLimits::CURRENT,"methods":["job.list","job.query","agent.probe","health","version","capabilities","schema","describe","session.create","session.list","session.attach","session.detach","session.size","session.sizeClaim","session.sizeRelease","window.create","window.list","window.rename","window.select","window.cycle","window.previous","pane.create","pane.layout","pane.history","pane.history.freeze","pane.history.release","pane.close","pane.list","pane.select","pane.attachImage","pane.sendText","pane.sendKey","pane.capture","pane.wait","pane.selection","pane.clipboard","pane.selectionReply","buffer.set","buffer.get","buffer.paste","client.resize","client.render","client.input","client.paste","events.subscribe","daemon.checkpoint","daemon.stop","daemon.stopIfIdle","daemon.stopIfEmpty",RESTART_PREVIEW,STOP_CONFIRMED],"targets":{"session":"session_ + 32 hex","window":"window_ + 32 hex","pane":"pane_ + 32 hex"},"request":{"version":0,"id":"JSON request correlation value","method":"method name","params":"object","idempotency_key":"optional 1..128 byte daemon-lifetime key"}})
 }
 
 fn primary_buffer(v: &Value) -> std::result::Result<bool, Error> {
