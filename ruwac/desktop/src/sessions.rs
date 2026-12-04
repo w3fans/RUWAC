@@ -313,7 +313,7 @@ fn add_agent_row(rows: &gtk::Box, search: &gtk::SearchEntry, button: &gtk::Butto
 }
 
 #[derive(Debug, PartialEq, Eq)]
-struct ObservedAgent<'a> {
+pub(crate) struct ObservedAgent<'a> {
     process: &'a str,
     session: &'a str,
     window: &'a str,
@@ -324,7 +324,7 @@ struct ObservedAgent<'a> {
 }
 
 impl<'a> ObservedAgent<'a> {
-    fn from_job(job: &'a Value) -> Option<Self> {
+    pub(crate) fn from_job(job: &'a Value) -> Option<Self> {
         if job["phase"] != "running" {
             return None;
         }
@@ -342,21 +342,52 @@ impl<'a> ObservedAgent<'a> {
             started_ms: job["started_ms"].as_u64()?,
         })
     }
+
+    pub(crate) fn fingerprint(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let identity = json!([
+            self.process,
+            self.session,
+            self.window,
+            self.pane,
+            self.pty_pid,
+            self.foreground_pid,
+            self.started_ms
+        ]);
+        format!("{:x}", Sha256::digest(identity.to_string()))
+    }
 }
 
-fn observed_agent_button(
-    job: Value,
-    tabs: adw::TabView,
-    views: Rc<RefCell<Vec<Rc<View>>>>,
-    socket: PathBuf,
-    broker: Broker,
-    status: gtk::Label,
-) -> Option<gtk::Button> {
-    let target = ObservedAgent::from_job(&job)?;
+pub(crate) fn observed_agent_for_window(
+    rpc: &mut Rpc,
+    pane: &str,
+    daemon: &str,
+    fingerprint: &str,
+) -> std::io::Result<(String, String, String, u32)> {
+    if rpc.daemon_identity()? != daemon {
+        return Err(std::io::Error::other("The selected engine changed"));
+    }
+    let job = rpc.call("job.query", json!({"pane":pane}))?;
+    let target = ObservedAgent::from_job(&job)
+        .filter(|target| target.pane == pane && target.fingerprint() == fingerprint)
+        .ok_or_else(|| std::io::Error::other("The selected foreground process changed"))?;
+    Ok((
+        target.session.to_owned(),
+        target.window.to_owned(),
+        target.pane.to_owned(),
+        target.pty_pid,
+    ))
+}
+
+fn observed_agent_row(job: &Value, engine: Option<&str>) -> Option<gtk::Button> {
+    let target = ObservedAgent::from_job(job)?;
     let host = job["host"].as_str().unwrap_or("Local terminal");
     let name = job["session_name"].as_str().unwrap_or("Terminal");
     let window = job["window_name"].as_str().unwrap_or("Window");
-    let title = format!("{} · {host} · {name} / {window}", target.process);
+    let mut title = format!("{} · {host} · {name} / {window}", target.process);
+    if let Some(version) = engine {
+        title.push_str(&format!(" · Engine {version}"));
+    }
     let mut details = format!(
         "Foreground PID {} · Agent state unknown",
         target.foreground_pid
@@ -370,7 +401,18 @@ fn observed_agent_button(
     if let Some(cwd) = job["foreground"]["cwd"].as_str() {
         details.push_str(&format!(" · {cwd}"));
     }
-    let button = agent_menu_button(target.pane, &title, &details);
+    Some(agent_menu_button(target.pane, &title, &details))
+}
+
+fn observed_agent_button(
+    job: Value,
+    tabs: adw::TabView,
+    views: Rc<RefCell<Vec<Rc<View>>>>,
+    socket: PathBuf,
+    broker: Broker,
+    status: gtk::Label,
+) -> Option<gtk::Button> {
+    let button = observed_agent_row(&job, None)?;
     let status = status.downgrade();
     let job = Rc::new(job);
     button.connect_clicked(move |button| {
@@ -595,24 +637,33 @@ fn list_preserved_agents(
             _ => (Vec::new(), true),
         };
         for agent in agents {
-            let Some(target) = agent.target() else {
+            let target = agent.target();
+            let button = if let Some(target) = &target {
+                let session = agent.job["session_name"]
+                    .as_str()
+                    .unwrap_or("Saved terminal");
+                let title = match agent.job["window_name"].as_str() {
+                    Some(window) => format!("{session} / {window} · Engine {}", agent.version),
+                    None => format!("{session} · Engine {}", agent.version),
+                };
+                let activity = agent_terminal_activity(target, Some(&agent.job), true);
+                agent_button(target, &title, &activity)
+            } else if let Some(button) = agent
+                .entry
+                .is_none()
+                .then(|| observed_agent_row(&agent.job, Some(&agent.version)))
+                .flatten()
+            {
+                button
+            } else {
                 continue;
             };
-            let session = agent.job["session_name"]
-                .as_str()
-                .unwrap_or("Saved terminal");
-            let title = match agent.job["window_name"].as_str() {
-                Some(window) => format!("{session} / {window} · Engine {}", agent.version),
-                None => format!("{session} · Engine {}", agent.version),
-            };
-            let activity = agent_terminal_activity(&target, Some(&agent.job), true);
-            let button = agent_button(&target, &title, &activity);
             let weak_status = status.downgrade();
             button.connect_clicked(move |button| {
                 let Some(status) = weak_status.upgrade() else {
                     return;
                 };
-                if agent.target().as_ref() != Some(&target) {
+                if agent.target() != target {
                     status.set_text("Saved agent changed. Reopen this menu to refresh it.");
                     return;
                 }
@@ -620,21 +671,22 @@ fn list_preserved_agents(
                 crate::updates::open_preserved_agent(button, &agent, move |result| {
                     if let Some(status) = weak_status.upgrade() {
                         match result {
-                            Ok(()) => status
-                                .set_text("Opening the saved terminal in its engine’s window…"),
-                            Err(error) => status
-                                .set_text(&format!("Unable to open the saved terminal: {error}")),
+                            Ok(()) => {
+                                status.set_text("Opening the terminal in its engine’s window…")
+                            }
+                            Err(error) => {
+                                status.set_text(&format!("Unable to open the terminal: {error}"))
+                            }
                         }
                     }
                 });
             });
             add_agent_row(&rows, &search, &button);
-            status.set_text("Choose a saved agent terminal");
+            status.set_text("Choose an agent terminal");
         }
         if incomplete {
-            let note = gtk::Label::new(Some(
-                "Some saved terminals on other engines could not be checked",
-            ));
+            let note =
+                gtk::Label::new(Some("Some terminals on other engines could not be checked"));
             note.set_xalign(0.0);
             note.set_wrap(true);
             note.add_css_class("dim-label");
@@ -662,7 +714,12 @@ mod agent_menu_tests {
         let mut current = job.clone();
         current["foreground"]["cwd"] = json!("/project/subdir");
         assert_eq!(ObservedAgent::from_job(&current), Some(original));
+        let fingerprint = ObservedAgent::from_job(&current).unwrap().fingerprint();
         current["foreground"]["pid"] = json!(5);
+        assert_ne!(
+            ObservedAgent::from_job(&current).unwrap().fingerprint(),
+            fingerprint
+        );
         assert_ne!(
             ObservedAgent::from_job(&current),
             ObservedAgent::from_job(&job)

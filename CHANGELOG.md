@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.9 — 2026-12-04 — Stable source release
+
+- Find foreground agents on engines preserved during updates and open their exact terminal pane.
+
 ## v0.6.8 — 2026-12-04 — Stable source release
 
 - Find Codex, Claude Code and Kimi foreground processes started directly in the current engine’s terminals from the Agents menu.
