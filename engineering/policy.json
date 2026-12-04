@@ -438,6 +438,8 @@
       "references": [
         "ruwac/tests/integration/agent_session.py",
         "ruwac/tests/integration/engine_session_lookup.py",
+        "ruwac/tests/integration/native_observed_agent.py",
+        "ruwac/tests/integration/native_observed_preserved_agent.py",
         "ruwac/tests/integration/test_agent_bootstrap.py"
       ],
       "status": "partial",
