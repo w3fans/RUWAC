@@ -531,7 +531,12 @@ connect. No RDP endpoint is required. OpenSSH supplies unspecified user, port an
 keys; configure them later in Machines → Edit. Category choices include existing
 group paths and allow a new path. **Copy machine…** is at the top of its editor.
 
-Fedora 44 updates: use Main menu → Updates or `ruwac update --check` and `ruwac update --install`. Automatic checks announce newer stable GitHub releases; per-user installations support source builds or explicitly selected testing bundles, retaining active sessions and the previous version. Bundle updates require `gh` to verify signed build provenance before installation. System installations use the release RPMs and DNF. See [prerequisites, bootstrap and rollback](spec/RUWAC_UPDATES.md).
+On Fedora COPR installations, use **Updates** or run `ruwac update check` and
+`ruwac update apply`. Per-user installations use `ruwac update --check` and
+`ruwac update --install`. They can update from source or from explicitly selected
+testing bundles. Testing bundle updates require `gh` to verify signed build
+provenance. Both update paths preserve running sessions.
+[Update setup and rollback](spec/RUWAC_UPDATES.md)
 
 The native Files view supports SFTP and verified staged rsync copies of files and folders. See [SSH file transfers](spec/RUWAC_FILES.md) for authentication, replacement and cancellation behavior.
 
