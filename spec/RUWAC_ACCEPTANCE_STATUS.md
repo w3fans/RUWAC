@@ -1,5 +1,65 @@
 # RUWAC acceptance status
 
+## Published reconciliation for v0.6.12, 2026-12-04
+
+Release v0.6.12, commit `53943b7295dc761c5c4e664a57dd65162707f060`,
+passed the development release checks. Publication readback verified 18
+assets and six attested subjects. The signed CLI and desktop RPMs passed
+repository and package verification on Fedora 43, 44, 45 and Rawhide x86_64.
+The portable CLI passed installation and smoke checks in Debian 12/13 and
+Ubuntu 22.04/24.04 userspaces. A native Proxmox installation remains pending.
+[Release](https://github.com/w3fans/RUWAC/releases/tag/v0.6.12) ·
+[Stamped source checks](https://github.com/w3fans/RUWAC/actions/runs/47326448382) ·
+[COPR build](https://copr.fedorainfracloud.org/coprs/zvegelj/apps/build/11434296/)
+
+With the signed Fedora 45 CLI, an authenticated OpenSSH fixture terminated
+the local attachment while leaving its outer terminal open. The SSH
+transport exited, terminal settings were restored, and a fresh attachment
+reached the same remote PTY processes.
+[SSH attachment change](https://github.com/w3fans/RUWAC/pull/45)
+
+The Fedora 45 rollout started new work on v0.6.12 and preserved older
+engines with live sessions. In an isolated Mutter test, both
+`ruwac engine gui` and **Updates → Open updated engine** opened the installed
+version from a current desktop attached to an older v0.4.84 engine. Both
+paths preserved the old engine socket, PTY PID and saved workspace.
+
+The signed desktop passed two-way audio forwarding over authenticated
+loopback SSH using generated stereo audio and isolated Linux audio graphs.
+The test also checked disconnect cleanup and device loss. Physical
+microphone and speaker checks and signed-in Codex and Claude Code voice
+acceptance remain pending. The [clipboard and RDP matrix](RUWAC_CLIPBOARD_RDP_TEST_MATRIX.md)
+tracks physical input and external desktop testing separately.
+
+Incoming Unicode clipboard text on the affected GNOME Remote Desktop
+configuration remains tracked upstream. The same escape sequences
+were reproduced with stock Fedora FreeRDP.
+[RUWAC issue #13](https://github.com/w3fans/RUWAC/issues/13)
+
+### Local terminal typing on signed v0.6.12
+
+The [typing benchmark](../ruwac/tests/benchmarks/typing_latency.py) ran the
+signed CLI on a six-vCPU Fedora 45 x86_64 VM alongside GNU Screen 5.0.2 and
+tmux 3.8. Each path received 120 ASCII keystrokes in each of three trials per
+scenario. The 20-window scenario preloaded 5,000 lines per window. All
+4,320 keystrokes completed. Each cell gives the median of the three run-level
+p50 and p99 values in milliseconds.
+
+| Quiet windows | Direct PTY p50 / p99 | GNU Screen p50 / p99 | tmux p50 / p99 | RUWAC TUI p50 / p99 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.14 / 0.23 | 0.28 / 0.44 | 0.38 / 0.79 | 2.04 / 2.67 |
+| 5 | 0.15 / 0.21 | 0.30 / 0.41 | 0.40 / 0.81 | 2.12 / 2.73 |
+| 20 | 0.14 / 0.20 | 0.36 / 0.47 | 0.48 / 1.26 | 2.52 / 3.44 |
+
+Median RUWAC daemon RSS was 6.7, 8.3 and 317.9 MiB respectively. The
+655.8 MiB peak includes all four test paths and the history prefill. The
+test measures local terminal echo. Physical input, desktop painting,
+SSH network delay and RDP are outside its scope.
+
+Use this release as the baseline for reproducing defects and measuring
+regressions. Keep the platform and physical acceptance gaps visible when
+qualifying later changes.
+
 ## Published reconciliation for v0.6.11, 2026-12-04
 
 Release v0.6.11, commit `48b81e6ff21dc5970730c58a4d1e8dfecf3d0ac7`,
