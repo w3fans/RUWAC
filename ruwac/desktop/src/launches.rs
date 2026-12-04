@@ -346,13 +346,15 @@ pub fn agent_target_current(target: &AgentTarget) -> bool {
 pub struct PreservedAgent {
     pub socket: PathBuf,
     pub version: String,
-    pub entry: Entry,
+    pub daemon: String,
+    pub entry: Option<Entry>,
     pub job: Value,
 }
 
 impl PreservedAgent {
     pub fn target(&self) -> Option<AgentTarget> {
-        agent_target(&self.entry, profile(&self.entry)?.name)
+        let entry = self.entry.as_ref()?;
+        agent_target(entry, profile(entry)?.name)
     }
 }
 
@@ -386,31 +388,31 @@ pub fn preserved_agents(own: &Path) -> Result<(Vec<PreservedAgent>, bool), Strin
         let result = (|| -> io::Result<_> {
             let mut rpc = Rpc::connect(&socket)?;
             let daemon = rpc.daemon_identity()?;
-            let catalog = match Catalog::existing(&root, &daemon) {
-                Ok(catalog) => catalog,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            let entries = match Catalog::existing(&root, &daemon) {
+                Ok(catalog) => catalog.list()?,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
                 Err(error) => return Err(error),
             };
-            let entries = catalog.list()?;
-            if !entries
+            let saved = entries
                 .iter()
-                .any(|entry| entry.recipe.provider().is_some())
-            {
-                return Ok(Vec::new());
-            }
+                .filter(|entry| entry.recipe.provider().is_some())
+                .map(|entry| (entry.pane.as_str(), entry))
+                .collect::<HashMap<_, _>>();
             let jobs = crate::jobs::fetch_with(|method, params| rpc.call(method, params))?;
-            Ok(entries
+            Ok(jobs
                 .into_iter()
-                .filter_map(|entry| {
-                    entry.recipe.provider()?;
-                    let job = jobs
-                        .iter()
-                        .find(|job| saved_agent_running(&entry, job))?
-                        .clone();
+                .filter_map(|job| {
+                    let entry = saved.get(job["id"].as_str()?).copied();
+                    match entry {
+                        Some(entry) if saved_agent_running(entry, &job) => (),
+                        None if crate::sessions::ObservedAgent::from_job(&job).is_some() => (),
+                        _ => return None,
+                    }
                     Some(PreservedAgent {
                         socket: socket.clone(),
                         version: engine["version"].as_str().unwrap_or("unknown").into(),
-                        entry,
+                        daemon: daemon.clone(),
+                        entry: entry.cloned(),
                         job,
                     })
                 })
@@ -422,12 +424,15 @@ pub fn preserved_agents(own: &Path) -> Result<(Vec<PreservedAgent>, bool), Strin
         }
     }
     agents.sort_by(|a, b| {
-        (&a.socket, &a.entry.session, &a.entry.window, &a.entry.pane).cmp(&(
-            &b.socket,
-            &b.entry.session,
-            &b.entry.window,
-            &b.entry.pane,
-        ))
+        fn order(agent: &PreservedAgent) -> (&Path, Option<&str>, Option<&str>, Option<&str>) {
+            (
+                &agent.socket,
+                agent.job["session"].as_str(),
+                agent.job["window"].as_str(),
+                agent.job["id"].as_str(),
+            )
+        }
+        order(a).cmp(&order(b))
     });
     Ok((agents, incomplete))
 }

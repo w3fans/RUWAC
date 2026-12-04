@@ -364,6 +364,12 @@ engine, its row shows the engine version and opens a separate window connected
 to that engine. Opening it preserves the agent and the other clients’ active
 panes. Use **Updates** to see installed and running engine versions.
 
+The Agents menu also lists local terminals whose foreground process is named
+`codex`, `claude` or `kimi`. Search by provider, machine, session or the
+observed working directory. RUWAC checks that the process is still in the same
+pane before opening it. The entry reports terminal activity, with the agent’s
+provider state shown as unknown.
+
 Changed or deleted connection identities refuse image delivery and require
 opening the current bookmark. Restoring launch metadata never starts a session
 or an agent. Older sessions without launch metadata remain available through
@@ -526,7 +532,12 @@ connect. No RDP endpoint is required. OpenSSH supplies unspecified user, port an
 keys; configure them later in Machines → Edit. Category choices include existing
 group paths and allow a new path. **Copy machine…** is at the top of its editor.
 
-Fedora 44 updates: use Main menu → Updates or `ruwac update --check` and `ruwac update --install`. Automatic checks announce newer stable GitHub releases; per-user installations support source builds or explicitly selected testing bundles, retaining active sessions and the previous version. Bundle updates require `gh` to verify signed build provenance before installation. System installations use the release RPMs and DNF. See [prerequisites, bootstrap and rollback](spec/RUWAC_UPDATES.md).
+On Fedora COPR installations, use **Updates** or run `ruwac update check` and
+`ruwac update apply`. Per-user installations use `ruwac update --check` and
+`ruwac update --install`. They can update from source or from explicitly selected
+testing bundles. Testing bundle updates require `gh` to verify signed build
+provenance. Both update paths preserve running sessions.
+[Update setup and rollback](spec/RUWAC_UPDATES.md)
 
 The native Files view supports SFTP and verified staged rsync copies of files and folders. See [SSH file transfers](spec/RUWAC_FILES.md) for authentication, replacement and cancellation behavior.
 
