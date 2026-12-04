@@ -1,5 +1,37 @@
 # RUWAC acceptance status
 
+## Published reconciliation for v0.6.10, 2026-12-04
+
+Release v0.6.10, commit `f9134553225280eb03dd7276a07c0bca324c4732`,
+keeps `ruwac update --help` and the read-only status aliases out of the
+Fedora package transaction path. Release readback verified 18 published
+assets and six attested subjects. The signed Fedora 45 rollout preserved
+the older live engine and routed a disposable session to v0.6.10. The
+installed `ruwac update check` confirmed both packages were current with
+the installed package records unchanged.
+[Release](https://github.com/w3fans/RUWAC/releases/tag/v0.6.10) ·
+[Stamped source checks](https://github.com/w3fans/RUWAC/actions/runs/47284263873) ·
+[COPR build for Fedora 43, 44, 45 and Rawhide](https://copr.fedorainfracloud.org/coprs/zvegelj/apps/build/11433558/)
+
+### One-hour authenticated SSH terminal test
+
+The test used the signed Fedora 45 x86_64 CLI with SHA-256
+`6ce6393215c301edddffb23476afc3381243ed2b93b85623e65ffdd9d451445c`.
+It ran on Linux 7.3.4 with OpenSSH 10.6p1, using generated terminals over
+two isolated loopback SSH servers. It exercised 20 windows, four producing
+sustained output, and eight concurrent SSH attachments. Over 3,600 seconds
+it verified 484 exact input transactions,
+including Unicode, through 120 abrupt transport drops and 120 graceful
+detach-and-reattach operations. All 20 pane processes retained their
+identities. Both engines returned to 52 open descriptors after the clients
+detached.
+
+The test wrote its passing result after both engines stopped. Its shell
+launcher then exited with an error. A short repeat with the corrected
+launcher passed and exited successfully, and cleanup was verified for both
+runs. This covers authenticated OpenSSH transport and persistent PTYs.
+External network conditions, physical input and RDP remain separate cases.
+
 ## Published reconciliation for v0.6.9, 2026-12-04
 
 Release v0.6.9, commit `aaf06dde73e6afec3b76d1f324b49e82d25d314b`, passed
