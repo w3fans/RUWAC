@@ -151,6 +151,11 @@ pub fn fixture(window: &adw::ApplicationWindow, q: &serde_json::Value) -> serde_
                     e.set_text(value);
                 }
             }
+            if let Some(search) = w.downcast_ref::<gtk::SearchEntry>() {
+                if let Some(value) = q["fields"][w.widget_name().as_str()].as_str() {
+                    search.set_text(value);
+                }
+            }
             if let Some(d) = w.downcast_ref::<gtk::DropDown>() {
                 if let Some(value) = q["fields"][w.widget_name().as_str()].as_u64() {
                     d.set_selected(value as u32);
@@ -184,7 +189,7 @@ pub fn fixture(window: &adw::ApplicationWindow, q: &serde_json::Value) -> serde_
                 }
             }
             if w.widget_name().starts_with("saved-host-")
-                || w.widget_name() == "agent-session"
+                || w.widget_name().starts_with("agent-session")
                 || w.widget_name().starts_with("machine-")
                 || w.widget_name().starts_with("ssh-")
                 || w.widget_name() == "terminal-host-menu"
