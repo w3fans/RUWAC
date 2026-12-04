@@ -63,6 +63,33 @@ focus revocation, terminal process continuity, and fresh consent after
 workspace restoration and reconnect. Signed-in voice and physical devices
 still require acceptance.
 
+### Physical microphone and signed-in checks
+
+1. On the Linux desktop, select the microphone and speakers you want RUWAC to
+   use in system Sound settings. In RUWAC, open **Open remote agent…**, choose
+   the SSH machine and agent, and select **Enable audio controls in a separate
+   agent session**. Use a disposable agent session for this check.
+2. In its terminal, click **Share microphone and speakers**. Wait for
+   **Microphone and speakers shared** before starting the agent’s voice mode.
+3. In a signed-in Codex CLI session that offers voice, enter `/voice` or press
+   `F8`. Speak a short phrase and ask Codex to repeat it. Check that Codex
+   understood the phrase and that you heard the reply on the selected speakers.
+   Enter `/voice stop` to end the conversation.
+   [Codex voice controls](https://learn.chatgpt.com/docs/developer-commands?surface=cli#talk-to-codex-with-voice)
+4. In a separate Claude Code test, use an account signed in to Claude.ai and try
+   `/voice hold`. If it starts, hold the configured push-to-talk key and check
+   the draft before sending it. Record the exact message if Claude Code refuses
+   dictation. Anthropic documents a local microphone requirement and excludes SSH
+   sessions from supported dictation.
+   [Claude Code voice requirements](https://code.claude.com/docs/en/voice-dictation#requirements)
+5. Verify that **Stop sharing audio** ends sharing. Start sharing again and
+   switch tabs. Returning to the original tab should leave sharing off until
+   you opt in again. Repeat after reconnecting the disposable SSH terminal and
+   verify that the same agent session remains available.
+
+Record the RUWAC and agent versions, the device types, and the result of each
+check. Keep spoken content and account information out of test evidence.
+
 ## Android, iOS and macOS handoff
 
 Implement the session and audio ownership rules above using the platform’s
