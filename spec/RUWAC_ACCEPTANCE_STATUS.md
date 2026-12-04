@@ -1,5 +1,33 @@
 # RUWAC acceptance status
 
+## Published reconciliation for v0.6.11, 2026-12-04
+
+Release v0.6.11, commit `48b81e6ff21dc5970730c58a4d1e8dfecf3d0ac7`,
+passed the 19 development release gates and exact-source quality, privacy
+and advisory checks. Release readback verified 18 assets and six attested
+subjects. Both Fedora testing RPMs and the per-user bundle direct readers
+to the advisory results for their exact source commit.
+[Release](https://github.com/w3fans/RUWAC/releases/tag/v0.6.11) ·
+[Stamped source checks](https://github.com/w3fans/RUWAC/actions/runs/47306591722)
+
+The signed CLI and desktop RPMs passed repository and package verification
+on Fedora 43, 44, 45 and Rawhide x86_64. During the Fedora 45 rollout, a
+disposable terminal used the new engine and both older engines with live
+terminals retained their process identities. A subsequent
+`ruwac update check` confirmed both packages were current and left the
+installed package records unchanged.
+[COPR build](https://copr.fedorainfracloud.org/coprs/zvegelj/apps/build/11433914/)
+
+With the signed Fedora 45 desktop on an isolated Mutter display, wheel
+scrolling preserved both colors in all 43 checkable rows of dense
+scrollback against each of the v0.6.11 and v0.4.84 engines. The fixture
+exhausted each engine's history style budget. A separate outside-edge drag
+in a plain shell reached 68 visual rows in a 43-row viewport, checked
+the exact selection bytes, and stopped autoscrolling on release. These
+results cover generated PTYs and compositor input. Physical touchpad
+behavior and nested RDP clipboard acceptance remain separate cases.
+[Controller sizing results](RUWAC_CONTROLLER_SIZING.md)
+
 ## Published reconciliation for v0.6.10, 2026-12-04
 
 Release v0.6.10, commit `f9134553225280eb03dd7276a07c0bca324c4732`,
