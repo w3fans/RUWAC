@@ -122,15 +122,31 @@ pub fn open_preserved_agent(
 ) {
     // The desktop connects to the selected socket directly. The CLI `gui`
     // command could start an engine if the previous listener disappeared.
-    let args = [
+    let mut args = vec![
         "--socket".into(),
         agent.socket.as_os_str().into(),
         "--window-id".into(),
         ruwac_protocol::id("window").into(),
-        "--saved-agent".into(),
-        agent.entry.pane.as_str().into(),
-        agent.entry.daemon.as_str().into(),
     ];
+    if let Some(entry) = &agent.entry {
+        args.extend([
+            "--saved-agent".into(),
+            entry.pane.as_str().into(),
+            entry.daemon.as_str().into(),
+        ]);
+    } else if let (Some(pane), Some(target)) = (
+        agent.job["pane"].as_str(),
+        crate::sessions::ObservedAgent::from_job(&agent.job),
+    ) {
+        args.extend([
+            "--observed-agent".into(),
+            pane.into(),
+            agent.daemon.as_str().into(),
+            target.fingerprint().into(),
+        ]);
+    } else {
+        return update_status(Err("The observed terminal is unavailable".into()));
+    }
     open_engine_window(button, installed_command(&args, true), update_status);
 }
 fn in_background<T: Send + 'static>(
