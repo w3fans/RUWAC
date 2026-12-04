@@ -25,13 +25,15 @@ def verify(binary):
         helper.chmod(0o700)
         env = dict(os.environ, PATH=str(cli.parent))
 
-        for flag in ('--help', '-h'):
-            result = subprocess.run([cli, 'update', flag], env=env, text=True,
+        for args in (('--help',), ('-h',), ('update', '--help'), ('update', '-h')):
+            result = subprocess.run([cli, *args], env=env, text=True,
                                     capture_output=True, timeout=5)
-            assert result.returncode == 0, (flag, result.stderr)
-            assert result.stderr == '', (flag, result.stderr)
+            assert result.returncode == 0, (args, result.stderr)
+            assert result.stderr == '', (args, result.stderr)
             for command in ('check', 'status', 'apply'):
-                assert f'ruwac update {command}' in result.stdout, (flag, result.stdout)
+                assert f'ruwac update {command}' in result.stdout, (args, result.stdout)
+            for option in ('--rollback', '--auto-install', '--testing-bundles'):
+                assert option not in result.stdout, (args, option, result.stdout)
 
         for flag in ('--check', '-c'):
             result = subprocess.run([cli, 'update', flag, '--not-an-option'], env=env,
@@ -49,6 +51,10 @@ def verify(binary):
             result = subprocess.run([cli, 'update', *flags], env=env, text=True,
                                     capture_output=True, timeout=5)
             assert 'Legacy migration requested' in result.stderr, (flags, result.stderr)
+
+        marker.unlink()
+        standalone = subprocess.check_output([cli, '--help'], env=env, text=True, timeout=5)
+        assert '--auto-install' in standalone and '--testing-bundles' in standalone
 
 
 if __name__ == '__main__':
