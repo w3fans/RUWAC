@@ -337,7 +337,35 @@ impl Remote {
         if viewer {
             args.push("--viewer");
         }
-        let status = self.command(true, &args).status()?;
+        let mut ssh = self.command(true, &args);
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::process::CommandExt;
+
+            let parent = std::process::id() as libc::pid_t;
+            let unused: libc::c_ulong = 0;
+            // Let OpenSSH close its channel and restore the local tty if the CLI dies.
+            unsafe {
+                ssh.pre_exec(move || {
+                    if libc::prctl(
+                        libc::PR_SET_PDEATHSIG,
+                        libc::SIGTERM as libc::c_ulong,
+                        unused,
+                        unused,
+                        unused,
+                    ) == -1
+                    {
+                        return Err(io::Error::last_os_error());
+                    }
+                    // The parent could have exited before the death signal was registered.
+                    if libc::getppid() != parent {
+                        return Err(io::Error::from_raw_os_error(libc::ESRCH));
+                    }
+                    Ok(())
+                });
+            }
+        }
+        let status = ssh.status()?;
         if status.success() {
             Ok(())
         } else {

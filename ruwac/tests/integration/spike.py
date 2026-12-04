@@ -61,6 +61,7 @@ def run(args):
  root=Path(tempfile.mkdtemp(prefix='spike-',dir=args.evidence));os.chmod(root,0o700);sock=root/'control.sock';binary=Path(args.binary).resolve();receiver=Path(__file__).resolve().parents[1]/'fixtures/receiver.py'
  log=(root/'daemon.log').open('wb');server=subprocess.Popen([str(binary),'--socket',str(sock),'serve'],stdout=log,stderr=log)
  results=[];live=[]
+ tests_ssh_transport=sys.platform.startswith('linux')
  def rpc(m,p=None,**kw):
   with Client(sock) as c:return c.call(m,p,**kw)
  def case(name,fn):
@@ -126,6 +127,36 @@ def run(args):
    assert identities==[pid]*3
    return {'detach_sigterm_sigkill_preserve_pid':identities,'sigkill_terminal_restore':'cannot guarantee; process cannot run cleanup'}
   case('C06_LIFECYCLE',lifecycle)
+  def remote_transport_lifetime():
+   fixture=root/'remote-attach'
+   fixture.mkdir(mode=0o700)
+   ssh=fixture/'ssh'
+   ssh.write_text(
+    '#!/bin/sh\n'
+    'trap \'printf term > "$RUWAC_FIXTURE_DIR/terminated"; exit 0\' TERM\n'
+    'printf ready > "$RUWAC_FIXTURE_DIR/ready"\n'
+    'while test -f "$RUWAC_FIXTURE_DIR/keep"; do sleep 0.02; done\n'
+   )
+   ssh.chmod(0o700)
+   keep=fixture/'keep'
+   keep.touch()
+   env={**os.environ,'PATH':str(fixture)+':/usr/bin:/bin','RUWAC_FIXTURE_DIR':str(fixture)}
+   child=subprocess.Popen([str(binary),'--host','generated-transport','--socket',str(sock),
+                           'attach','--session',sid],env=env,stdin=subprocess.DEVNULL,
+                          stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+   try:
+    eventually(lambda:(fixture/'ready').exists(),5)
+    assert child.poll() is None
+    child.kill()
+    assert child.wait(timeout=5)==-signal.SIGKILL
+    eventually(lambda:(fixture/'terminated').read_text()=='term',5)
+    assert rpc('pane.list',{'session':sid})[0]['pid']==pid
+    return {'transport_terminated_with_local_cli':True,'daemon_owned_child_preserved':True}
+   finally:
+    keep.unlink(missing_ok=True)
+    if child.poll() is None:child.kill();child.wait(timeout=5)
+  if tests_ssh_transport:
+   case('C06_SSH_TRANSPORT_LIFETIME',remote_transport_lifetime)
   def security():
    assert stat.S_IMODE(sock.stat().st_mode)==0o600 and sock.stat().st_uid==os.getuid()
    another=subprocess.run([str(binary),'--socket',str(sock),'serve'],capture_output=True,timeout=5);assert another.returncode!=0;assert rpc('health')['ok']
@@ -176,6 +207,7 @@ def run(args):
    try:server.wait(timeout=8)
    except subprocess.TimeoutExpired:server.kill();server.wait()
   log.close();report={'run_directory':str(root),'binary':str(binary),'binary_sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),'server_exit':server.returncode,'results':results,'desktop':'BLOCKED','second_host':'BLOCKED'};(root/'acceptance.json').write_text(json.dumps(report,indent=2)+'\n');print('EVIDENCE',root,flush=True)
- if len(results)!=11 or any(r['status']!='PASS' for r in results):raise RuntimeError('acceptance incomplete')
+ expected_cases=12 if tests_ssh_transport else 11
+ if len(results)!=expected_cases or any(r['status']!='PASS' for r in results):raise RuntimeError('acceptance incomplete')
 if __name__=='__main__':
  p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--evidence',required=True);run(p.parse_args())
