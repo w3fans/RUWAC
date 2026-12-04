@@ -630,6 +630,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         let distribution = std::env::current_exe()
             .is_ok_and(|exe| ruwac_protocol::distribution_installation(&exe));
+        if distribution && matches!(a.get(1).map(String::as_str), Some("-h" | "--help")) {
+            println!(
+                "Usage:\n  ruwac update check [--json]\n  ruwac update status [--json]\n  ruwac update apply [--graphical]\n\n{}",
+                ruwac_protocol::DISTRIBUTION_UPDATE_HINT
+            );
+            return Ok(());
+        }
         let package_update = engine::PACKAGE_UPDATE;
         let program = if apply {
             if !engine::package_update_supported() {
