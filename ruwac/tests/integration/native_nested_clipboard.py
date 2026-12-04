@@ -138,7 +138,10 @@ try:
  outer_ids=rpc(outer,'session.create',{'name':'outer','argv':[str(a.binary),'--socket',str(inner),'-r','inner']})
  app=start([a.gui,'--new-instance','--socket',outer,'--session',outer_ids['session'],'--fixture-dir',r],'GUI')
  eventually(lambda:command('inspect')['tabs']==1,15);command('focus-view',view=0)
- key(29,True);key(56,True);key(28,True);key(28,False);key(56,False);key(29,False);time.sleep(.3)
+ # Pointer coordinates are relative to the window; align its origin to the owned display.
+ command('chrome', maximized=True)
+ eventually(lambda: command('chrome')['maximized'], 8)
+ command('focus-view', view=0)
  display=Gdk.Display.get_default();assert display is not None
  observed['inner_engine']=subprocess.run([str(inner_binary),'--version'],capture_output=True,text=True).stdout.strip()
  rpc(inner,'pane.sendText',{'pane':inner_ids['pane'],'text':'clear; echo NESTCOPY_alpha_beta; echo SHIFTCOPY_delta_eps\r'})
