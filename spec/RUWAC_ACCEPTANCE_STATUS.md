@@ -28,10 +28,37 @@ The fixture checked the selection bytes and confirmed scrolling stopped on
 release. Each fixture reported zero remaining test processes.
 [Native scroll and selection fixture](../ruwac/tests/integration/selection_history.py)
 
+### SSH endurance and portable updates
+
+The signed Fedora 45 CLI ran for one hour against two isolated OpenSSH
+endpoints with 20 windows, four producing sustained output, and eight
+simultaneous attachments. The test verified 484 inputs byte for byte,
+recovered from 120 forced drops and 120 clean detaches, and preserved the
+fixture PTYs. Both engines returned to 52 file descriptors after clients
+detached. Their combined peak sampled RSS was 24.5 MiB. This run covers
+loopback OpenSSH and terminal clients.
+
+The attested v0.6.12 to v0.6.13 Debian package upgrade passed in Debian
+12/13 and Ubuntu 22.04/24.04 userspaces. Each upgrade preserved the old
+engine and live shell. The updated CLI continued to send input to the
+old engine, and a controlled fixture restart restored session identity
+and history under the new engine. Native Proxmox installation remains
+an open acceptance case.
+[Portable CLI installation](../README.md#ubuntudebianproxmox-cli)
+
+### RDP clipboard and remaining physical checks
+
+The signed v0.6.13 desktop passed 66 byte-exact text transfers in three
+authenticated loopback RDP sessions. Tests covered literal backslashes,
+Unicode text and emoji in both directions. A separate local check of the
+WinPR library shipped with Fedora 45 reproduced escaping in the conversion
+used by GNOME Remote Desktop 51.0.
+[GNOME clipboard issue](https://github.com/w3fans/RUWAC/issues/13)
+
 Physical microphone and speaker tests, signed-in Codex and Claude Code
-voice, external Windows and GNOME desktop input and clipboard checks, and
-native Proxmox installation remain open acceptance cases. The generated
-voice and RDP results below remain associated with their tested versions.
+voice, and external Windows and GNOME desktop input and clipboard checks
+remain open acceptance cases. The generated voice and RDP results below
+remain associated with their tested versions.
 
 ## Published reconciliation for v0.6.12, 2026-12-04
 
