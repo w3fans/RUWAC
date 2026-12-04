@@ -363,6 +363,12 @@ engine, its row shows the engine version and opens a separate window connected
 to that engine. Opening it preserves the agent and the other clients’ active
 panes. Use **Updates** to see installed and running engine versions.
 
+The Agents menu also lists local terminals whose foreground process is named
+`codex`, `claude` or `kimi`. Search by provider, machine, session or the
+observed working directory. RUWAC checks that the process is still in the same
+pane before opening it. The entry reports terminal activity, with the agent’s
+provider state shown as unknown.
+
 Changed or deleted connection identities refuse image delivery and require
 opening the current bookmark. Restoring launch metadata never starts a session
 or an agent. Older sessions without launch metadata remain available through
