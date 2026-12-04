@@ -551,9 +551,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             *first = canonical.into();
         }
     }
-    if a.first().is_some_and(|command| command == "update")
-        && a.get(1).is_some_and(|v| v == "check")
-    {
+    let is_update = a.first().is_some_and(|command| command == "update");
+    let distribution = is_update
+        && host.is_none()
+        && std::env::current_exe().is_ok_and(|exe| ruwac_protocol::distribution_installation(&exe));
+    if distribution && matches!(a.get(1).map(String::as_str), Some("-c" | "--check")) {
+        a[1] = "check".into();
+    }
+    if is_update && a.get(1).is_some_and(|v| v == "check") {
         if a.len() > 3 || (a.len() == 3 && a[2] != "--json") || explicit_socket.is_some() {
             return Err("usage: ruwac [--host HOST] update check [--json]".into());
         }
@@ -582,9 +587,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    if a.first().is_some_and(|command| command == "update")
-        && a.get(1).is_some_and(|v| v == "status")
-    {
+    if is_update && a.get(1).is_some_and(|v| v == "status") {
         if a.len() > 3 || (a.len() == 3 && a[2] != "--json") {
             return Err("usage: ruwac update status [--json]".into());
         }
@@ -606,7 +609,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    if a.first().is_some_and(|command| command == "update") {
+    if is_update {
         let apply = a.get(1).is_some_and(|arg| arg == "apply");
         let graphical = apply && a.get(2).is_some_and(|arg| arg == "--graphical");
         if apply && a.len() != 2 + usize::from(graphical) {
@@ -628,14 +631,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             remote.update_apply()?;
             return Ok(());
         }
-        let distribution = std::env::current_exe()
-            .is_ok_and(|exe| ruwac_protocol::distribution_installation(&exe));
         if distribution && matches!(a.get(1).map(String::as_str), Some("-h" | "--help")) {
             println!(
                 "Usage:\n  ruwac update check [--json]\n  ruwac update status [--json]\n  ruwac update apply [--graphical]\n\n{}",
                 ruwac_protocol::DISTRIBUTION_UPDATE_HINT
             );
             return Ok(());
+        }
+        if distribution
+            && !apply
+            && a.len() != 1
+            && !(a.len() == 2 && matches!(a[1].as_str(), "-i" | "--install"))
+        {
+            return Err("Unsupported package update options. See ruwac update --help.".into());
         }
         let package_update = engine::PACKAGE_UPDATE;
         let program = if apply {
@@ -670,7 +678,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             .arg("-c")
             .arg(include_str!("../../../../scripts/update-user.py"));
         if distribution {
-            // Preserve the migration action for existing callers of bare `update`.
+            // Preserve the migration action for bare `update` and its install alias.
             let status = update
                 .args(["--retire-user", "--current", env!("CARGO_PKG_VERSION")])
                 .status()?;
