@@ -151,6 +151,25 @@ jobs:
           timeout 110s runuser -u generated-ssh-test -- python3 ruwac/tests/integration/confirmed_engine_restart.py --binary "$CARGO_TARGET_DIR/debug/ruwac"
           timeout 110s runuser -u generated-ssh-test -- dbus-run-session -- xvfb-run -a python3 ruwac/tests/integration/native_confirmed_restart.py --binary "$CARGO_TARGET_DIR/debug/ruwac" --desktop "$CARGO_TARGET_DIR/debug/ruwac-desktop"
           timeout 110s runuser -u generated-ssh-test -- python3 ruwac/tests/integration/ssh_confirmed_restart.py --binary "$CARGO_TARGET_DIR/debug/ruwac"
+      - name: Native foreground agent discovery on current and preserved engines
+        run: |
+          timeout --kill-after=5s 90s runuser -u generated-ssh-test -- dbus-run-session -- xvfb-run -a \
+            python3 -B ruwac/tests/integration/native_observed_agent.py \
+            --binary "$CARGO_TARGET_DIR/debug/ruwac" --desktop "$CARGO_TARGET_DIR/debug/ruwac-desktop"
+          legacy="$RUNNER_TEMP/ruwac-preserved-agent"
+          install -d -m 755 "$legacy"
+          archive="$legacy/ruwac-0.4.84-linux-x86_64.tar.gz"
+          curl -fsSL --retry 3 --max-time 30 \
+            https://github.com/w3fans/RUWAC/releases/download/v0.4.84/ruwac-0.4.84-linux-x86_64.tar.gz \
+            -o "$archive"
+          printf '%s  %s\n' c31fb3a755f9360dc8cc05e08c0c19201409724d6ca094704100c441462a2f99 "$archive" \
+            | sha256sum --check --status
+          tar -xOzf "$archive" ruwac-0.4.84-linux-x86_64/bin/ruwac > "$legacy/ruwac"
+          chmod 0555 "$legacy/ruwac"
+          timeout --kill-after=5s 110s runuser -u generated-ssh-test -- dbus-run-session -- xvfb-run -a \
+            python3 -B ruwac/tests/integration/native_observed_preserved_agent.py \
+            --binary "$CARGO_TARGET_DIR/debug/ruwac" --desktop "$CARGO_TARGET_DIR/debug/ruwac-desktop" \
+            --preserved-binary "$legacy/ruwac"
       - name: Real remote voice launch and authenticated forwarding regressions
         run: |
           evidence="$RUNNER_TEMP/voice-evidence"
