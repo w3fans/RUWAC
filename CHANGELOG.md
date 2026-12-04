@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.8 — 2026-12-04 — Stable source release
+
+- Find Codex, Claude Code and Kimi foreground processes started directly in the current engine’s terminals from the Agents menu.
+
 ## v0.6.7 — 2026-12-03 — Stable source release
 
 - Preview and confirm a controlled restart of a supported engine from the CLI, SSH or the desktop Updates menu.
