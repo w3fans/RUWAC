@@ -36,6 +36,38 @@ configuration remains tracked upstream. The same escape sequences
 were reproduced with stock Fedora FreeRDP.
 [RUWAC issue #13](https://github.com/w3fans/RUWAC/issues/13)
 
+### Signed desktop and SSH maintenance checks
+
+- **Terminal clipboard and images.** The signed Fedora 45 desktop passed
+  nested copy and selection, Wayland middle-click paste, and six native
+  image-key checks at each of two display sizes and with a v0.4.84 nested
+  client. The checks verified PNG draft contents and absence of submission.
+  The nested clipboard and image test corrections preserve the original
+  behavior assertions.
+  [Nested clipboard fixture](https://github.com/w3fans/RUWAC/pull/48) ·
+  [Image-key fixture](https://github.com/w3fans/RUWAC/pull/49)
+- **Authenticated SSH.** In generated loopback sessions, the signed desktop
+  passed 20 fixture checks from a saved agent launch and 18 from a saved SSH
+  terminal launch. Switching views cancelled pending delivery, and reconnect
+  preserved the original process. An exact-source helper passed eight
+  jump-host and seven transfer-recovery checks. Interrupted SFTP and rsync
+  recovery recorded zero authentications to replacement hosts.
+  [SSH image fixture](../ruwac/tests/integration/ssh_image_paste.py) ·
+  [Recovery fixture](../ruwac/tests/integration/ssh_recovery_identity.py)
+- **Remote graphical workspace.** Thirteen distinct RDP checks passed across
+  the fixed and negotiated framebuffer runs on an isolated Mutter display.
+  They covered text and PNG clipboard, shortcut routing, drag cancellation,
+  reconnect and resolution changes. One forced loopback disconnect recovered
+  in 601 ms with the neighboring transports and terminal processes preserved.
+  The signed desktop also passed 16 Web Preview checks, including original
+  SSH identity, redirects, WebSockets and closing a single preview.
+  [RDP fixture](../ruwac/tests/integration/rdp_clipboard.py) ·
+  [Web Preview fixture](../ruwac/tests/integration/web_ssh_preview.py)
+
+The desktop checks used generated input and an isolated compositor. The
+external Windows and GNOME cases, physical input and signed-in voice remain
+separate acceptance work in the existing matrices.
+
 ### Local terminal typing on signed v0.6.12
 
 The [typing benchmark](../ruwac/tests/benchmarks/typing_latency.py) ran the
@@ -55,6 +87,11 @@ Median RUWAC daemon RSS was 6.7, 8.3 and 317.9 MiB respectively. The
 655.8 MiB peak includes all four test paths and the history prefill. The
 test measures local terminal echo. Physical input, desktop painting,
 SSH network delay and RDP are outside its scope.
+
+In a warm-cache startup run, signed v0.6.10 and v0.6.12 both reached the first
+local TUI grid in about 5.8 ms at the median across 90 starts per version.
+The benchmark used a 5 ms polling interval.
+[Startup fixture](../ruwac/tests/benchmarks/startup.py)
 
 Use this release as the baseline for reproducing defects and measuring
 regressions. Keep the platform and physical acceptance gaps visible when
