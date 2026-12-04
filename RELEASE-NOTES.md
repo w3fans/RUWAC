@@ -1,4 +1,5 @@
-RUWAC v0.6.9
+RUWAC v0.6.10
 
-- Find directly started Codex, Claude Code and Kimi processes on preserved engines in the Agents menu.
-- The desktop rechecks the engine and foreground process before opening the pane in its own window.
+- Use ruwac update check to inspect package availability and ruwac update apply to install updates.
+- The legacy --check and -c options also check Fedora packages without starting migration.
+- Package update help displays usage, and invalid package options return an error.

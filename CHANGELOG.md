@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.10 — 2026-12-04 — Stable source release
+
+- Keep package update help and check aliases read-only on Fedora installations.
+
 ## v0.6.9 — 2026-12-04 — Stable source release
 
 - Find foreground agents on engines preserved during updates and open their exact terminal pane.
