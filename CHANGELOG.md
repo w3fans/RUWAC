@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.12 — 2026-12-04 — Stable source release
+
+- Close the SSH transport if its local Linux terminal attachment exits unexpectedly.
+
 ## v0.6.11 — 2026-12-04 — Stable source release
 
 - Direct testing-package users to the advisory check for their exact source commit.

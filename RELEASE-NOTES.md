@@ -1,4 +1,5 @@
-RUWAC v0.6.11
+RUWAC v0.6.12
 
-- Testing bundles and upstream Fedora RPMs now identify the exact source to check for current advisory results.
-- Fedora testing RPM qualification verifies the released package notice against its embedded source receipt.
+- A terminated local SSH terminal attachment now closes its SSH connection and releases the remote client.
+- The remote engine preserves running panes and accepts a fresh attachment.
+- Document the signed SSH endurance test and its acceptance scope.
