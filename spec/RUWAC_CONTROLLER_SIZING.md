@@ -1,5 +1,12 @@
 # Controller-owned terminal sizing (opt-in)
 
+Controller-owned sizing shipped in v0.4.82. The signed v0.6.11 Fedora 45
+x86_64 CLI passed all ten real-PTY controller checks, including 100 viewer
+join and zoom cycles. The signed desktop passed all eight sizing-control
+checks with synthetic GTK actions on an isolated Weston compositor and real
+PTYs. [First release](https://github.com/w3fans/RUWAC/releases/tag/v0.4.82) ·
+[v0.6.11](https://github.com/w3fans/RUWAC/releases/tag/v0.6.11)
+
 Capability `controller_owned_sizing: 1` adds an explicit session policy, separate
 from focus and input. Existing and ordinary new sessions use `legacy_minimum`.
 Create an opt-in session using `session.create` with
@@ -68,21 +75,26 @@ window finishes; pinned or last-live-window views exit cleanly and retain shared
 history. Merely ending one split does not collapse the canonical split tree.
 
 Local TUI pan is implemented; see [viewer sizing](RUWAC_VIEWER_SIZING.md).
-A GTK viewer crops the canonical grid to its window; GTK pan/fit controls are
-not part of this branch.
+A GTK viewer crops the canonical grid to its window. GTK pan and fit
+controls remain open.
 
 ## Remaining scope
 
-This branch is unpublished. Existing-session policy switching, GTK pan/fit,
-detailed geometry-generation pointer qualification, nested
-Screen/tmux matrix and physical two-workstation acceptance remain open. The
-current view crops to its allocation; it does not reflow an alternate screen or
-advertise universal multi-desktop acceptance from isolated fixtures.
+Existing-session policy switching, GTK pan and fit, pointer handling across
+geometry changes, and controller sizing with nested Screen and tmux remain
+open. Physical two-workstation acceptance is separate from the local
+fixtures. Terminal application screens retain their canonical grid.
 
-Authenticated SSH (`--host`) acceptance of controlled sessions has not been
-run on this branch; the prototype's guarded SSH viewer tests were not ported.
+The signed v0.6.11 CLI also passed an isolated two-client OpenSSH test using
+`--host`. Both clients entered as viewers and preserved the 120×42 grid.
+The first client claimed sizing explicitly. Disconnecting it kept the grid
+at 120×42 until the second client explicitly took control. The real PTY
+resized once to 42×18 and kept the same process. After the second client
+detached, the PTY retained the new size. The
+[non-sizing viewer documentation](RUWAC_VIEWER_SIZING.md) covers the viewer
+mode available for ordinary sessions.
 
-## Verification on this branch
+## Original implementation verification
 
 Headless units (167), `client_size_controller` (10), `client_sizing_viewer`
 (16), `controller_legacy_exit` with actual 0.4.49 and 0.4.81 TUIs (9),
