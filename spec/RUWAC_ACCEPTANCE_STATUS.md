@@ -23,6 +23,26 @@ The portable CLI passed terminal lifecycle checks in Debian 12 and 13 and
 Ubuntu 22.04 and 24.04 userspaces. Native Proxmox installation and the external
 Windows RDP matrix still require acceptance.
 
+### Local terminal typing on signed v0.6.7
+
+The Fedora 45 x86_64 benchmark used signed RUWAC v0.6.7, GNU Screen 5.0.2
+and tmux 3.8 on the same host. Each topology received 120 active ASCII
+keystrokes in each of three trials per scenario. The 20-window scenario
+prepared 5,000 history lines per window first. All 4,320 keystrokes completed.
+Each cell gives the median of the three run-level p50 and p99 values in
+milliseconds. [RUWAC v0.6.7](https://github.com/w3fans/RUWAC/releases/tag/v0.6.7)
+
+| Quiet windows | Direct PTY p50 / p99 | GNU Screen p50 / p99 | tmux p50 / p99 | RUWAC TUI p50 / p99 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 0.15 / 0.22 | 0.28 / 0.87 | 0.38 / 0.74 | 2.08 / 3.48 |
+| 5 | 0.15 / 0.30 | 0.30 / 0.53 | 0.41 / 2.25 | 2.15 / 4.71 |
+| 20 | 0.15 / 0.53 | 0.36 / 0.73 | 0.49 / 1.34 | 2.78 / 4.87 |
+
+These measurements cover local terminal echo timing. Physical input, desktop
+painting and SSH network latency have separate test cases.
+
+### Voice and physical input
+
 The Linux remote voice transport has generated-audio coverage over
 authenticated OpenSSH and PipeWire. Physical microphone and playback, and
 signed-in Codex and Claude Code native voice remain separate acceptance cases.
