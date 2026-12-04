@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.11 — 2026-12-04 — Stable source release
+
+- Direct testing-package users to the advisory check for their exact source commit.
+
 ## v0.6.10 — 2026-12-04 — Stable source release
 
 - Keep package update help and check aliases read-only on Fedora installations.
