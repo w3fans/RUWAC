@@ -1,5 +1,38 @@
 # RUWAC acceptance status
 
+## Published reconciliation for v0.6.13, 2026-12-04
+
+Release v0.6.13, commit `4a110302f503507f97263a099060226df73f7ac4`,
+is the current maintenance baseline. Publication verified 18 assets and
+six attested subjects. The signed CLI and desktop RPM pairs passed
+verification on Fedora 43, 44, 45, and Rawhide x86_64. Each Copr build
+ran 27 CLI tests. The portable CLI passed installation and smoke checks
+in Debian 12/13 and Ubuntu 22.04/24.04 userspaces.
+[Release](https://github.com/w3fans/RUWAC/releases/tag/v0.6.13) ·
+[Stamped source checks](https://github.com/w3fans/RUWAC/actions/runs/47366182739) ·
+[Copr build](https://copr.fedorainfracloud.org/coprs/zvegelj/apps/build/11435103/)
+
+On Fedora 45 the signed CLI showed the Copr-supported commands in both
+`ruwac --help` and `ruwac update --help`. The update check reported both
+packages current and left their installation records and update status
+unchanged. A disposable terminal used v0.6.13 after rollout, and the two
+older engines with live terminals retained their process identities.
+[Update help change](https://github.com/w3fans/RUWAC/pull/51)
+
+On an isolated Mutter display, the signed v0.6.13 desktop kept both colors
+in all 38 checkable rows of dense scrollback after exceeding the engine's
+style budget. The same check passed with the v0.6.13 engine and with a
+disposable copy of the running v0.4.84 engine binary. An outside-edge
+selection in a plain shell reached 67 visual rows in a 38-row viewport.
+The fixture checked the selection bytes and confirmed scrolling stopped on
+release. Each fixture reported zero remaining test processes.
+[Native scroll and selection fixture](../ruwac/tests/integration/selection_history.py)
+
+Physical microphone and speaker tests, signed-in Codex and Claude Code
+voice, external Windows and GNOME desktop input and clipboard checks, and
+native Proxmox installation remain open acceptance cases. The generated
+voice and RDP results below remain associated with their tested versions.
+
 ## Published reconciliation for v0.6.12, 2026-12-04
 
 Release v0.6.12, commit `53943b7295dc761c5c4e664a57dd65162707f060`,
