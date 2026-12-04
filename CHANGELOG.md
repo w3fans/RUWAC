@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.7 — 2026-12-03 — Stable source release
+
+- Preview and confirm a controlled restart of a supported engine from the CLI, SSH or the desktop Updates menu.
+
 ## v0.6.6 — 2026-12-03 — Stable source release
 
 - Open saved agents in their preserved engine and exact pane without freezing the desktop.
