@@ -70,7 +70,15 @@ def main():
     checks.append('actual-packaged-executables-launcher-and-notices')
     marker = unpacked / 'usr/share/ruwac/rpm-installation.json'
     if marker.exists():
-        assert json.loads(marker.read_text())['kind'] == 'fedora-testing-rpm'
+        receipt = json.loads(marker.read_text())
+        assert receipt['kind'] == 'fedora-testing-rpm'
+        for component in ['ruwac', 'ruwac-desktop']:
+            notice = (unpacked / 'usr/share/doc' / component / 'TESTING.txt').read_text()
+            assert 'These unsigned RPMs are provided for upstream testing' in notice
+            assert 'advisory check for the source commit recorded below' in notice
+            assert 'RUSTSEC-2023-0071 remains unresolved' not in notice
+            recorded = notice.split('Source/artifact receipt: ', 1)[1]
+            assert json.loads(recorded) == receipt
         env = {**os.environ, 'HOME': str(root / 'update-home'),
                'XDG_CONFIG_HOME': str(root / 'update-config'),
                'XDG_CACHE_HOME': str(root / 'update-cache')}

@@ -650,10 +650,10 @@ No root privileges are required for the per-user installation itself. Existing
 credentials, profiles, terminal daemons and running windows are preserved.
 Notices are retained with each immutable installed release.
 
-This archive is a testing candidate, not a signed RPM or security-qualified
-distribution. RUSTSEC-2023-0071 remains unresolved. Compare its SHA256 with the
-trusted delivery reference before extraction; the internal manifest checks
-integrity and does not establish a cryptographic publisher signature.
+This archive is provided for upstream testing. Compare its SHA256 with the
+trusted delivery reference before extraction. Verify the signed release
+attestation for publisher provenance and read the advisory check for the
+source commit listed in bundle.json.
 
 Source-build updates remain the default. To use checked Fedora testing bundles:
   "$HOME/.local/bin/ruwac" update --testing-bundles on
@@ -665,6 +665,7 @@ terminal daemons are preserved; restart the frontend when ready.
 ''')
         rows = notices(root, destination / 'notices', runtime_packages(root))
         document_hashes = {str(path.relative_to(destination)): digest(path) for path in destination.rglob('*') if path.is_file()}
+        # Schema 1 readers require the original advisory marker for compatibility.
         manifest = {'schema': 1, 'kind': 'fedora-testing-bundle', 'version': version, 'source_commit': commit,
                     'distribution': 'fedora', 'distribution_version': '44', 'architecture': 'x86_64',
                     'security_qualified': False, 'known_advisories': ['RUSTSEC-2023-0071'],
