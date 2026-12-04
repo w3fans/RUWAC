@@ -23,7 +23,8 @@ for key in ['RUWAC_SOCKET','RUWAC_SESSION','RUWAC_PANE','TMUX','STY']:env.pop(ke
 children=[];seq=0;checks=[];sock=root/'control.sock';session=None
 bus=Gio.bus_get_sync(Gio.BusType.SESSION,None);service='org.gnome.Mutter.RemoteDesktop'
 def start(args,name):
- q=subprocess.Popen(list(map(str,args)),env=env,stdout=(root/(name+'.log')).open('wb'),stderr=subprocess.STDOUT);children.append(q);return q
+ child_env = {**env, 'WAYLAND_DEBUG': 'client'} if name == 'gui' else env
+ q=subprocess.Popen(list(map(str,args)),env=child_env,stdout=(root/(name+'.log')).open('wb'),stderr=subprocess.STDOUT);children.append(q);return q
 def rpc(method,params=None):
  with Client(sock)as c:return c.call(method,params)
 def command(action,**kw):
@@ -46,6 +47,47 @@ def chord(code,shift=False):
 def move(x,y):
  seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(-10000.,-10000.)));seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(float(x),float(y))));time.sleep(.1)
 def button(code,down):seat('NotifyPointerButton',GLib.Variant('(ib)',(code,down)));time.sleep(.08)
+
+def click_new_tab():
+ initial = command('chrome')
+ command('chrome', maximized=True)
+
+ def allocated():
+  state = command('chrome')
+  tab = state['tab_new_terminal']
+  if state['maximized'] and tab['mapped'] and tab['sensitive']:
+   if initial['maximized'] or tab['origin'] != initial['tab_new_terminal']['origin']:
+    return tab
+
+ tab = eventually(allocated, 8)
+ x, y = tab['origin']
+ target_x, target_y = x + tab['width'] / 2, y + tab['height'] / 2
+ # Relative motion can be accelerated or clamped at the compositor edge.
+ # Start inside the surface, then use the pointer coordinates GTK receives.
+ move(target_x, target_y + 70)
+ pointer = re.compile(r'wl_pointer[#@]\d+\.(enter|motion|leave)\(([^)]*)\)')
+ for _ in range(10):
+  tab = command('chrome')['tab_new_terminal']
+  assert tab['mapped'] and tab['sensitive'], 'New terminal button is unavailable'
+  x, y = tab['origin']
+  target_x, target_y = x + tab['width'] / 2, y + tab['height'] / 2
+  position = None
+  for kind, arguments in pointer.findall((root / 'gui.log').read_text(errors='replace')):
+   if kind == 'leave':
+    position = None
+   else:
+    position = tuple(map(float, arguments.split(', ')[-2:]))
+  assert position is not None, 'Pointer did not reach the application surface'
+  dx, dy = target_x - position[0], target_y - position[1]
+  if abs(dx) <= 3 and abs(dy) <= 3:
+   if command('chrome')['tab_new_terminal'] != tab:
+    continue
+   button(272, True)
+   button(272, False)
+   return
+  seat('NotifyPointerMotionRelative', GLib.Variant('(dd)', (dx, dy)))
+  time.sleep(.15)
+ raise AssertionError('Pointer did not reach the new terminal button')
 
 def peer(action, **kw):
  global seq
@@ -126,9 +168,7 @@ try:
  chord(20,shift=True)
  eventually(lambda:(root/'consumer0/raw').read_bytes()==baseline+b'\x14')
  assert command('inspect')['tabs']==3, 'Application shortcut opened a host tab'
- new_tab=command('chrome')['tab_new_terminal']
- x,y=new_tab['origin']
- move(x+new_tab['width']/2,y+new_tab['height']/2);button(272,True);button(272,False)
+ click_new_tab()
  eventually(lambda:command('inspect')['tabs']==4)
  command('tab-select',tab=0);command('focus-view',view=0)
  for n,mode in enumerate(['desktop','traditional'],1):
