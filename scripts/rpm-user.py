@@ -77,8 +77,8 @@ def packages(root, output, desktop=True, require_private=False, require_tag=Fals
             'RUWAC upstream Fedora 44 testing candidate\n'
             'Installing, updating or removing these packages does not restart daemons or windows, '
             'alter user profiles/credentials, or install per-user update timers.\n'
-            'Desktop RUSTSEC-2023-0071 remains unresolved. These are unsigned testing RPMs, '
-            'not Fedora repository or complete security qualification.\n'
+            'These unsigned RPMs are provided for upstream testing. For a published release, '
+            'verify its signed attestation and read the advisory check for the source commit recorded below.\n'
             'The version is assigned by the existing source release controller. The fixed RPM '
             'packaging revision is 1.fc44.\n')
         components = [('core', 'ruwac-cli')]

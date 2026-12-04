@@ -65,7 +65,7 @@ class Bundles(unittest.TestCase):
         (root / 'bundle.json').write_text(json.dumps(manifest))
         return root
 
-    def install(self, root):
+    def install(self, root, stderr=None):
         prefix = self.root / 'prefix'
         original = Path.read_text
         def read(path, *args, **kwargs):
@@ -74,10 +74,19 @@ class Bundles(unittest.TestCase):
             if str(path) == '/usr/share/ruwac/rpm-installation.json':
                 raise FileNotFoundError(path)  # never the developer machine's COPR package
             return original(path, *args, **kwargs)
-        with patch.object(sys, 'argv', ['installer', '--build-root', str(root), '--desktop', '--prefix', str(prefix)]), patch.object(Path, 'read_text', read), patch('platform.machine', return_value='x86_64'), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        with patch.object(sys, 'argv', ['installer', '--build-root', str(root), '--desktop', '--prefix', str(prefix)]), patch.object(Path, 'read_text', read), patch('platform.machine', return_value='x86_64'), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr if stderr is not None else io.StringIO()):
             result = runpy.run_path(str(ROOT / 'scripts/install-user.py'), run_name='__main__')
             os.close(result['lock'])
         return prefix
+
+    def test_testing_notice_anchors_advisories_to_the_exact_source(self):
+        root = self.fixture()
+        stderr = io.StringIO()
+        self.install(root, stderr=stderr)
+        text = stderr.getvalue()
+        self.assertIn('advisory check for source commit ' + 'a' * 40, text)
+        self.assertIn('Verify the signed release attestation separately', text)
+        self.assertNotIn('remains unresolved', text)
 
     def test_manual_icon_keywords_and_owned_launcher_migration(self):
         first=self.fixture('0.0.1');prefix=self.install(first)

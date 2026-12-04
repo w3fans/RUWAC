@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Reversible per-user installation of built RUWAC artifacts; never allocates a version."""
-import argparse, fcntl, hashlib, json, os, platform, re, shutil, stat, subprocess, tempfile, tomllib
+import argparse, fcntl, hashlib, json, os, platform, re, shutil, stat, subprocess, sys, tempfile, tomllib
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('-b', '--build-root',type=Path,required=True);p.add_argument('-d', '--desktop',action='store_true');p.add_argument('-p', '--prefix',type=Path);p.add_argument('-t', '--target-dir',type=Path,help='Cargo target directory for source builds (default: BUILD_ROOT/target)');a=p.parse_args()
 root=a.build_root.resolve();prefix=(a.prefix or Path.home()/'.local').absolute()
@@ -28,7 +28,12 @@ if (root/'bundle.json').exists() or (root/'bundle.json').is_symlink():
   path=root/name
   if Path(name).is_absolute()or '..'in Path(name).parts or path.is_symlink()or not path.resolve().is_relative_to(root)or not re.fullmatch(r'[0-9a-f]{64}',digest)or hashlib.sha256(path.read_bytes()).hexdigest()!=digest:raise SystemExit('Bundle file integrity failed')
  if bundle.get('artifacts')!={name:expected.get('target/release/'+name)for name in ['ruwac','ruwac-desktop']}:raise SystemExit('Bundle artifact inventory mismatch')
- print('Installing a Fedora testing candidate. Checksums verify archive integrity, not a signature. Known desktop advisory RUSTSEC-2023-0071 remains unresolved.',file=__import__('sys').stderr)
+ print(
+  'Installing a Fedora testing candidate. Checksums verify archive integrity. '
+  'Verify the signed release attestation separately. '
+  f"See the advisory check for source commit {bundle['source_commit']}.",
+  file=sys.stderr,
+ )
 if any(c=='='or ord(c)<32 for c in str(prefix)):raise SystemExit('Unsupported desktop executable path')
 files=['ruwac']+(['ruwac-desktop'] if a.desktop else [])
 target=(a.target_dir.resolve() if a.target_dir is not None else root/'target')
