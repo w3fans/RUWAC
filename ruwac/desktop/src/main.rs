@@ -92,7 +92,7 @@ fn main() {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut socket = None;
     let mut sessions = Vec::new();
-    let mut saved_agent = None;
+    let mut agent_launch = None;
     let mut fixture = None;
     let mut stage = None;
     let mut clipboard_disabled = false;
@@ -180,11 +180,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 i += 1;
                 sessions.push(args.get(i).ok_or("missing session")?.clone());
             }
-            "--saved-agent" => {
-                let pane = args.get(i + 1).ok_or("missing saved agent pane")?;
-                let daemon = args.get(i + 2).ok_or("missing saved agent engine")?;
-                saved_agent = Some((pane.clone(), daemon.clone()));
+            "--saved-agent" | "--observed-agent" => {
+                if agent_launch.is_some() {
+                    return Err("An agent launch requires exactly one terminal target".into());
+                }
+                let observed = args[i] == "--observed-agent";
+                let pane = args.get(i + 1).ok_or("missing agent pane")?;
+                let daemon = args.get(i + 2).ok_or("missing agent engine")?;
+                let fingerprint = if observed {
+                    let value = args
+                        .get(i + 3)
+                        .ok_or("missing foreground process identity")?;
+                    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                        return Err("invalid foreground process identity".into());
+                    }
+                    Some(value.clone())
+                } else {
+                    None
+                };
+                agent_launch = Some((pane.clone(), daemon.clone(), fingerprint));
                 i += 2;
+                i += usize::from(observed);
             }
             "--fixture-dir" => {
                 i += 1;
@@ -233,8 +249,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         i += 1;
     }
-    if saved_agent.is_some() && (window_id.is_empty() || !sessions.is_empty()) {
-        return Err("A saved agent requires an independent window and its exact terminal".into());
+    if agent_launch.is_some() && (window_id.is_empty() || !sessions.is_empty()) {
+        return Err("An agent requires an independent window and its exact terminal".into());
     }
     let app = adw::Application::builder()
         .application_id("si.z4.ruwac")
@@ -257,11 +273,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     workspace::configure_window(&window_id)?;
     let socket = socket.ok_or("--socket required")?;
     let mut rpc = worker::Rpc::connect(&socket)?;
-    let initial_agent = saved_agent
-        .map(|(pane, daemon)| launches::saved_agent_for_window(&mut rpc, &pane, &daemon))
+    let initial_agent = agent_launch
+        .map(|(pane, daemon, fingerprint)| match fingerprint {
+            Some(fingerprint) => {
+                sessions::observed_agent_for_window(&mut rpc, &pane, &daemon, &fingerprint)
+            }
+            None => launches::saved_agent_for_window(&mut rpc, &pane, &daemon)
+                .map(|entry| (entry.session, entry.window, entry.pane, entry.pid)),
+        })
         .transpose()?;
-    if let Some(agent) = initial_agent.as_ref() {
-        sessions.push(agent.session.clone());
+    if let Some((session, _, _, _)) = &initial_agent {
+        sessions.push(session.clone());
     }
     let available = rpc.call("session.list", json!({}))?;
     let saved = workspace::load(&socket);
@@ -416,8 +438,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
   });
   for session in &sessions {
       let view = sessions::append(&tabs,&all,&socket,&broker,session,session_names.get(session).map(String::as_str).unwrap_or("Terminal"));
-      if let Some(agent) = initial_agent.as_ref().filter(|agent| &agent.session == session) {
-          view.focus_launch_pane(&agent.window, &agent.pane, agent.pid);
+      if let Some((_, window, pane, pid)) = initial_agent.as_ref().filter(|agent| &agent.0 == session) {
+          view.focus_launch_pane(window, pane, *pid);
       }
   }
   if let Some(id)=selected.as_ref(){if let Some(v)=all.borrow().iter().find(|v|&v.session==id){if let Some(page)=tiles::page(&tabs,&v.root){tabs.set_selected_page(&page);}}}
