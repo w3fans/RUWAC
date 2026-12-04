@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.13 — 2026-12-04 — Stable source release
+
+- Show supported package update commands in the Fedora CLI help.
+
 ## v0.6.12 — 2026-12-04 — Stable source release
 
 - Close the SSH transport if its local Linux terminal attachment exits unexpectedly.
