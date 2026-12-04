@@ -117,23 +117,45 @@ Unicode PTY input, native terminal attach/detach, history recovery and package
 reinstallation without restarting the existing engine or shell. Debian userspace
 coverage is useful for Proxmox; actual hypervisor-host acceptance remains pending.
 
-Download the `.deb` and its checksum from the same
-[release](https://github.com/w3fans/RUWAC/releases). For example:
+Install the latest published CLI package on an x86_64 host:
 
 ```sh
-version=0.4.71
-package="ruwac_${version}-1_amd64.deb"
-base="https://github.com/w3fans/RUWAC/releases/download/v${version}"
-curl -fLO "$base/$package"
-curl -fLO "$base/$package.sha256"
-sha256sum -c "$package.sha256"
-sudo apt install "./$package"
+(
+  set -eu
+  repo=https://github.com/w3fans/RUWAC
+  release=$(curl -fsSL --proto '=https' --proto-redir '=https' \
+    -o /dev/null -w '%{url_effective}' "$repo/releases/latest")
+  case "$release" in
+    "$repo/releases/tag/v"*) version=${release##*/v} ;;
+    *) printf '%s\n' 'Could not resolve the latest RUWAC release.' >&2; exit 1 ;;
+  esac
+  printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+
+  download_dir=$(mktemp -d)
+  trap 'rm -rf -- "$download_dir"' EXIT
+  cd "$download_dir"
+  package="ruwac_${version}-1_amd64.deb"
+  base="$repo/releases/download/v$version"
+  curl -fsSLO --proto '=https' --proto-redir '=https' "$base/$package"
+  curl -fsSLO --proto '=https' --proto-redir '=https' "$base/$package.sha256"
+  sha256sum -c "$package.sha256"
+
+  if [ "$(id -u)" -eq 0 ]; then
+    apt install "./$package"
+  else
+    sudo apt install "./$package"
+  fi
+)
+```
+
+After installation succeeds, check the installed version and start a session:
+
+```sh
 ruwac -v
 ruwac -S work
 ```
 
-When logged in as root on Proxmox, omit `sudo`. No GUI, RDP client, kernel
-module or hypervisor service is installed. The package does not restart running
+The package installs the CLI and its documentation. The package does not restart running
 RUWAC engines. Use `ruwac engine status` to distinguish installed and running
 versions. Follow the same download/install steps for subsequent releases: there
 is **no RUWAC APT repository yet**, so `apt upgrade` alone cannot fetch them.
