@@ -9,6 +9,7 @@ import re
 import runpy
 import stat
 import subprocess
+import sys
 import tomllib
 
 REQUIRED = frozenset({
@@ -43,6 +44,28 @@ def sources(root):
     return {p.as_posix(): digest(root / p) for p in inventory}
 
 
+def validate_headless_execution(root, name, check, result, execution, reports):
+    environment = result.get('environment', {})
+    if (not all(isinstance(environment.get(key), str) and environment[key]
+                for key in ('platform', 'machine', 'python')) or
+            not environment['platform'].startswith('Linux-')):
+        raise ValueError(f'Missing Linux release testcase environment for {name}')
+    command = execution.get('command')
+    template = check['argv']
+    if (not isinstance(command, list) or len(command) != len(template) or
+            not all(isinstance(arg, str) and arg for arg in command)):
+        raise ValueError(f'Release testcase command differs for {name}')
+    python = Path(command[0])
+    evidence = Path(command[template.index('{evidence}')])
+    if (not python.is_absolute() or python.resolve() != Path(sys.executable).resolve() or
+            not evidence.is_absolute() or evidence.name != name or
+            command != [arg.format(python=command[0], binary=root/'target/release/ruwac',
+                                   evidence=evidence) for arg in template]):
+        raise ValueError(f'Release testcase command differs for {name}')
+    if execution.get('log_sha256') != reports['log']['sha256']:
+        raise ValueError(f'Release testcase log differs for {name}')
+
+
 def validate_named_cases(root, expected_source, binaries, gates):
     policy_path = root / 'engineering/policy.json'
     policy = json.loads(read(policy_path, 1024 * 1024))
@@ -52,12 +75,21 @@ def validate_named_cases(root, expected_source, binaries, gates):
     verifier_path = root / 'engineering/verify.py'
     verifier = runpy.run_path(str(verifier_path))
     artifact_names = {'binary': 'ruwac', 'desktop': 'ruwac-desktop', 'driver': 'examples/files-fixture'}
-    artifacts = {role: binaries[name] for role, name in artifact_names.items()}
     source_hash = hashlib.sha256(json.dumps(expected_source, sort_keys=True).encode()).hexdigest()
     for name, check in required:
+        profile = check.get('release_profile', 'native')
+        if profile == 'headless':
+            roles = ('binary',)
+            required_reports = {'result', 'cases', 'log'}
+        elif profile == 'native':
+            roles = tuple(artifact_names)
+            required_reports = {'result', 'cases', 'environment'}
+        else:
+            raise ValueError(f'Unsupported release testcase profile for {name}')
+        artifacts = {role: binaries[artifact_names[role]] for role in roles}
         gate = gates[check['release_gate']]
         reports = gate.get('case_checks', {}).get(name)
-        if not isinstance(reports, dict) or set(reports) != {'result', 'cases', 'environment'}:
+        if not isinstance(reports, dict) or set(reports) != required_reports:
             raise ValueError(f'Missing required release testcase evidence for {name}')
         if any(report not in gate['evidence'] for report in reports.values()):
             raise ValueError(f'Unbound release testcase evidence for {name}')
@@ -67,10 +99,13 @@ def validate_named_cases(root, expected_source, binaries, gates):
             result.get('verifier_sha256') != digest(verifier_path) or
             result.get('policy_sha256') != digest(policy_path)):
             raise ValueError(f'Release testcase source or artifact differs for {name}')
-        environment = json.loads(read(reports['environment']['path'], 16 * 1024))
-        if not all(environment.get(field) for field in ('operating_system', 'os_version', 'compositor', 'gtk', 'input')):
-            raise ValueError(f'Missing release testcase environment for {name}')
         execution = result.get('checks', {}).get(name, {})
+        if profile == 'native':
+            environment = json.loads(read(reports['environment']['path'], 16 * 1024))
+            if not all(environment.get(field) for field in ('operating_system', 'os_version', 'compositor', 'gtk', 'input')):
+                raise ValueError(f'Missing release testcase environment for {name}')
+        else:
+            validate_headless_execution(root, name, check, result, execution, reports)
         observations = read(reports['cases']['path'], 1024 * 1024)
         manifest = check['required_cases']
         manifest_hash = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
