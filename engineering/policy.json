@@ -59,7 +59,25 @@
         "--evidence",
         "{evidence}"
       ],
-      "seconds": 120
+      "seconds": 120,
+      "case_evidence": "pty-cases.json",
+      "required_cases": {
+        "C03_MULTI_FOCUS_SPLIT": {
+          "observations": {
+            "independent_client_focus": true,
+            "minimum_size": [
+              20,
+              70
+            ],
+            "detach_local": true
+          }
+        },
+        "C06_LIFECYCLE": {
+          "observations": {
+            "same_pane_process": true
+          }
+        }
+      }
     },
     "focus": {
       "argv": [
@@ -125,7 +143,73 @@
         "--evidence",
         "{evidence}"
       ],
-      "seconds": 120
+      "seconds": 120,
+      "case_evidence": "recovery-cases.json",
+      "required_cases": {
+        "DAEMON-SIGKILL-RECOVERY": {
+          "observations": {
+            "panes": 3,
+            "stable_ids": true,
+            "processes_not_resurrected": true,
+            "canonical_cells_equal": true,
+            "wrapped_unicode_history_equal": true,
+            "tab_cells_restored": true,
+            "plain_tabs_expanded_once": true,
+            "clipboard_register_excluded": true,
+            "restored_input_refused": true,
+            "exit_code": 23
+          }
+        },
+        "CHECKPOINT-IDLE": {
+          "observations": {
+            "read_only_queries_do_not_write": true
+          }
+        },
+        "DURABLE-PATH-AND-AUTOSAVE": {
+          "observations": {
+            "periodic_write": true,
+            "normal_stop": true,
+            "runtime_socket_changed": true,
+            "processes_not_resurrected": true
+          }
+        },
+        "DURABLE-CLOSE": {
+          "observations": {
+            "closed_resources_not_restored": true
+          }
+        },
+        "CHECKPOINT-WRITE-ERROR": {
+          "observations": {
+            "last_checkpoint_preserved": true,
+            "health_reports_failure": true,
+            "retry_recovers": true
+          }
+        },
+        "ORDINARY-XDG-STATE-RECOVERY": {
+          "observations": {
+            "runtime_removed": true,
+            "default_storage_outside_runtime": true,
+            "same_restored_session_id": true
+          }
+        },
+        "CHECKPOINT-BOUNDARIES": {
+          "observations": {
+            "negative_cases": [
+              "parallel owner",
+              "corrupt",
+              "graph",
+              "cell control",
+              "schema",
+              "mode",
+              "symlink",
+              "hardlink",
+              "fifo",
+              "oversized"
+            ],
+            "original_files_preserved": true
+          }
+        }
+      }
     },
     "history": {
       "argv": [
@@ -506,6 +590,11 @@
     ],
     "native-paste": [
       "native-paste"
+    ],
+    "terminal-persistence": [
+      "pty",
+      "recovery",
+      "history"
     ]
   },
   "behaviors": [
@@ -535,7 +624,18 @@
         "ruwac/crates/ruwac-pty/src/lib.rs"
       ],
       "failure_behavior": "Lost clients release attachments. Checkpoint restore exposes ended history and never restarts a child.",
-      "historical_evidence": "v0.6.13 acceptance records portable update and live-session checks. v0.6.14 terminal-pty passed, and the Fedora installation preserved the old live engine."
+      "historical_evidence": "v0.6.13 acceptance records portable update and live-session checks. v0.6.14 terminal-pty passed, and the Fedora installation preserved the old live engine.",
+      "required_testcases": [
+        "C03_MULTI_FOCUS_SPLIT",
+        "C06_LIFECYCLE",
+        "DAEMON-SIGKILL-RECOVERY",
+        "CHECKPOINT-IDLE",
+        "DURABLE-PATH-AND-AUTOSAVE",
+        "DURABLE-CLOSE",
+        "CHECKPOINT-WRITE-ERROR",
+        "ORDINARY-XDG-STATE-RECOVERY",
+        "CHECKPOINT-BOUNDARIES"
+      ]
     },
     {
       "id": "RW-002",

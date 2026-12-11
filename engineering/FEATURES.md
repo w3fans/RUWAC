@@ -7,7 +7,7 @@ Detaching, attaching and reconnecting preserve live panes. Checkpoint recovery r
 - **Platforms** — Linux engine, Fedora desktop
 - **Source components** — ruwac/crates/ruwac-core/src/lib.rs, ruwac/crates/ruwac-pty/src/lib.rs
 - **Current verification** — pty, recovery, history
-- **Required testcases** — Pending reconciliation
+- **Required testcases** — C03_MULTI_FOCUS_SPLIT, C06_LIFECYCLE, DAEMON-SIGKILL-RECOVERY, CHECKPOINT-IDLE, DURABLE-PATH-AND-AUTOSAVE, DURABLE-CLOSE, CHECKPOINT-WRITE-ERROR, ORDINARY-XDG-STATE-RECOVERY, CHECKPOINT-BOUNDARIES
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/spike.py, ruwac/tests/integration/engine_lifecycle.py, ruwac/tests/integration/recovery.py, ruwac/tests/integration/checkpoint_consistency.py
 - **Historical evidence** — v0.6.13 acceptance records portable update and live-session checks. v0.6.14 terminal-pty passed, and the Fedora installation preserved the old live engine.

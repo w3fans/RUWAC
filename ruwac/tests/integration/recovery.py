@@ -88,7 +88,7 @@ try:
   c.call('client.resize',{'rows':30,'cols':100});render=c.call('client.render')
   assert all(len(p['grid']['cells'])==p['rect']['rows']for p in render['panes'])
   c.call('session.detach')  # Acknowledge layout changes before checking idle writes.
- results.append({'id':'DAEMON-SIGKILL-RECOVERY','status':'PASS','panes':3,'stable_ids':True,'history_rows':histories[one['pane']]['total'],'canonical_cells_equal':True,'wrapped_unicode_history_equal':True,'tab_cells_restored':True,'plain_tabs_expanded_once':True,'clipboard_register_excluded':True,'restored_input_refused':True,'exit_code':23,'checkpoint_bytes':len(data)})
+ results.append({'id':'DAEMON-SIGKILL-RECOVERY','status':'PASS','panes':3,'stable_ids':True,'processes_not_resurrected':True,'history_rows':histories[one['pane']]['total'],'canonical_cells_equal':True,'wrapped_unicode_history_equal':True,'tab_cells_restored':True,'plain_tabs_expanded_once':True,'clipboard_register_excluded':True,'restored_input_refused':True,'exit_code':23,'checkpoint_bytes':len(data)})
  # Read-only queries do not trigger recurring disk writes once the checkpoint is current.
  rpc('daemon.checkpoint');eventually(checkpoint_current,10);original=state.stat().st_mtime_ns
  (root/'idle-checkpoint-ready.json').write_text(json.dumps(rpc('health'))+'\n')
@@ -174,4 +174,10 @@ finally:
   except ProcessLookupError:pass
  receipt={'results':results,'binary_sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),'evidence':str(root)}
  (root/'receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
+ cases = [
+  {'id': row['id'], 'status': row['status'],
+   'observations': {key: value for key, value in row.items() if key not in {'id', 'status'}}}
+  for row in results
+ ]
+ (Path(a.evidence)/'recovery-cases.json').write_text(json.dumps(cases, indent=2)+'\n')
  print(json.dumps(receipt,indent=2))
