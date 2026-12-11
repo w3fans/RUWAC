@@ -413,15 +413,105 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
   let rv=rdp_views.clone();tabs.connect_close_page(move|_,page|{let mut views=rv.borrow_mut();for v in views.iter(){if tiles::contains(&page.child(),&v.root){v.close();}}views.retain(|v|!tiles::contains(&page.child(),&v.root));glib::Propagation::Proceed});
   if let Some(namespace)=stage.clone(){glib::timeout_add_local(Duration::from_secs(60),move||{let _=staging::expire(&namespace);glib::ControlFlow::Continue});}
   let owned_images:Rc<RefCell<Vec<PathBuf>>>=Rc::new(RefCell::new(Vec::new()));
-  let clear=gtk::Button::with_label("Clear message");tools.append(&clear);let vc=all.clone();let tc=tabs.clone();clear.connect_clicked(move|_|{if let Some(page)=tc.selected_page(){for v in vc.borrow().iter(){if tiles::contains(&page.child(),&v.root){*v.warning.borrow_mut()=None;v.status.set_text("Delivery warning acknowledged");}}}});
-  let image_button=gtk::Button::with_label("Stage clipboard PNG");tools.append(&image_button);
-  let vb=all.clone();let tb=tabs.clone();let sb=stage.clone();let owned=owned_images.clone();let last=last_focus.clone();
-  image_button.connect_clicked(move|_|{let Some(page)=tb.selected_page()else{return;};let Some(v)=vb.borrow().iter().find(|v|tiles::contains(&page.child(),&v.root)&&last.borrow().as_deref()==Some(v.session.as_str())).cloned()else{return;};let Some(dir)=sb.clone()else{v.status.set_text("Private staging directory is unavailable");return;};v.focus();let epoch=v.broker.borrow().epoch();let weak=Rc::downgrade(&v);let owned=owned.clone();clipboard::ingest_png(&v.area.display().clipboard(),dir,v.broker.clone(),epoch,ruwac_clipboard::MAX_IMAGE_BYTES,Duration::ZERO,move|r|if let Some(v)=weak.upgrade(){match r{Ok(r)=>{owned.borrow_mut().push(r.path);v.warn(&format!("PNG staged: {}×{}, {} bytes; no agent attachment",r.width,r.height,r.bytes));},Err(e)=>v.warn(&e)}});});
+  let toasts = adw::ToastOverlay::new();
+  toasts.set_child(Some(&box_));
+  let control_target = {
+    let (tabs, views, memory, toasts, chrome) = (tabs.clone(), all.clone(), focus_memory.clone(), toasts.downgrade(), Rc::downgrade(&chrome));
+    Rc::new(move || {
+      let target = tabs.selected_page().and_then(|page| {
+        let id = tiles::focused_id(&tabs, &memory).or_else(|| {
+          let mut selected = tiles::views(&tabs).into_iter().filter(|leaf| tiles::contains(&page.child(), leaf));
+          let only = selected.next()?;
+          selected.next().is_none().then(|| only.widget_name().to_string())
+        })?;
+        views.borrow().iter().find(|view| view.root.widget_name().as_str() == id).cloned()
+      });
+      if let Some(chrome) = chrome.upgrade() {
+        chrome.dismiss_controls();
+      }
+      if target.is_none() {
+        if let Some(toasts) = toasts.upgrade() {
+          toasts.add_toast(adw::Toast::new("Select a terminal pane to use this control"));
+        }
+      }
+      target
+    })
+  };
+  let clear = gtk::Button::with_label("Clear message");
+  clear.set_widget_name("clear-terminal-message");
+  tools.append(&clear);
+  let (target, messages) = (control_target.clone(), toasts.downgrade());
+  clear.connect_clicked(move |_| {
+    if let Some(view) = target() {
+      view.warning.borrow_mut().take();
+      view.status.set_text("Delivery warning acknowledged");
+      if let Some(messages) = messages.upgrade() {
+        messages.add_toast(adw::Toast::new("Delivery warning acknowledged"));
+      }
+    }
+  });
+  let image_button = gtk::Button::with_label("Stage clipboard PNG");
+  tools.append(&image_button);
+  let (target, directory, owned, messages) = (control_target.clone(), stage.clone(), owned_images.clone(), toasts.downgrade());
+  image_button.connect_clicked(move |_| {
+    let Some(view) = target() else { return; };
+    let Some(directory) = directory.clone() else {
+      view.warn("Private staging directory is unavailable");
+      return;
+    };
+    view.focus();
+    let epoch = view.broker.borrow().epoch();
+    let weak = Rc::downgrade(&view);
+    let (owned, messages) = (owned.clone(), messages.clone());
+    let desktop = view.area.display().clipboard();
+    let policy = view.broker.clone();
+    clipboard::ingest_png(
+      &view.area.display().clipboard(), directory, policy.clone(), epoch,
+      ruwac_clipboard::MAX_IMAGE_BYTES, Duration::ZERO, move |result| {
+        match result {
+          Ok(image) => {
+            owned.borrow_mut().push(image.path.clone());
+            let title = format!("PNG staged: {}×{}, {} bytes", image.width, image.height, image.bytes);
+            if let Some(view) = weak.upgrade() {
+              view.warn(&title);
+            }
+            let toast = adw::Toast::new(&title);
+            toast.set_button_label(Some("Copy file path"));
+            toast.set_timeout(8);
+            let feedback = messages.clone();
+            toast.connect_button_clicked(move |_| {
+              let message = if !policy.borrow().desktop_enabled() {
+                "Desktop clipboard disabled"
+              } else if image.path.is_file() {
+                policy.borrow_mut().local_copy();
+                desktop.set_text(&image.path.to_string_lossy());
+                "Staged PNG path copied to CLIPBOARD"
+              } else {
+                "The staged PNG is no longer available"
+              };
+              if let Some(messages) = feedback.upgrade() {
+                messages.add_toast(adw::Toast::new(message));
+              }
+            });
+            if let Some(messages) = messages.upgrade() {
+              messages.add_toast(toast);
+            }
+          }
+          Err(error) => {
+            if let Some(view) = weak.upgrade() {
+              view.warn(&error);
+            }
+            if let Some(messages) = messages.upgrade() {
+              messages.add_toast(adw::Toast::new("Clipboard PNG could not be staged"));
+            }
+          }
+        }
+      });
+  });
   let attach_button=gtk::Button::with_label("Attach PNG to Codex");attach_button.set_tooltip_text(Some("Attach the desktop clipboard PNG to the selected Codex draft without submitting it"));tools.append(&attach_button);
-  let (views,image_tabs,image_stage,image_last)=(all.clone(),tabs.clone(),stage.clone(),last_focus.clone());
+  let (target,image_tabs,image_stage)=(control_target,tabs.clone(),stage.clone());
   attach_button.connect_clicked(move|button|{
-    let Some(page)=image_tabs.selected_page()else{return;};
-    let Some(view)=views.borrow().iter().find(|v|tiles::contains(&page.child(),&v.root)&&image_last.borrow().as_deref()==Some(v.session.as_str())).cloned()else{return;};
+    let Some(view)=target()else{return;};
     let Some(directory)=image_stage.clone()else{view.warn("Private image staging is unavailable");return;};
     let (tabs,root)=(image_tabs.downgrade(),view.root.downgrade());
     let selected:Rc<dyn Fn()->bool>=Rc::new(move||tabs.upgrade().zip(root.upgrade()).is_some_and(|(tabs,root)|tabs.selected_page().is_some_and(|p|tiles::contains(&p.child(),&root))));
@@ -563,7 +653,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return glib::Propagation::Stop;
       }
     }
-    glib::Propagation::Proceed});window.add_controller(keys);window.set_content(Some(&box_));
+    glib::Propagation::Proceed});window.add_controller(keys);window.set_content(Some(&toasts));
 
 
   let vv=all.clone();tabs.connect_close_page(move|_,page|{let mut views=vv.borrow_mut();for v in views.iter(){if tiles::contains(&page.child(),&v.root){v.close();}}views.retain(|v|!tiles::contains(&page.child(),&v.root));glib::Propagation::Proceed});

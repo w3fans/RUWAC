@@ -298,6 +298,9 @@ impl Chrome {
     pub fn show_actions(&self) {
         self.reveal.set_reveal_child(true);
     }
+    pub fn dismiss_controls(&self) {
+        self.controls.popdown();
+    }
     pub fn dock_toggle_active(&self) -> bool {
         self.prefs.borrow().controls_docked
     }
