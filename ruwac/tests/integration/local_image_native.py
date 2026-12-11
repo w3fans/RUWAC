@@ -7,7 +7,8 @@ from pathlib import Path
 from spike import Client,eventually
 from PIL import Image
 from gi.repository import Gio,GLib
-p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--gui',required=True);p.add_argument('--engine',required=True);p.add_argument('--evidence',type=Path,required=True);p.add_argument('--baseline',action='store_true');p.add_argument('--agent',choices=['codex','claude'],default='codex');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--gui',required=True);p.add_argument('--engine',required=True);p.add_argument('--evidence',type=Path,required=True);p.add_argument('--baseline',action='store_true');p.add_argument('--agent',choices=['codex','claude'],default='codex');p.add_argument('--explicit-paste',action='store_true');a=p.parse_args()
+assert not (a.baseline and a.explicit_paste)
 assert os.environ.get('WAYLAND_DISPLAY')=='ruwac-test'
 root=Path(tempfile.mkdtemp(prefix='lni-',dir=Path('/run/user')/str(os.getuid())));root.chmod(0o700)
 for name in ['config','cache','data','stage']:(root/name).mkdir(mode=0o700)
@@ -35,10 +36,14 @@ def focus(who):
   active=command('gui','inspect')['active']if who=='gui'else command('peer','input-probe')['active']
   if active:
    if who=='peer':
-    before=command('peer','input-probe')['events'];key(194,True);key(194,False);eventually(lambda:command('peer','input-probe')['events']>before)
-   else:key(42,True);key(42,False)
+    before=command('peer','input-probe')['events'];key(194,True);time.sleep(.03);key(194,False)
+    try:eventually(lambda:(v:=command('peer','input-probe'))['events']>before and v['active'],.75)
+    except AssertionError:continue
+   else:key(42,True);time.sleep(.03);key(42,False)
    time.sleep(.1)
-   if who=='gui':command('gui','focus-view',view=0)
+   if who=='gui':
+    if not command('gui','inspect')['active']:continue
+    command('gui','focus-view',view=0)
    return
   key(56,True);key(15,True);key(15,False);key(56,False);time.sleep(.2)
  raise AssertionError('Isolated compositor focus unavailable')
@@ -56,10 +61,12 @@ try:
   (root/(label+'.json')).write_text(json.dumps({'agent_hex':receipt.read_bytes().hex(),'gui':command('gui','inspect'),'peer':command('peer','inspect'),'outer_job':rpc(outer,'job.query',{'pane':nested['pane']}),'outer_frame':rpc(outer,'pane.capture',{'pane':nested['pane'],'lines':40})},indent=2)+'\n')
  diagnostic('before-focus')
  focus('peer');command('peer','set-png',file='generated.png');focus('gui');diagnostic('before-paste')
- command('gui','key',key='v',mods=4)
- eventually(lambda:receipt.read_bytes()==b'\x16',5)
- if not a.baseline:
-  command('gui','key',key='v',mods=5)
+ shortcut='Ctrl+Shift+V' if a.explicit_paste else 'Ctrl+V'
+ key(29,True)
+ if a.explicit_paste:key(42,True)
+ key(47,True);key(47,False)
+ if a.explicit_paste:key(42,False)
+ key(29,False)
  time.sleep(.3);diagnostic('after-paste')
  if a.baseline:
   eventually(lambda:receipt.read_bytes()==b'\x16',5)
@@ -67,7 +74,8 @@ try:
   checks=[{'id':'published-GUI-negative-control-forwards-native-key-no-image','PASS':True}]
  else:
   def attached():
-   data=receipt.read_bytes().removeprefix(b'\x16')
+   data=receipt.read_bytes()
+   assert b'\x16'not in data,'Supported image paste forwarded a literal Ctrl+V'
    if not data.startswith(b'\x1b[200~')or not data.endswith(b'\x1b[201~'):return False
    assert data.count(b'\x1b[200~')==data.count(b'\x1b[201~')==1
    path=Path(data[6:-6].decode());assert path.is_file()and hashlib.sha256(path.read_bytes()).hexdigest()==digest;assert path.stat().st_mode&0o777==0o600
@@ -77,7 +85,7 @@ try:
   assert rpc(inner,'job.query',{'pane':session['pane']})['foreground']['pid']==agent_pid and Path(f'/proc/{agent_pid}/stat').read_text().rsplit(') ',1)[1].split()[19]==agent_start
   assert not any(row.startswith((b'DISPLAY=',b'WAYLAND_DISPLAY=',b'XAUTHORITY='))for row in Path(f'/proc/{agent_pid}/environ').read_bytes().split(b'\0'))
   checks=[{'id':'native-GDK-PNG-to-local-nested-displayless-agent','PASS':True,'staged':staged,'sha256':digest},{'id':'single-literal-bracketed-paste-without-Enter','PASS':True},{'id':'existing-public59-engine-agent-PID-start-preserved','PASS':True}]
- result={'PASS':True,'checks':checks,'expected_baseline_failure':a.baseline,'synthetic_GTK_key_callback':True,'actual_GDK_clipboard_and_real_PTY':True,'physical_or_provider_acceptance_claimed':False,'CLI_sha256':hashlib.sha256(Path(a.binary).read_bytes()).hexdigest(),'GUI_sha256':hashlib.sha256(Path(a.gui).read_bytes()).hexdigest(),'engine_sha256':hashlib.sha256(Path(a.engine).read_bytes()).hexdigest()};(root/'acceptance.json').write_text(json.dumps(result,indent=2)+'\n');print('LOCAL_IMAGE_NATIVE PASS',root,flush=True)
+ result={'PASS':True,'checks':checks,'expected_baseline_failure':a.baseline,'synthetic_GTK_key_callback':False,'keyboard_route':'mutter','shortcut':shortcut,'actual_GDK_clipboard_and_real_PTY':True,'physical_or_provider_acceptance_claimed':False,'CLI_sha256':hashlib.sha256(Path(a.binary).read_bytes()).hexdigest(),'GUI_sha256':hashlib.sha256(Path(a.gui).read_bytes()).hexdigest(),'engine_sha256':hashlib.sha256(Path(a.engine).read_bytes()).hexdigest()};(root/'acceptance.json').write_text(json.dumps(result,indent=2)+'\n');print('LOCAL_IMAGE_NATIVE PASS',root,flush=True)
 finally:
  if seat:
   try:control('Stop')
