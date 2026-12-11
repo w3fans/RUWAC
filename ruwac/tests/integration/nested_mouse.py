@@ -194,6 +194,47 @@ try:
     assert b'AGENTWORD' in delta and b'\x1b[<1;' not in delta, delta
     checks.append('agent-pane-middle-click-pastes-the-selection')
 
+    # Kimi tracks mouse input too. Hold its press until the gesture is
+    # classified, preserving clicks and wheel while selecting its output.
+    os.write(fd, b'q')
+    for _ in range(100):
+        if capture().rstrip().endswith('$'):
+            break
+        time.sleep(.05)
+    assert capture().rstrip().endswith('$'), capture()[-200:]
+    kimi = root / 'kimi'
+    shutil.copy2(sys.executable, kimi)
+    kimi.chmod(0o700)
+    kimi_log = root / 'kimi.log'
+    kimi_fixture = root / 'kimi-fixture.py'
+    kimi_fixture.write_text(fixture.read_text().replace('AGENTWORD', 'KIMIWORD')
+                            .replace('AGENT_READY', 'KIMI_READY'))
+    os.write(fd, f'\x15{kimi} {kimi_fixture} {kimi_log}\r'.encode())
+    for _ in range(100):
+        if 'KIMI_READY' in capture():
+            break
+        time.sleep(.05)
+    assert 'KIMI_READY' in capture(), capture()[-200:]
+    probe = cli('rpc', 'agent.probe', '--params', json.dumps({'pane': pane}))['result']
+    assert probe['adapter'] == 'kimi' and probe['process_detected'], probe
+    drain(.6)
+    os.write(fd, b'\x1b[<0;1;3M\x1b[<32;5;3M\x1b[<32;8;3M\x1b[<0;8;3m')
+    copied_output = drain(.8)
+    copied = cli('rpc', 'buffer.get', '--params', json.dumps({'session': session}))['result']['text']
+    seen = kimi_log.read_bytes()
+    assert copied == 'KIMIWORD', (copied, seen)
+    assert b'\x1b]52;p;S0lNSVdPUkQ=\x07' in copied_output, copied_output[-500:]
+    assert seen == b'', seen
+    ordinary_input = b'\x1b[<0;4;6M\x1b[<0;4;6m\x1b[<64;7;5M'
+    os.write(fd, ordinary_input)
+    for _ in range(100):
+        if kimi_log.read_bytes() == ordinary_input:
+            break
+        time.sleep(.05)
+    assert kimi_log.read_bytes() == ordinary_input, kimi_log.read_bytes()
+    checks.extend(['kimi-drag-publishes-primary-and-session-selection',
+                   'kimi-plain-click-and-wheel-still-reach-the-agent'])
+
     (a.evidence / 'nested-mouse.json').write_text(json.dumps({'status': 'PASS', 'checks': checks}, indent=2))
     print(f'Nested mouse PASS {len(checks)} checks')
 finally:

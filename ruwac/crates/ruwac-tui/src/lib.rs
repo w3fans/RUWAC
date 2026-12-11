@@ -1967,7 +1967,7 @@ pub fn attach_with_role(
     let mut screen_size = terminal_dimensions();
     // Left-button press on a pane without mouse support: (pane, column, row).
     let mut drag: Option<(String, usize, usize)> = None;
-    // A left press held back from an agent (Codex, Claude Code) that tracks
+    // A left press held back from an agent that tracks
     // the mouse: a drag selects in this client, a plain click is delivered
     // on release.
     let mut agent_press: Option<(String, Value)> = None;
@@ -2199,7 +2199,7 @@ pub fn attach_with_role(
                                         probe["process_detected"] == true
                                             && matches!(
                                                 probe["adapter"].as_str(),
-                                                Some("codex" | "claude")
+                                                Some("codex" | "claude" | "kimi")
                                             )
                                     })
                                     .map(|_| (pane.clone(), event.clone()))

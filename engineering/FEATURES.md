@@ -82,7 +82,7 @@ Clipboard text, selection and image attachment use bounded, explicitly authorize
 
 ## RW-006 Mouse reporting, selection and scrollback
 
-Mouse, scrollback and selection preserve application reporting and long-history text.
+Mouse, scrollback and selection preserve application reporting and long-history text. In nested RUWAC, dragging over Codex, Claude Code or Kimi output selects the text and offers it to PRIMARY. Plain clicks and wheel input still reach the mouse-reporting agent.
 
 - **Platforms** — Linux engine, Fedora desktop
 - **Source components** — ruwac/desktop/src/view.rs, ruwac/desktop/src/terminal_history.rs

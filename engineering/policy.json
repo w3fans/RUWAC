@@ -745,7 +745,7 @@
     },
     {
       "id": "RW-006",
-      "behavior": "Mouse, scrollback and selection preserve application reporting and long-history text.",
+      "behavior": "Mouse, scrollback and selection preserve application reporting and long-history text. In nested RUWAC, dragging over Codex, Claude Code or Kimi output selects the text and offers it to PRIMARY. Plain clicks and wheel input still reach the mouse-reporting agent.",
       "platforms": [
         "Linux engine",
         "Fedora desktop"

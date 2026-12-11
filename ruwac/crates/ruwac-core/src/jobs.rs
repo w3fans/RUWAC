@@ -189,7 +189,7 @@ impl State {
         let pid = job["foreground"]["pid"].as_u64();
         let agent = pid
             .and_then(|p| u32::try_from(p).ok())
-            .and_then(ruwac_pty::attachment::foreground_agent);
+            .and_then(ruwac_pty::attachment::foreground_provider);
         Ok(
             json!({"pane":job["pane"],"adapter":agent.map_or("codex", |a| a.name()),"foreground_pid":pid,"process_detected":agent.is_some(),"selected":job["selected"]}),
         )
