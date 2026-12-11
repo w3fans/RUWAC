@@ -43,6 +43,49 @@ def sources(root):
     return {p.as_posix(): digest(root / p) for p in inventory}
 
 
+def validate_named_cases(root, expected_source, binaries, gates):
+    policy_path = root / 'engineering/policy.json'
+    policy = json.loads(read(policy_path, 1024 * 1024))
+    required = [(name, check) for name, check in policy['checks'].items() if 'release_gate' in check]
+    if not required:
+        return
+    verifier_path = root / 'engineering/verify.py'
+    verifier = runpy.run_path(str(verifier_path))
+    artifact_names = {'binary': 'ruwac', 'desktop': 'ruwac-desktop', 'driver': 'examples/files-fixture'}
+    artifacts = {role: binaries[name] for role, name in artifact_names.items()}
+    source_hash = hashlib.sha256(json.dumps(expected_source, sort_keys=True).encode()).hexdigest()
+    for name, check in required:
+        gate = gates[check['release_gate']]
+        reports = gate.get('case_checks', {}).get(name)
+        if not isinstance(reports, dict) or set(reports) != {'result', 'cases', 'environment'}:
+            raise ValueError(f'Missing required release testcase evidence for {name}')
+        if any(report not in gate['evidence'] for report in reports.values()):
+            raise ValueError(f'Unbound release testcase evidence for {name}')
+        result = json.loads(read(reports['result']['path'], 4 * 1024 * 1024))
+        if (result.get('PASS') is not True or result.get('artifacts') != artifacts or
+            result.get('source_snapshot_sha256') != source_hash or
+            result.get('verifier_sha256') != digest(verifier_path) or
+            result.get('policy_sha256') != digest(policy_path)):
+            raise ValueError(f'Release testcase source or artifact differs for {name}')
+        environment = json.loads(read(reports['environment']['path'], 16 * 1024))
+        if not all(environment.get(field) for field in ('operating_system', 'os_version', 'compositor', 'gtk', 'input')):
+            raise ValueError(f'Missing release testcase environment for {name}')
+        execution = result.get('checks', {}).get(name, {})
+        observations = read(reports['cases']['path'], 1024 * 1024)
+        manifest = check['required_cases']
+        manifest_hash = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+        if (execution.get('case_manifest_sha256') != manifest_hash or
+            execution.get('cases_sha256') != hashlib.sha256(observations).hexdigest() or
+            execution.get('state') != 'PASS' or type(execution.get('exit')) is not int or
+            execution['exit'] != 0 or not execution.get('command')):
+            raise ValueError(f'Release testcase execution differs for {name}')
+        decoded = json.loads(observations, object_pairs_hook=verifier['unique_json_object'])
+        cases = verifier['check_case_results'](manifest, decoded)
+        failed = sorted(case for case, outcome in cases.items() if not outcome['satisfied'])
+        if failed:
+            raise ValueError('Required release testcases failed: ' + ', '.join(failed))
+
+
 def validate(root, receipt_path, staged=False):
     root = root.resolve(strict=True)
     receipt = json.loads(read(receipt_path, 4 * 1024 * 1024))
@@ -89,6 +132,7 @@ def validate(root, receipt_path, staged=False):
                 raise ValueError('Evidence must be an owned project path without symlinks')
             if not isinstance(item.get('sha256'), str) or not SHA.fullmatch(item['sha256']) or digest(path) != item['sha256']:
                 raise ValueError('Executed evidence changed for ' + name)
+    validate_named_cases(root, expected, binaries, by_name)
     if staged:
         # A later documentation/code edit must not slip into the index after
         # the tests. Read each staged blob, not just the working tree again.
