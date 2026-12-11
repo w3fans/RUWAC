@@ -39,6 +39,7 @@ def run_fixtures(args, evidence, env):
     )
     cases = []
     for name, script, options in identities:
+        print(f'Running native clipboard fixture {name}', flush=True)
         output = evidence / name
         output.mkdir(mode=0o700)
         subprocess.run(
@@ -61,7 +62,7 @@ def run_fixtures(args, evidence, env):
                 or case['id'] == 'NATIVE-CONFIGURED-PASTE'
             ):
                 cases.append(case)
-    (evidence / 'native-cases.json').write_text(json.dumps(cases, indent=2) + '\n')
+        (evidence / 'native-cases.json').write_text(json.dumps(cases, indent=2) + '\n')
     return 0
 
 

@@ -153,21 +153,32 @@ jobs:
         run: |
           evidence="$RUNNER_TEMP/native-paste-evidence"
           install -d -m 700 -o generated-ssh-test -g generated-ssh-test "$evidence"
+          result=0
           timeout --kill-after=10s 150s runuser -u generated-ssh-test -- \
             env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
             python3 -B engineering/verify.py run native-paste \
             --binary "$CARGO_TARGET_DIR/debug/ruwac" --desktop "$CARGO_TARGET_DIR/debug/ruwac-desktop" \
-            --driver "$CARGO_TARGET_DIR/debug/examples/files-fixture" --evidence "$evidence/run"
+            --driver "$CARGO_TARGET_DIR/debug/examples/files-fixture" --evidence "$evidence/run" || result=$?
+          if [ -f "$evidence/run/native-paste.log" ] && [ "$result" -ne 0 ]; then
+            tail -n 120 "$evidence/run/native-paste.log"
+          fi
+          if [ -d "$evidence/run" ]; then
+            reports=()
+            for file in results.json native-paste.log fixtures/native-paste/native-cases.json \
+                        fixtures/native-paste/native-environment.json fixtures/native-paste/mutter.log; do
+              if [ -f "$evidence/run/$file" ]; then reports+=("$file"); fi
+            done
+            if [ "${#reports[@]}" -gt 0 ]; then
+              tar -czf "$RUNNER_TEMP/native-paste-report.tar.gz" -C "$evidence/run" "${reports[@]}"
+            fi
+          fi
+          exit "$result"
       - name: Upload native keyboard and clipboard receipts
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: native-paste-regression
-          path: |
-            ${{ runner.temp }}/native-paste-evidence/run/results.json
-            ${{ runner.temp }}/native-paste-evidence/run/native-paste.log
-            ${{ runner.temp }}/native-paste-evidence/run/fixtures/native-paste/native-cases.json
-            ${{ runner.temp }}/native-paste-evidence/run/fixtures/native-paste/native-environment.json
+          path: ${{ runner.temp }}/native-paste-report.tar.gz
           if-no-files-found: warn
       - name: Confirmed engine restart in isolated CLI, GTK and SSH sessions
         run: |
