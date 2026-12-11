@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -100,6 +101,96 @@ class PublicationGate(unittest.TestCase):
         self.record_png_case(policy, verifier, manifest, [good])
         with self.assertRaisesRegex(ValueError, 'Required release testcases failed: LOCAL-PNG'):
             a.validate(self.root, self.receipt)
+
+    def record_terminal_persistence(self):
+        specification = json.loads((ROOT/'engineering/policy.json').read_text())
+        checks = {name: specification['checks'][name] for name in ('pty', 'recovery')}
+        for check in checks.values():
+            self.assertEqual(check['release_gate'], 'terminal-pty')
+            self.assertEqual(check['release_profile'], 'headless')
+        policy = self.root/'engineering/policy.json'
+        policy.write_text(json.dumps({'checks': checks}))
+        verifier = self.root/'engineering/verify.py'
+        verifier.write_bytes((ROOT/'engineering/verify.py').read_bytes())
+        self.data['source'] = a.sources(self.root)
+        result_path = self.root/'terminal-results.json'
+        result = dict(PASS=True, artifacts={'binary': self.data['binaries']['ruwac']},
+            environment=dict(platform='Linux-fixture', machine='x86_64', python='3.14'),
+            source_snapshot_sha256=hashlib.sha256(json.dumps(self.data['source'], sort_keys=True).encode()).hexdigest(),
+            verifier_sha256=a.digest(verifier), policy_sha256=a.digest(policy), checks={})
+        files = {}
+        for name, check in checks.items():
+            observations = self.root/check['case_evidence']
+            observations.write_text(json.dumps([
+                dict(id=case, status='PASS', observations=expectation['observations'])
+                for case, expectation in check['required_cases'].items()
+            ]))
+            log = self.root/f'{name}.log'
+            log.write_text(f'Generated {name} fixture\n')
+            command = [arg.format(python=sys.executable, binary=self.root/'target/release/ruwac',
+                       evidence=self.root/'fixture'/name) for arg in check['argv']]
+            result['checks'][name] = dict(state='PASS', exit=0, command=command,
+                cases_sha256=a.digest(observations), log_sha256=a.digest(log),
+                case_manifest_sha256=hashlib.sha256(
+                    json.dumps(check['required_cases'], sort_keys=True).encode()).hexdigest())
+            files[name] = {'result': result_path, 'cases': observations, 'log': log}
+        return result, files
+
+    def write_terminal_persistence(self, result, files):
+        gate = next(row for row in self.data['gates'] if row['name'] == 'terminal-pty')
+        gate['case_checks'] = {}
+        gate['evidence'] = [dict(path=str(self.proof), sha256=a.digest(self.proof))]
+        for name, paths in files.items():
+            paths['result'].write_text(json.dumps(result))
+            gate['case_checks'][name] = {
+                role: dict(path=str(path), sha256=a.digest(path)) for role, path in paths.items()
+            }
+            gate['evidence'].extend(gate['case_checks'][name].values())
+        self.write()
+
+    def test_named_headless_release_binds_exact_commands_and_logs(self):
+        result, files = self.record_terminal_persistence()
+        self.write_terminal_persistence(result, files)
+        self.assertEqual(a.validate(self.root, self.receipt)['status'], 'PASS')
+        command = result['checks']['pty']['command']
+        original = command[1]
+        command[1] = 'ruwac/tests/integration/paste.py'
+        self.write_terminal_persistence(result, files)
+        with self.assertRaisesRegex(ValueError, 'command differs for pty'):
+            a.validate(self.root, self.receipt)
+        command[1] = original
+        files['recovery']['log'].write_text('Different log')
+        self.write_terminal_persistence(result, files)
+        with self.assertRaisesRegex(ValueError, 'log differs for recovery'):
+            a.validate(self.root, self.receipt)
+        result['checks']['recovery']['log_sha256'] = a.digest(files['recovery']['log'])
+        environment = result['environment']
+        result['environment'] = dict(environment, platform='Darwin-fixture')
+        self.write_terminal_persistence(result, files)
+        with self.assertRaisesRegex(ValueError, 'Missing Linux release testcase environment for pty'):
+            a.validate(self.root, self.receipt)
+        result['environment'] = environment
+        result['artifacts']['binary'] = self.data['binaries']['ruwac-desktop']
+        self.write_terminal_persistence(result, files)
+        with self.assertRaisesRegex(ValueError, 'artifact differs for pty'):
+            a.validate(self.root, self.receipt)
+
+    def test_named_headless_release_requires_both_checks_and_valid_observations(self):
+        result, files = self.record_terminal_persistence()
+        self.write_terminal_persistence(result, {'pty': files['pty']})
+        with self.assertRaisesRegex(ValueError, 'Missing required release testcase evidence for recovery'):
+            a.validate(self.root, self.receipt)
+        observations = files['recovery']['cases']
+        rows = json.loads(observations.read_text())
+        for status in ('PASS', 'SKIPPED'):
+            with self.subTest(status=status):
+                rows[0].update(status=status, scope='generated receipt')
+                rows[0]['observations']['processes_not_resurrected'] = False
+                observations.write_text(json.dumps(rows))
+                result['checks']['recovery']['cases_sha256'] = a.digest(observations)
+                self.write_terminal_persistence(result, files)
+                with self.assertRaisesRegex(ValueError, 'Required release testcases failed: DAEMON-SIGKILL-RECOVERY'):
+                    a.validate(self.root, self.receipt)
 
     def test_exact_artifacts_and_required_proofs_accept_optional_external_block(self):
         self.data['gates'].append(dict(name='physical-wayland-input',status='BLOCKED'))

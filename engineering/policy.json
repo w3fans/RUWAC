@@ -60,6 +60,8 @@
         "{evidence}"
       ],
       "seconds": 120,
+      "release_gate": "terminal-pty",
+      "release_profile": "headless",
       "case_evidence": "pty-cases.json",
       "required_cases": {
         "C03_MULTI_FOCUS_SPLIT": {
@@ -144,6 +146,8 @@
         "{evidence}"
       ],
       "seconds": 120,
+      "release_gate": "terminal-pty",
+      "release_profile": "headless",
       "case_evidence": "recovery-cases.json",
       "required_cases": {
         "DAEMON-SIGKILL-RECOVERY": {
