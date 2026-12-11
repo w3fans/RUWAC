@@ -85,6 +85,12 @@ The quality workflow uses checksum-pinned actionlint to validate GitHub syntax a
 
 ## Review boundaries
 
+RUWAC uses a single-maintainer workflow. Independent verification evaluates the
+exact merge candidate with the approved base revision's protected checks.
+A second human reviewer is optional. The authorized maintainer integrates
+focused PRs after the required checks pass and records the verified candidate
+and any approved scope.
+
 PTY lifecycle, input mapping, authentication, credential handling, CLIPRDR, FFI and release changes require maintainer review. RUWAC’s workflows do not merge pull requests. CODEOWNERS requests review; it does not establish branch protection by itself. Contribution labels describe affected areas and do not authorize merge or publication.
 
 Keep private operational files, credentials, private host maps, generated artifacts and raw VM logs out of source and history. Use generated credentials and isolated sockets for tests. Never print passwords, private keys or clipboard contents in reports.
