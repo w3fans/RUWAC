@@ -68,7 +68,7 @@
     "shared-control-definition:ruwac/crates/ruwac-tui/src/lib.rs": 2
   },
   "cargo_contracts": {
-    "ruwac/Cargo.lock": "55137bb7192c776b0030bd27d55d0ebc2283955ae15eac1effea2efa3db63ca0",
+    "ruwac/Cargo.lock": "ae63e659421c8ad6c86b1354c8338bcf42421269869850bb3b12155a98973e07",
     "ruwac/Cargo.toml": "b02e1194fd066fdb1188871772618c6e01c393e5850307bc30ddd85a0d3a8623",
     "ruwac/crates/ruwac-cli/Cargo.toml": "72de4608d34e9793975ca6dacf79a0db5029ae592f3a1515b6db709ffd828d7d",
     "ruwac/crates/ruwac-clipboard/Cargo.toml": "d8c3914aa9a59d46bdd470b24eb780ab6a4ec62d7c58e7074ad1fde04331d791",
@@ -78,7 +78,7 @@
     "ruwac/crates/ruwac-pty/Cargo.toml": "87235b1d98d096d2598f625a62889e06369881d58e822b6bee0f800e5a545afe",
     "ruwac/crates/ruwac-term/Cargo.toml": "7ac086c13537396c58dee00960227bf647c3fa406ee8682260afa9d20d6360e0",
     "ruwac/crates/ruwac-tui/Cargo.toml": "0fe25ebfcbe8054c37e44131b7bc5a3bd8cab61bd0ca9ee57ebc63f43eca78f8",
-    "ruwac/desktop/Cargo.lock": "e15bdaeb15317684f805bf647914da5b76e0cb361309f5916caee6a6fc8c9d7f",
+    "ruwac/desktop/Cargo.lock": "f1f1d8a1fd7e2867dc31cb04c657d13ba1e9f3aaf165e666a4db6a16dabcd81b",
     "ruwac/desktop/Cargo.toml": "f85aece145e65da03422d7b64faf54ef3cc3aee37378d89fab5765802973c62d"
   },
   "source": "3e613c89d98e7c017543449abb3e717b51e7ac88"
