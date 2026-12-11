@@ -125,7 +125,8 @@ def run(args):
    for how in ['detach','term','kill']:
     t=Tui(binary,sock,sid,root/f'lifecycle-{how}.pty');live.append(t);eventually(lambda:b'\x1b[H\x1b[2J' in t.data);t.finish(how);live.remove(t);os.kill(pid,0);identities.append(rpc('pane.list',{'session':sid})[0]['pid'])
    assert identities==[pid]*3
-   return {'detach_sigterm_sigkill_preserve_pid':identities,'sigkill_terminal_restore':'cannot guarantee; process cannot run cleanup'}
+   return {'detach_sigterm_sigkill_preserve_pid':identities,'same_pane_process':identities==[pid]*3,
+           'sigkill_terminal_restore':'cannot guarantee; process cannot run cleanup'}
   case('C06_LIFECYCLE',lifecycle)
   def remote_transport_lifetime():
    fixture=root/'remote-attach'
@@ -207,6 +208,12 @@ def run(args):
    try:server.wait(timeout=8)
    except subprocess.TimeoutExpired:server.kill();server.wait()
   log.close();report={'run_directory':str(root),'binary':str(binary),'binary_sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),'server_exit':server.returncode,'results':results,'desktop':'BLOCKED','second_host':'BLOCKED'};(root/'acceptance.json').write_text(json.dumps(report,indent=2)+'\n');print('EVIDENCE',root,flush=True)
+  lifecycle_ids = {'C03_MULTI_FOCUS_SPLIT', 'C06_LIFECYCLE'}
+  lifecycle_cases = [
+   {'id': row['id'], 'status': row['status'], 'observations': row.get('details', {})}
+   for row in results if row['id'] in lifecycle_ids
+  ]
+  (Path(args.evidence)/'pty-cases.json').write_text(json.dumps(lifecycle_cases, indent=2)+'\n')
  expected_cases=12 if tests_ssh_transport else 11
  if len(results)!=expected_cases or any(r['status']!='PASS' for r in results):raise RuntimeError('acceptance incomplete')
 if __name__=='__main__':

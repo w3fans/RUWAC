@@ -226,9 +226,26 @@ jobs:
           python3 ruwac/tests/integration/atomic_paste.py --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$RUNNER_TEMP"
           python3 ruwac/tests/integration/remote_update_inventory.py --binary "$CARGO_TARGET_DIR/debug/ruwac"
           mkdir -p "$RUNNER_TEMP/ruwac-evidence"
-          for test in spike desktop_state client_focus jobs jobs_capacity recovery screen_previous multiplexer_commands screen_copy history_snapshot primary_history checkpoint_validation checkpoint_consistency terminal_styles_apps mobile_capture mixed_nesting terminal_usability cli_user_shell cli_shell_contract natural_grid status_bar split_dividers narrow_unicode; do
+          for test in desktop_state client_focus jobs jobs_capacity screen_previous multiplexer_commands screen_copy history_snapshot primary_history checkpoint_validation terminal_styles_apps mobile_capture mixed_nesting terminal_usability cli_user_shell cli_shell_contract natural_grid status_bar split_dividers narrow_unicode; do
             python3 "ruwac/tests/integration/$test.py" --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$RUNNER_TEMP/ruwac-evidence"
           done
+      - name: Required terminal persistence and recovery cases
+        run: |
+          python3 -B engineering/verify.py run terminal-persistence \
+            --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$RUNNER_TEMP/terminal-persistence"
+      - name: Upload terminal persistence evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: terminal-persistence
+          path: |
+            ${{ runner.temp }}/terminal-persistence/results.json
+            ${{ runner.temp }}/terminal-persistence/pty.log
+            ${{ runner.temp }}/terminal-persistence/recovery.log
+            ${{ runner.temp }}/terminal-persistence/history.log
+            ${{ runner.temp }}/terminal-persistence/fixtures/pty/pty-cases.json
+            ${{ runner.temp }}/terminal-persistence/fixtures/recovery/recovery-cases.json
+          retention-days: 7
       - name: Large independent zoomers and non-sizing viewer palette fallback
         run: |
           mkdir -p "$RUNNER_TEMP/large-viewer"
