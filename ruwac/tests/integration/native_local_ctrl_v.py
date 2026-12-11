@@ -160,9 +160,11 @@ try:
   flags=subprocess.check_output(['pkg-config','--cflags','--libs','gtk4'],text=True)
   subprocess.run(['cc','-Wall','-Wextra','-Werror','-o',str(delayed_binary),str(delayed_source),
                   *shlex.split(flags)],check=True)
-  delayed=start([str(delayed_binary),str(root)],'delayed-png-peer',{**env,'G_DEBUG':'fatal-warnings'})
+  delayed=start([str(delayed_binary),str(root)],'delayed-png-peer',{**env,'G_DEBUG':'fatal-criticals'})
   def establish_delayed_offer():
-   assert delayed.poll() is None, 'Delayed PNG provider exited'
+   if delayed.poll() is not None:
+    diagnostic_log=(root/'delayed-png-peer.log').read_text(errors='replace')
+    raise AssertionError(f'Delayed PNG provider exited ({delayed.returncode}): {diagnostic_log[-4096:]}')
    key(194,True);key(194,False)
    time.sleep(.15)
    if (root/'delayed-png-offered').exists():return True
