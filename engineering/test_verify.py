@@ -7,12 +7,87 @@ import subprocess
 import tempfile
 import unittest
 
-from verify import median_regressions, policy_check, run_suite
+from verify import check_case_results, median_regressions, policy_check, run_suite, unique_json_object
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class Verification(unittest.TestCase):
+    def test_mandatory_case_compares_observation_to_trusted_value(self):
+        required = {'PNG': {'observations': {'path_count': 1, 'submitted': False}}}
+        record = {'id': 'PNG', 'status': 'PASS',
+                  'observations': {'path_count': 1, 'submitted': False}}
+        self.assertTrue(check_case_results(required, [record])['PNG']['satisfied'])
+        record['observations']['path_count'] = True
+        self.assertFalse(check_case_results(required, [record])['PNG']['satisfied'])
+        record['observations']['path_count'] = 1
+        record['observations']['submitted'] = True
+        outcome = check_case_results(required, [record])['PNG']
+        self.assertFalse(outcome['satisfied'])
+        self.assertEqual(outcome['status'], 'FAIL')
+
+    def test_mandatory_case_refuses_omission_duplicate_and_skip(self):
+        required = {'PNG': {'observations': {'path_count': 1}}}
+        self.assertEqual(check_case_results(required, [])['PNG'],
+                         {'status': 'NOT_RUN', 'satisfied': False})
+        for status in ('FAIL', 'BLOCKED', 'SKIPPED', 'NOT_APPLICABLE'):
+            record = {'id': 'PNG', 'status': status, 'scope': 'Isolated Wayland'}
+            self.assertFalse(check_case_results(required, [record])['PNG']['satisfied'])
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            check_case_results(required, [record, record])
+        with self.assertRaisesRegex(ValueError, 'Unexpected'):
+            check_case_results(required, [{'id': 'RENAMED', 'status': 'PASS'}])
+
+    def test_case_not_applicable_requires_authorized_scope(self):
+        required = {'PNG': {'observations': {'path_count': 1},
+                            'authorized_not_applicable': 'headless CLI only'}}
+        row = {'id': 'PNG', 'status': 'NOT_APPLICABLE', 'scope': 'headless CLI only'}
+        self.assertTrue(check_case_results(required, [row])['PNG']['satisfied'])
+        row['scope'] = 'GNOME Wayland'
+        self.assertFalse(check_case_results(required, [row])['PNG']['satisfied'])
+
+    def test_case_receipt_rejects_repeated_json_keys(self):
+        with self.assertRaisesRegex(ValueError, 'Duplicate JSON key'):
+            json.loads('[{"id":"PNG","status":"FAIL","status":"PASS"}]',
+                       object_pairs_hook=unique_json_object)
+
+    def test_capability_refuses_cases_absent_from_or_duplicated_across_checks(self):
+        for checks, expected, missing, duplicated in (
+            (['first'], ['PNG', 'REPLACEMENT'], ['REPLACEMENT'], []),
+            (['first', 'second'], ['PNG'], [], ['PNG']),
+        ):
+            with self.subTest(checks=checks), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                evidence = root / 'evidence'
+                evidence.mkdir()
+                (root / 'engineering').mkdir()
+                observations = {'path_count': 1}
+                record = {'id': 'PNG', 'status': 'PASS', 'observations': observations}
+                (root / 'expected.json').write_text(json.dumps([record]))
+                write_record = (
+                    'from pathlib import Path; import sys; '
+                    'Path(sys.argv[1], "cases.json").write_bytes(Path(sys.argv[2]).read_bytes())'
+                )
+                runner = {
+                    'argv': ['{python}', '-c', write_record, '{evidence}', '{root}/expected.json'],
+                    'seconds': 10, 'case_evidence': 'cases.json',
+                    'required_cases': {'PNG': {'observations': observations}},
+                }
+                (root / 'engineering/policy.json').write_text(json.dumps({
+                    'suites': {'native': checks},
+                    'checks': {name: runner for name in checks},
+                    'behaviors': [{
+                        'id': 'RW-LOCAL', 'checks': checks, 'status': 'fixture',
+                        'required_testcases': expected,
+                    }],
+                }))
+                result = run_suite(root, root, 'native', None, evidence)
+                self.assertTrue(all(check['state'] == 'PASS' for check in result['checks'].values()))
+                self.assertFalse(result['PASS'])
+                behavior = result['behaviors']['RW-LOCAL']
+                self.assertEqual(behavior['missing_testcases'], missing)
+                self.assertEqual(behavior['duplicated_testcases'], duplicated)
+
     def test_measurement_comparison(self):
         policy = json.loads((ROOT/'engineering/policy.json').read_text())
         base = {'identity':{'workload':'fixture'},'source':'reference','artifact_sha256':'a',

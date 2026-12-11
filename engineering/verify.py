@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import re
@@ -131,18 +132,19 @@ def median_regressions(reference, candidate, limits):
     return results
 
 
-def run_suite(root, policy, suite, binary, evidence):
+def run_suite(root, policy, suite, binary, evidence, *, desktop=None, driver=None):
     """Execute only commands defined by policy. Use an unprivileged test host."""
     spec = json.loads((policy/'engineering/policy.json').read_text())
     checks = spec['suites'][suite]
     if not any('{evidence}' in arg for name in checks for arg in spec['checks'][name]['argv']):
-        return run_checks(root, spec, checks, binary, evidence, evidence)
+        return run_checks(root, spec, checks, binary, evidence, evidence, desktop, driver)
 
     # Some PTY fixtures bind Unix sockets below their output directory.
     # Their socket paths must fit even when the caller archives evidence deeply.
-    with tempfile.TemporaryDirectory(prefix='rw-', dir='/tmp') as directory:
+    scratch = Path(os.environ.get('RUWAC_VERIFICATION_TMP', '/tmp')).resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix='rw-', dir=scratch) as directory:
         fixture = Path(directory)
-        outcome = run_checks(root, spec, checks, binary, evidence, fixture)
+        outcome = run_checks(root, spec, checks, binary, evidence, fixture, desktop, driver)
         shutil.copytree(fixture, evidence/'fixtures', ignore=non_evidence_files)
         return outcome
 
@@ -153,11 +155,95 @@ def non_evidence_files(directory, names):
             if path.is_symlink() or not (path.is_file() or path.is_dir())]
 
 
-def run_checks(root, spec, checks, binary, evidence, fixture):
+def unique_json_object(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f'Duplicate JSON key in case receipt: {key}')
+        obj[key] = value
+    return obj
+
+
+def check_case_results(requirements, records):
+    """Compare executed cases and their observed values with the trusted manifest."""
+    if not isinstance(requirements, dict) or not requirements:
+        raise ValueError('Case requirements must be a nonempty mapping')
+    if not isinstance(records, list) or any(not isinstance(row, dict) for row in records):
+        raise ValueError('Case receipt must contain a list of results')
+    ids = [row.get('id') for row in records]
+    if any(not isinstance(case, str) for case in ids) or len(ids) != len(set(ids)):
+        raise ValueError('Case receipt contains invalid or duplicate identifiers')
+    unexpected = set(ids) - requirements.keys()
+    if unexpected:
+        raise ValueError('Unexpected cases: ' + ', '.join(sorted(unexpected)))
+    by_id = dict(zip(ids, records))
+    results = {}
+    states = {'PASS', 'FAIL', 'NOT_RUN', 'BLOCKED', 'SKIPPED', 'NOT_APPLICABLE'}
+    for case, requirement in requirements.items():
+        row = by_id.get(case, {})
+        status = row.get('status', 'NOT_RUN')
+        if not isinstance(status, str) or status not in states:
+            raise ValueError(f'Invalid status for {case}')
+        if status in {'SKIPPED', 'NOT_APPLICABLE'} and not str(row.get('scope') or '').strip():
+            raise ValueError(f'Missing scope for {case}')
+        observed = row.get('observations')
+        expected = requirement['observations']
+        if not isinstance(expected, dict) or not expected:
+            raise ValueError(f'Missing trusted observations for {case}')
+        # Compare JSON encodings so Boolean and integer observations are distinct.
+        matches = isinstance(observed, dict) and all(
+            key in observed and json.dumps(observed[key], sort_keys=True) == json.dumps(value, sort_keys=True)
+            for key, value in expected.items()
+        ) and all(
+            isinstance(observed.get(left), str) and bool(observed[left])
+            and observed[left] == observed.get(right)
+            and (not left.endswith('_sha256') or re.fullmatch(r'[0-9a-f]{64}', observed[left]))
+            for left, right in requirement.get('matching_observations', [])
+        )
+        satisfied = (status == 'PASS' and matches) or (
+            status == 'NOT_APPLICABLE'
+            and row.get('scope') == requirement.get('authorized_not_applicable')
+        )
+        results[case] = {'status': 'FAIL' if status == 'PASS' and not satisfied else status,
+                         'satisfied': satisfied}
+        if observed is not None:
+            results[case]['observations'] = observed
+        if 'scope' in row:
+            results[case]['scope'] = row['scope']
+    return results
+
+
+def register_markdown(specification):
+    lines = ['# RUWAC protected feature register', '']
+    fields = (
+        ('platforms', 'Platforms'), ('components', 'Source components'),
+        ('checks', 'Current verification'), ('required_testcases', 'Required testcases'),
+        ('related_features', 'Related feature contracts'),
+        ('references', 'Evidence and contracts'), ('historical_evidence', 'Historical evidence'),
+        ('failure_behavior', 'Failure and cancellation'), ('status', 'Qualification'),
+        ('limitations', 'Known limitations'), ('decision_reference', 'Approved decisions'),
+    )
+    for feature in specification['behaviors']:
+        lines.extend([f"## {feature['id']} {feature.get('name', '')}".rstrip(), '', feature['behavior'], ''])
+        for key, label in fields:
+            value = feature.get(key)
+            if isinstance(value, list):
+                value = ', '.join(value)
+            lines.append(f"- **{label}** — {value or 'Pending reconciliation'}")
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def run_checks(root, spec, checks, binary, evidence, fixture, desktop, driver):
     runs = {}
     for name in checks:
         test = spec['checks'][name]
-        argv = [part.format(binary=binary or '', python=sys.executable, evidence=fixture, root=root)
+        test_fixture = fixture
+        if 'case_evidence' in test:
+            test_fixture = fixture/name
+            test_fixture.mkdir(mode=0o700)
+        argv = [part.format(binary=binary or '', desktop=desktop or '', driver=driver or '',
+                            python=sys.executable, evidence=test_fixture, root=root)
                 for part in test['argv']]
         started = time.monotonic()
         log = evidence/f'{name}.log'
@@ -170,16 +256,53 @@ def run_checks(root, spec, checks, binary, evidence, fixture):
             except (OSError, subprocess.TimeoutExpired) as error:
                 reason = type(error).__name__
         runs[name] = {'state': 'PASS' if result == 0 else 'FAIL', 'exit': result, 'error': reason,
-                      'seconds': round(time.monotonic() - started, 3), 'log_sha256': sha(log.read_bytes())}
+                      'seconds': round(time.monotonic() - started, 3), 'log_sha256': sha(log.read_bytes()),
+                      'command': argv}
+        if 'case_evidence' in test:
+            case_file = test_fixture/test['case_evidence']
+            try:
+                if case_file.is_symlink() or not case_file.resolve(strict=True).is_relative_to(test_fixture):
+                    raise ValueError('Case evidence must belong to this execution')
+                if not case_file.is_file() or case_file.stat().st_size > 1024 * 1024:
+                    raise ValueError('Case evidence must be a bounded regular file')
+                contents = case_file.read_bytes()
+                manifest = test['required_cases']
+                records = json.loads(contents, object_pairs_hook=unique_json_object)
+                cases = check_case_results(manifest, records)
+                runs[name].update(cases=cases, cases_sha256=sha(contents),
+                                  case_manifest_sha256=sha(json.dumps(manifest, sort_keys=True).encode()))
+                if any(not row['satisfied'] for row in cases.values()):
+                    runs[name]['state'] = 'FAIL'
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                runs[name].update(state='FAIL', case_error=str(error))
         print(f"{name} {runs[name]['state']}")
     capabilities = {}
+    mandatory_pass = True
     for item in spec['behaviors']:
         required = item['checks']
         seen = [runs.get(name, {}).get('state') for name in required]
         state = 'FAIL' if 'FAIL' in seen else 'PASS' if seen and all(s == 'PASS' for s in seen) else 'NOT_RUN'
-        capabilities[item['id']] = {'verification': state, 'acceptance_scope': item['status']}
+        contract = item.get('required_testcases', [])
+        outcome = {'verification': state, 'acceptance_scope': item['status']}
+        if contract:
+            reported = [
+                case for name in required
+                for case in runs.get(name, {}).get('cases', {})
+            ]
+            missing = sorted(set(contract) - set(reported))
+            duplicates = sorted({case for case in contract if reported.count(case) > 1})
+            if duplicates:
+                outcome['verification'] = 'FAIL'
+            elif missing and state == 'PASS':
+                outcome['verification'] = 'NOT_RUN'
+            outcome['missing_testcases'] = missing
+            outcome['duplicated_testcases'] = duplicates
+            if required and all(name in runs for name in required):
+                mandatory_pass = mandatory_pass and outcome['verification'] == 'PASS'
+        capabilities[item['id']] = outcome
     return {'checks': runs, 'behaviors': capabilities,
-            'PASS': bool(runs) and all(value['state']=='PASS' for value in runs.values())}
+            'PASS': bool(runs) and mandatory_pass and all(value['state']=='PASS' for value in runs.values())}
+
 
 
 def main():
@@ -195,14 +318,20 @@ def main():
     suite = actions.add_parser('run')
     suite.add_argument('suite')
     suite.add_argument('--binary', type=Path)
+    suite.add_argument('--desktop', type=Path)
+    suite.add_argument('--driver', type=Path)
     suite.add_argument('--binary-source', help='Full Git commit bound to the binary, when different from the test checkout')
     suite.add_argument('--evidence', type=Path, required=True)
+    actions.add_parser('register', help='Render the feature register from the policy')
     perf = actions.add_parser('performance')
     perf.add_argument('reference', type=Path)
     perf.add_argument('candidate', type=Path)
     perf.add_argument('--report', type=Path)
     a = p.parse_args()
     root, policy = a.root.resolve(), a.policy.resolve()
+    if a.action == 'register':
+        print(register_markdown(json.loads((policy/'engineering/policy.json').read_text())))
+        return 0
     if a.action == 'check':
         base, candidate = [git(root, 'rev-parse', '--verify', rev+'^{commit}').decode().strip()
                            for rev in (a.base, a.candidate)]
@@ -224,21 +353,35 @@ def main():
         specification = json.loads((policy/'engineering/policy.json').read_text())
         if a.suite not in specification['suites']:
             p.error('Unknown suite: '+a.suite)
-        if not a.binary and any('{binary}' in arg for name in specification['suites'][a.suite]
-                                for arg in specification['checks'][name]['argv']):
-            p.error('This suite requires --binary')
+        arguments = [arg for name in specification['suites'][a.suite]
+                     for arg in specification['checks'][name]['argv']]
+        artifacts = {}
+        for role in ('binary', 'desktop', 'driver'):
+            path = getattr(a, role)
+            if path:
+                artifacts[role] = path.resolve(strict=True)
+            elif any('{' + role + '}' in argument for argument in arguments):
+                p.error('This suite requires --' + role)
         evidence.mkdir(mode=0o700)
-        binary = a.binary.resolve(strict=True) if a.binary else None
-        before = sha(binary.read_bytes()) if binary else None
+        binary = artifacts.get('binary')
+        before = {role: sha(path.read_bytes()) for role, path in artifacts.items()}
         source = {'commit': git(root,'rev-parse','HEAD').decode().strip(),
                   'dirty': bool(git(root,'status','--porcelain','--untracked-files=normal'))}
-        outcome = run_suite(root, policy, a.suite, binary, evidence)
+        source_tree = git(root,'rev-parse',source['commit']+'^{tree}').decode().strip()
+        outcome = run_suite(root, policy, a.suite, binary, evidence,
+                            desktop=artifacts.get('desktop'), driver=artifacts.get('driver'))
         binary_source = git(root,'rev-parse','--verify',a.binary_source+'^{commit}').decode().strip() if a.binary_source else None
-        outcome.update(source=source, binary_source=binary_source, verifier_sha256=sha(Path(__file__).read_bytes()),
+        policy_source = {
+            'commit': git(policy, 'rev-parse', 'HEAD').decode().strip(),
+            'tree': git(policy, 'rev-parse', 'HEAD^{tree}').decode().strip(),
+        }
+        outcome.update(source=source, source_tree=source_tree, binary_source=binary_source,
+                       policy_source=policy_source,
+                       verifier_sha256=sha(Path(__file__).read_bytes()),
                        policy_sha256=sha((policy/'engineering/policy.json').read_bytes()),
                        environment={'platform': platform.platform(),'machine':platform.machine(),
-                                    'python':platform.python_version()}, artifact_sha256=before)
-        if binary and before != sha(binary.read_bytes()):
+                                    'python':platform.python_version()}, artifact_sha256=before.get('binary'), artifacts=before)
+        if any(before[role] != sha(path.read_bytes()) for role, path in artifacts.items()):
             outcome.update(PASS=False, error='Artifact changed during verification')
         (evidence/'results.json').write_text(json.dumps(outcome, indent=2)+'\n')
     else:
