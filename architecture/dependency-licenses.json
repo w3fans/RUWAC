@@ -435,7 +435,7 @@
     },
     {
       "name": "ecdsa",
-      "version": "0.17.0-rc.22",
+      "version": "0.17.1",
       "license": "Apache-2.0 OR MIT",
       "repository": "https://github.com/RustCrypto/signatures"
     },
@@ -453,7 +453,7 @@
     },
     {
       "name": "elliptic-curve",
-      "version": "0.14.1",
+      "version": "0.14.3",
       "license": "Apache-2.0 OR MIT",
       "repository": "https://github.com/RustCrypto/traits"
     },
@@ -1281,7 +1281,7 @@
     },
     {
       "name": "p521",
-      "version": "0.14.0-rc.14",
+      "version": "0.14.1",
       "license": "Apache-2.0 OR MIT",
       "repository": "https://github.com/RustCrypto/elliptic-curves"
     },
@@ -1731,7 +1731,7 @@
     },
     {
       "name": "serde_json",
-      "version": "1.0.151",
+      "version": "1.0.157",
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/serde-rs/json"
     },
