@@ -24,7 +24,7 @@ wrappers=root/'bin';wrappers.mkdir()
 ssh_config=root/'ssh_config';ssh_config.write_text('');ssh_config.chmod(0o600)
 wrapper=wrappers/'ssh';wrapper.write_text('#!/usr/bin/python3\nimport os,sys\nos.execv("/usr/bin/ssh",["ssh","-F",'+repr(str(ssh_config))+']+sys.argv[1:])\n');wrapper.chmod(0o700)
 env['PATH']=str(wrappers)+os.pathsep+env['PATH']
-remote=root/'remote home';remote.mkdir(mode=0o700)
+remote=root/'remote home ž';remote.mkdir(mode=0o700)
 started=root/'upload-started';hold=root/'hold-upload'
 forced=root/'remote-shell';forced.write_text('#!/bin/sh\nexport HOME='+shlex.quote(str(remote))+'\nif test -f '+shlex.quote(str(hold))+'; then touch '+shlex.quote(str(started))+'; n=0; while test -f '+shlex.quote(str(hold))+' && test "$n" -lt 150; do sleep .1; n=$((n+1)); done; fi\nexec /bin/sh -c "$SSH_ORIGINAL_COMMAND"\n');forced.chmod(0o700)
 for name in ['host','client','wrong-host']:
@@ -44,7 +44,7 @@ profile_file=root/'profile.json';profile_file.write_text(json.dumps(profile));pr
 library=Path(env['XDG_CONFIG_HOME'])/'RUWAC/machines.json';library.parent.mkdir(mode=0o700);library.write_text(json.dumps({'schema':1,'items':[profile],'groups':[]}));library.chmod(0o600)
 image=root/'generated.png';Image.frombytes('RGBA',(1024,768),os.urandom(1024*768*4)).save(image);image.chmod(0o600)
 digest=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
-children=[];checks=[];seq={};sock=root/'control.sock'
+children=[];checks=[];cases=[];seq={};sock=root/'control.sock'
 def start(argv,name):
  log=(root/(name+'.log')).open('w');child=subprocess.Popen([str(x)for x in argv],env=env,stdout=log,stderr=log);children.append((child,log));return child
 def rpc(method,params=None):
@@ -60,6 +60,9 @@ def upload(cancel=None):
  q=subprocess.run(args,env=env,capture_output=True,text=True,timeout=15)
  return q,json.loads(q.stdout)
 def record(name):checks.append(name);print(name,'PASS',flush=True)
+def case(id_, **observations):
+ cases.append({'id':id_,'status':'PASS','observations':observations})
+
 try:
  result=subprocess.run([a.gui,'Are you sure (yes/no)?'],env={**env,'RUWAC_ASKPASS_REF':'generated-unused','RUWAC_ASKPASS_ONLY_SAVED':'1'},capture_output=True,timeout=3)
  assert result.returncode==1 and not result.stdout
@@ -103,6 +106,10 @@ try:
  def notify(method,args=None):return bus.call_sync(dest,remote_session,dest+'.Session',method,args,None,Gio.DBusCallFlags.NONE,5000,None)
  notify('Start')
  def key(n,state):notify('NotifyKeyboardKeysym',GLib.Variant('(ub)',(n,state)))
+ def paste_chord(shift=False):
+  keys=[29,42,47] if shift else [29,47]
+  for code in keys:notify('NotifyKeyboardKeycode',GLib.Variant('(ub)',(code,True)))
+  for code in reversed(keys):notify('NotifyKeyboardKeycode',GLib.Variant('(ub)',(code,False)))
  def focus(who):
   for _ in range(12):
    before=command(who,'input-probe')['events']
@@ -143,22 +150,62 @@ try:
  else:
   binding=command('gui','ssh-image-paste',profile=profile);assert 'error'not in binding,binding
  received=lambda i:(root/('received-'+str(i))).read_bytes()if(root/('received-'+str(i))).exists()else b''
- def begin_paste(slow=False):
+ def begin_paste(slow=False, *, plain=False):
   started.unlink(missing_ok=True)
   if slow:hold.touch()
   else:hold.unlink(missing_ok=True)
   focus('peer');command('peer','set-png',file=image.name);time.sleep(.2);focus('gui');command('gui','focus-view',view=0)
   time.sleep(.1)
   eventually(lambda:(lambda state:state['target_bound']and state['image_offer'])(command('gui','ssh-image-paste')),5)
-  command('gui','key',key='v',mods=5)
+  paste_chord(shift=not plain)
   if slow:eventually(started.exists,8)
   return command('gui','ssh-image-paste')
  begin_paste();eventually(lambda:len(received(0))>0,12)
  delivered=shlex.split(received(0).decode());assert len(delivered)==1 and digest(Path(delivered[0]))==digest(image) and received(1)==b''
  eventually(lambda:not command('gui','ssh-image-paste')['pending']);assert not a.launch_context or received('decoy')==b'';record('actual-GDK-PNG-Ctrl-Shift-V-to-original-PTY-with-space-containing-remote-home')
+ if a.launch_context:
+  baseline=received(0)
+  begin_paste(plain=True)
+  def uploaded_path():
+   added=received(0)[len(baseline):]
+   assert b'\x16' not in added,'Ctrl+V reached the SSH terminal without uploading the PNG'
+   assert b'\r' not in added and b'\n' not in added,'Image paste sent Enter'
+   try:paths=shlex.split(added.decode())
+   except ValueError:return None
+   if len(paths)==1 and Path(paths[0]).is_file() and digest(Path(paths[0]))==digest(image):
+    return added
+  added=eventually(uploaded_path,12)
+  eventually(lambda:not command('gui','ssh-image-paste')['pending'])
+  assert received(0)==baseline+added and received(1)==received('decoy')==b''
+  record('actual-GDK-PNG-Ctrl-V-to-original-saved-SSH-PTY-without-extra-keys')
+  path=shlex.split(added.decode())[0]
+  assert ' ' in path and not path.isascii()
+  cases.extend([
+   {'id':'SSH-PNG-ORIGINAL-PANE','status':'PASS','observations':{
+    'keyboard_route':'mutter','path_count':1,'submitted':False,'decoy_bytes_during_image':0,
+    'source_png_sha256':digest(image),'uploaded_png_sha256':digest(Path(path))}},
+   {'id':'SSH-PNG-UNICODE-SPACE-PATH','status':'PASS','observations':{
+    'unicode_path':not path.isascii(),'spaces_in_path':' ' in path,'path_count':1}},
+  ])
+  baseline=received(0)
+  text=b'generated SSH clipboard text'
+  (root/'clipboard-text.txt').write_bytes(text)
+  focus('peer');command('peer','set-text',file='clipboard-text.txt');focus('gui')
+  command('gui','focus-view',view=0)
+  paste_chord()
+  eventually(lambda:received(0)==baseline+b'\x16')
+  paste_chord(shift=True)
+  eventually(lambda:received(0)==baseline+b'\x16'+text)
+  assert received(1)==received('decoy')==b''
+  record('text-clipboard-keeps-literal-Ctrl-V-and-Ctrl-Shift-V-text-paste')
+  cases.append({'id':'SSH-EXPLICIT-TEXT-PASTE','status':'PASS','observations':{
+   'keyboard_route':'mutter','literal_ctrl_v':True,
+   'received_hex':received(0)[len(baseline)+1:].hex(),'expected_hex':text.hex()}})
  baseline=received(0);begin_paste(True);command('gui','tab-select',tab=1);eventually(lambda:not command('gui','ssh-image-paste',view=0)['pending']);hold.unlink(missing_ok=True);time.sleep(3.2)
  assert received(0)==baseline and received(1)==b'';command('gui','tab-select',tab=0)
  record('tab-switch-cancels-upload-with-zero-input-to-either-terminal')
+ case('SSH-PNG-TAB-SWITCH',original_bytes=len(received(0))-len(baseline),decoy_bytes=len(received(1)))
+
  begin_paste(True);command('gui','key',key='x');eventually(lambda:received(0)==baseline+b'x');hold.unlink(missing_ok=True);eventually(lambda:not command('gui','ssh-image-paste')['pending'],8)
  assert received(0).startswith(baseline+b'x');later=shlex.split(received(0)[len(baseline)+1:].decode());assert len(later)==1 and digest(Path(later[0]))==digest(image)
  record('typing-during-upload-preserved-and-path-delivered-to-same-original-pane')
@@ -197,6 +244,31 @@ try:
  record('terminal-client-reconnect-cancels-pending-path-with-original-child-preserved')
  begin_paste(True);focus('peer');eventually(lambda:not command('gui','inspect')['active']);eventually(lambda:not command('gui','ssh-image-paste')['pending']);hold.unlink(missing_ok=True);time.sleep(3.2);assert received(0)==baseline;focus('gui');command('gui','focus-view')
  record('native-window-deactivation-revokes-delivery')
+ case('SSH-PNG-FOCUS-CHANGE',original_bytes=len(received(0))-len(baseline))
+ if a.launch_context:
+  begin_paste(True,plain=True)
+  focus('peer')
+  newer=root/'newer.png'
+  Image.new('RGBA',(41,37),(31,12,70,255)).save(newer)
+  command('peer','set-png',file=newer.name)
+  eventually(lambda:not command('gui','ssh-image-paste')['pending'])
+  hold.unlink(missing_ok=True)
+  time.sleep(3.2)
+  assert received(0)==baseline and received(1)==b''
+  focus('gui');command('gui','focus-view',view=0)
+  eventually(lambda:command('gui','ssh-image-paste')['image_offer'])
+  paste_chord()
+  def newer_upload():
+   extra=received(0)[len(baseline):]
+   try:paths=shlex.split(extra.decode())
+   except ValueError:return None
+   return paths and len(paths)==1 and Path(paths[0]).is_file() and Path(paths[0])
+  newer_path=eventually(newer_upload,12)
+  assert digest(newer_path)==digest(newer) and received(1)==b''
+  case('SSH-PNG-OFFER-REPLACEMENT',decoy_bytes=len(received(1)),
+       new_source_sha256=digest(newer),new_upload_sha256=digest(newer_path),old_delivered=False)
+  baseline=received(0)
+
  begin_paste(True);command('gui','workspace-close');gui.wait(timeout=10);hold.unlink(missing_ok=True);time.sleep(3.2)
  assert daemon.poll()is None and received(0)==baseline and rpc('pane.list',{'session':sessions[0]['session']})[0]['pid']==sessions[0]['pid']
  record('closing-frontend-cancels-upload-and-preserves-daemon-and-original-pane')
@@ -240,7 +312,71 @@ try:
   assert new_record.parent!=old_folder and saved.exists()
   rpc('pane.wait',{'pane':latest['pane'],'contains':'GENERATED_RECEIVER_READY','timeout_ms':5000})
   record('new-engine-launch-rebinds-catalog-without-replaying-old-daemon-associations')
- (root/'acceptance.json').write_text(json.dumps({'status':'PASS','checks':checks,'scope':'Actual loopback OpenSSH and native GDK/GTK with generated PTYs; synthetic owned Mutter seat, no provider or physical input acceptance'},indent=2)+'\n')
+  if a.launch_context=='ssh':
+   standby=rpc('session.create',{'name':'Generated cancellation decoy',
+       'argv':[sys.executable,str(receiver),str(root/'received-cancel-decoy')]})
+   rpc('pane.wait',{'pane':standby['pane'],'contains':'GENERATED_RECEIVER_READY','timeout_ms':5000})
+   def reopen_with_saved_pane(entry):
+    command('gui','workspace-close');gui.wait(timeout=10)
+    (root/'gui-request.json').unlink(missing_ok=True);(root/'gui-response.json').unlink(missing_ok=True)
+    window=start([a.gui,'--new-instance','--window-id','window_'+uuid.uuid4().hex,'--socket',sock,
+                  '--session',entry['session'],'--session',standby['session'],'--fixture-dir',root],
+                 'gui-cancellation-'+entry['pane'])
+    eventually(lambda:command('gui','inspect')['tabs']==2,15)
+    command('gui','tab-select',tab=0)
+    command('gui','focus-view',view=0)
+    eventually(lambda:command('gui','inspect').get('target')==entry['pane'],15)
+    return window
+   gui=reopen_with_saved_pane(latest)
+   def held_on_saved_pane(entry):
+    command('gui','switch',pane=entry['pane'])
+    eventually(lambda:command('gui','inspect')['target']==entry['pane'])
+    rows=rpc('pane.list',{'session':entry['session']})
+    selected=next(row for row in rows if row['id']==entry['pane'])
+    assert Path('/proc',str(selected['pid']),'exe').resolve(strict=True)==Path('/usr/bin/ssh')
+    tab=command('gui','inspect')['selected_tab']
+    started.unlink(missing_ok=True)
+    hold.touch()
+    focus('peer');command('peer','set-png',file=image.name);focus('gui')
+    command('gui','focus-view',view=tab)
+    eventually(lambda:(lambda state:state['target_bound'] and state['image_offer'])(
+        command('gui','ssh-image-paste',view=tab)))
+    paste_chord()
+    eventually(started.exists,8)
+    assert command('gui','ssh-image-paste',view=tab)['pending']
+    return selected,tab
+   original_bytes=received(0)
+   decoy_bytes=received('cancel-decoy')
+   assert decoy_bytes==b''
+   before_paths=set(target.glob('*.png'))
+   selected,tab=held_on_saved_pane(latest)
+   with os.fdopen(os.pidfd_open(selected['pid']),'rb')as handle:
+    signal.pidfd_send_signal(handle.fileno(),signal.SIGKILL)
+   eventually(lambda:next(p for p in rpc('pane.list',{'session':latest['session']})
+                          if p['id']==latest['pane'])['ended'],8)
+   eventually(lambda:not command('gui','ssh-image-paste',view=tab)['pending'],8)
+   hold.unlink(missing_ok=True)
+   time.sleep(3.2)
+   assert received(0)==original_bytes and received('cancel-decoy')==decoy_bytes
+   assert set(target.glob('*.png'))==before_paths
+   record('selected-SSH-transport-loss-revokes-held-native-paste')
+   case('SSH-PNG-TRANSPORT-LOSS',keyboard_route='mutter',original_bytes=0,decoy_bytes=0,upload_published=False)
+   new_ids={e['pane']for e in command('gui','launch-contexts')['entries']}
+   command('gui','host-shortcuts',click='machine-terminal')
+   final=eventually(lambda:next((e for e in command('gui','launch-contexts')['entries']
+                                 if e['pane']not in new_ids),None),15)
+   rpc('pane.wait',{'pane':final['pane'],'contains':'GENERATED_RECEIVER_READY','timeout_ms':5000})
+   gui=reopen_with_saved_pane(final)
+   selected,tab=held_on_saved_pane(final)
+   rpc('pane.close',{'pane':selected['id']})
+   eventually(lambda:not command('gui','ssh-image-paste',view=tab)['pending'],8)
+   hold.unlink(missing_ok=True)
+   time.sleep(3.2)
+   assert received(0)==original_bytes and received('cancel-decoy')==decoy_bytes
+   assert set(target.glob('*.png'))==before_paths
+   record('selected-SSH-pane-closure-revokes-held-native-paste')
+   case('SSH-PNG-PANE-CLOSURE',keyboard_route='mutter',original_bytes=0,decoy_bytes=0,upload_published=False)
+ (root/'acceptance.json').write_text(json.dumps({'status':'PASS','checks':checks,'cases':cases,'scope':'Actual loopback OpenSSH and native GDK/GTK with generated PTYs; synthetic owned Mutter seat, no provider or physical input acceptance'},indent=2)+'\n')
  print('SSH image paste PASS',len(checks),'groups; private evidence',root)
 finally:
  try:notify('Stop')

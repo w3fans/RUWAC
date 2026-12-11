@@ -231,7 +231,7 @@ def register_markdown(specification):
                 value = ', '.join(value)
             lines.append(f"- **{label}** — {value or 'Pending reconciliation'}")
         lines.append('')
-    return '\n'.join(lines)
+    return '\n'.join(lines).rstrip()
 
 
 def run_checks(root, spec, checks, binary, evidence, fixture, desktop, driver):

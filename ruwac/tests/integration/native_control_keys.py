@@ -68,7 +68,11 @@ try:
  before=log.read_bytes();key(29,True);key(KEYS['x'],True);key(KEYS['x'],False);key(KEYS['s'],True);key(KEYS['s'],False);key(29,False)
  eventually(lambda:log.read_bytes()[len(before):]==b'\x18\x13',5)
  checks.append('Ctrl-X-Ctrl-S-chord-with-Control-held-reaches-the-program')
- (Path(a.evidence)/'acceptance.json').write_text(json.dumps({'PASS':True,'checks':checks,'received':received},indent=2)+'\n')
+ cases=[
+  {'id':'NATIVE-ORDINARY-CTRL-LETTERS','status':'PASS','observations':{'keyboard_route':'mutter','received':received}},
+  {'id':'NATIVE-ORDINARY-CTRL-X-CTRL-S','status':'PASS','observations':{'keyboard_route':'mutter','received_hex':log.read_bytes()[len(before):].hex()}},
+ ]
+ (Path(a.evidence)/'acceptance.json').write_text(json.dumps({'PASS':True,'checks':checks,'received':received,'cases':cases},indent=2)+'\n')
  print('Control keys PASS',len(checks),flush=True)
 finally:
  for q in reversed(children):

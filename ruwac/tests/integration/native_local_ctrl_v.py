@@ -2,16 +2,20 @@
 """Native Ctrl+V PNG reception by a direct or nested generated local agent.
 Run inside an owned Mutter/DBus fixture with independent clipboard ownership.
 """
-import argparse,hashlib,json,os,shutil,subprocess,sys,tempfile,time
+import argparse,hashlib,json,os,shlex,shutil,signal,subprocess,sys,tempfile,time
 from pathlib import Path
 from spike import Client,eventually
 from PIL import Image
 from gi.repository import Gio,GLib
-p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--gui',required=True);p.add_argument('--engine',required=True);p.add_argument('--evidence',type=Path,required=True);p.add_argument('--mode',choices=['direct','nested'],default='nested');p.add_argument('--agent',choices=['codex','claude'],default='codex');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--gui',required=True);p.add_argument('--engine',required=True);p.add_argument('--evidence',type=Path,required=True);p.add_argument('--mode',choices=['direct','nested'],default='nested');p.add_argument('--configured-paste',action='store_true');p.add_argument('--agent',choices=['codex','claude'],default='codex');p.add_argument('--replace-foreground',action='store_true');a=p.parse_args()
+assert not a.replace_foreground or (a.mode=='direct' and a.agent=='codex' and not a.configured_paste)
 assert os.environ.get('WAYLAND_DISPLAY')=='ruwac-test' and os.environ.get('RUWAC_TEST_MUTTER_INPUT')=='1'
 root=Path(tempfile.mkdtemp(prefix='lni-',dir=Path(os.environ["XDG_RUNTIME_DIR"])));root.chmod(0o700)
 for name in ['config','cache','data','stage']:(root/name).mkdir(mode=0o700)
 env={**os.environ,'XDG_CONFIG_HOME':str(root/'config'),'XDG_CACHE_HOME':str(root/'cache'),'XDG_DATA_HOME':str(root/'data'),'GSETTINGS_BACKEND':'memory','GTK_USE_PORTAL':'0','GTK_A11Y':'none'}
+env.pop('RUWAC_SHORTCUTS',None)
+if a.configured_paste:
+ env['RUWAC_SHORTCUTS']=json.dumps({'paste':'<Control><Shift>Insert'})
 headless={k:v for k,v in env.items()if k not in ['DISPLAY','WAYLAND_DISPLAY','XAUTHORITY']}
 agent=root/a.agent;READY='GPT-' if a.agent=='codex' else 'shift+tab to cycle';shutil.copy2(sys.executable,agent);agent.chmod(0o700)
 footer={'codex':"b'\\x1b[?2004hGPT-6.1-Sol\\r\\n> Ask Codex\\r\\n'",'claude':"'\\x1b[?2004h\\u276f \\r\\n  \\u23f5\\u23f5 auto mode on (shift+tab to cycle)\\r\\n'.encode()"}[a.agent]
@@ -47,7 +51,17 @@ try:
  inner=root/'inner.sock';outer=root/'outer.sock'
  for name,sock in [('inner',inner),('outer',outer)]:
   server=start([a.engine,'--socket',str(sock),'serve'],name,headless);engines.append((sock,server));eventually(sock.exists)
- receipt=root/'agent.bin';session=rpc(inner,'session.create',{'name':'Generated displayless '+a.agent,'argv':[str(agent),str(receiver),str(receipt)]});rpc(inner,'pane.wait',{'pane':session['pane'],'contains':READY,'timeout_ms':5000});agent_pid=rpc(inner,'job.query',{'pane':session['pane']})['foreground']['pid'];agent_start=Path(f'/proc/{agent_pid}/stat').read_text().rsplit(') ',1)[1].split()[19]
+ receipt=root/'agent.bin'
+ replacement=root/'replacement.bin'
+ agent_argv=[str(agent),str(receiver),str(receipt)]
+ if a.replace_foreground:
+  second_argv=[str(agent),str(receiver),str(replacement)]
+  agent_argv=['/usr/bin/bash','--noprofile','--norc','-mic',
+              shlex.join(agent_argv)+'; '+shlex.join(second_argv)]
+ session=rpc(inner,'session.create',{'name':'Generated displayless '+a.agent,'argv':agent_argv})
+ rpc(inner,'pane.wait',{'pane':session['pane'],'contains':READY,'timeout_ms':5000})
+ agent_pid=rpc(inner,'job.query',{'pane':session['pane']})['foreground']['pid']
+ agent_start=Path(f'/proc/{agent_pid}/stat').read_text().rsplit(') ',1)[1].split()[19]
  gui_socket=outer if a.mode=='nested' else inner
  selected=session
  if a.mode=='nested':
@@ -91,7 +105,8 @@ try:
  (root/'generated.txt').write_bytes(text)
  focus('peer');command('peer','set-text',file='generated.txt')
  focus('gui');command('gui','focus-view',view=1)
- for code,state in ((29,True),(42,True),(47,True),(47,False),(42,False),(29,False)):
+ paste_key=110 if a.configured_paste else 47
+ for code,state in ((29,True),(42,True),(paste_key,True),(paste_key,False),(42,False),(29,False)):
   key(code,state)
  expected = b'\x16x\x1b[200~'+text+b'\x1b[201~'
  eventually(lambda:other_file.read_bytes()==expected,5)
@@ -103,10 +118,83 @@ try:
    'foreground_preserved':True}},
   {'id':'NATIVE-ORDINARY-CTRL-V-PNG','status':'PASS','observations':{
    'keyboard_route':'mutter','received_hex':expected[:2].hex(),'draft_preserved':True}},
-  {'id':'NATIVE-EXPLICIT-TEXT-PASTE','status':'PASS','observations':{
+  {'id':'NATIVE-CONFIGURED-PASTE' if a.configured_paste else 'NATIVE-EXPLICIT-TEXT-PASTE','status':'PASS','observations':{
    'keyboard_route':'mutter','received_hex':other_file.read_bytes()[2:].hex(),
    'expected_hex':expected[2:].hex(),'draft_preserved':True}},
  ]
+ if a.agent=='codex' and a.mode=='direct':
+  malformed=root/'malformed.png'
+  malformed.write_bytes(b'generated invalid signature')
+  staged_before=set((root/'stage').rglob('*.png'))
+  focus('peer');command('peer','set-png',file=malformed.name)
+  command('gui','tab-select',tab=0);focus('gui')
+  for code,state in ((29,True),(47,True),(47,False),(29,False)):
+   key(code,state)
+  eventually(lambda:'Invalid PNG signature' in command('gui','inspect')['status'],5)
+  assert receipt.read_bytes()==agent_bytes and other_file.read_bytes()==expected
+  assert set((root/'stage').rglob('*.png'))==staged_before
+  cases.append({'id':'NATIVE-MALFORMED-PNG','status':'PASS','observations':{
+   'keyboard_route':'mutter','draft_unchanged':True,'new_staged_files':0,'reported_invalid_png':True}})
+
+  focus('peer');command('peer','set-png',file=image.name);focus('gui')
+  for code,state in ((29,True),(42,True),(47,True),(47,False),(42,False),(29,False)):
+   key(code,state)
+  def explicit_attachment():
+   added=receipt.read_bytes()[len(agent_bytes):]
+   if not added.startswith(b'\x1b[200~') or not added.endswith(b'\x1b[201~'):
+    return None
+   assert added.count(b'\x1b[200~')==added.count(b'\x1b[201~')==1
+   assert b'\r' not in added and b'\n' not in added
+   return Path(added[6:-6].decode())
+  explicit_path=eventually(explicit_attachment,10)
+  explicit_digest=hashlib.sha256(explicit_path.read_bytes()).hexdigest()
+  assert explicit_digest==digest and other_file.read_bytes()==expected
+  cases.append({'id':'NATIVE-EXPLICIT-PNG-PASTE','status':'PASS','observations':{
+   'keyboard_route':'mutter','path_count':1,'submitted':False,
+   'source_png_sha256':digest,'staged_png_sha256':explicit_digest}})
+ if a.replace_foreground:
+  original_bytes=receipt.read_bytes()
+  command('peer','quit');peer.wait(timeout=5)
+  delayed_source=peer_script.with_name('delayed_png_offer.c')
+  delayed_binary=root/'delayed-png-offer'
+  flags=subprocess.check_output(['pkg-config','--cflags','--libs','gtk4'],text=True)
+  subprocess.run(['cc','-Wall','-Wextra','-Werror','-o',str(delayed_binary),str(delayed_source),
+                  *shlex.split(flags)],check=True)
+  delayed=start([str(delayed_binary),str(root)],'delayed-png-peer',{**env,'G_DEBUG':'fatal-criticals'})
+  def establish_delayed_offer():
+   if delayed.poll() is not None:
+    diagnostic_log=(root/'delayed-png-peer.log').read_text(errors='replace')
+    raise AssertionError(f'Delayed PNG provider exited ({delayed.returncode}): {diagnostic_log[-4096:]}')
+   key(194,True);key(194,False)
+   time.sleep(.15)
+   if (root/'delayed-png-offered').exists():return True
+   key(56,True);key(15,True);key(15,False);key(56,False)
+   time.sleep(.2)
+   return False
+  eventually(establish_delayed_offer,8)
+  focus('gui')
+  for code,state in ((29,True),(47,True),(47,False),(29,False)):
+   key(code,state)
+  eventually((root/'png-read-started').exists,4)
+  assert Path(f'/proc/{agent_pid}/exe').resolve(strict=True)==agent
+  assert rpc(inner,'job.query',{'pane':session['pane']})['foreground']['pid']==agent_pid
+  handle=os.pidfd_open(agent_pid)
+  try:
+   signal.pidfd_send_signal(handle,signal.SIGKILL)
+  finally:
+   os.close(handle)
+  eventually(replacement.exists,4)
+  new_pid=rpc(inner,'job.query',{'pane':session['pane']})['foreground']['pid']
+  assert new_pid!=agent_pid and Path(f'/proc/{new_pid}/exe').resolve(strict=True)==agent
+  (root/'release-png').touch()
+  eventually((root/'png-released').exists,4)
+  eventually(lambda:command('gui','inspect')['status'].startswith('Image attachment target changed.'),8)
+  assert receipt.read_bytes()==original_bytes and replacement.read_bytes()==b''
+  assert other_file.read_bytes()==expected and delayed.poll() is None
+  assert command('gui','inspect')['target']==session['pane']
+  cases.append({'id':'LOCAL-PNG-FOREGROUND-REPLACEMENT','status':'PASS','observations':{
+   'keyboard_route':'mutter','original_bytes':0,'replacement_bytes':0,'decoy_bytes':0,
+   'foreground_replaced':True,'reported_foreground_change':True}})
  result={'status':'PASS','cases':cases,'scope':'Mutter input, GDK clipboard, real PTYs, generated consumers',
          'cli_sha256':hashlib.sha256(Path(a.binary).read_bytes()).hexdigest(),
          'gui_sha256':hashlib.sha256(Path(a.gui).read_bytes()).hexdigest(),
