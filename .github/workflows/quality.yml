@@ -230,21 +230,31 @@ jobs:
             python3 "ruwac/tests/integration/$test.py" --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$RUNNER_TEMP/ruwac-evidence"
           done
       - name: Required terminal persistence and recovery cases
+        shell: bash
         run: |
+          evidence="$RUNNER_TEMP/terminal-persistence"
+          result=0
           python3 -B engineering/verify.py run terminal-persistence \
-            --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$RUNNER_TEMP/terminal-persistence"
+            --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$evidence" || result=$?
+          reports=()
+          for file in results.json pty.log recovery.log history.log \
+                      fixtures/pty/pty-cases.json fixtures/recovery/recovery-cases.json; do
+            if [ -f "$evidence/$file" ]; then reports+=("$file"); fi
+          done
+          if [ "${#reports[@]}" -gt 0 ]; then
+            tar -czf "$RUNNER_TEMP/terminal-persistence-report.tar.gz" -C "$evidence" "${reports[@]}"
+          fi
+          if [ "$result" -eq 0 ] && [ "${#reports[@]}" -ne 6 ]; then
+            echo "Terminal persistence verification passed without complete evidence."
+            exit 1
+          fi
+          exit "$result"
       - name: Upload terminal persistence evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: terminal-persistence
-          path: |
-            ${{ runner.temp }}/terminal-persistence/results.json
-            ${{ runner.temp }}/terminal-persistence/pty.log
-            ${{ runner.temp }}/terminal-persistence/recovery.log
-            ${{ runner.temp }}/terminal-persistence/history.log
-            ${{ runner.temp }}/terminal-persistence/fixtures/pty/pty-cases.json
-            ${{ runner.temp }}/terminal-persistence/fixtures/recovery/recovery-cases.json
+          path: ${{ runner.temp }}/terminal-persistence-report.tar.gz
           retention-days: 7
       - name: Large independent zoomers and non-sizing viewer palette fallback
         run: |
