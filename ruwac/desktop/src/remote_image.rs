@@ -248,7 +248,10 @@ fn discover(profile: &Profile, socket: &str, ticket: &AtomicBool) -> Result<Vec<
             {
                 return Err("Remote foreground changed; refresh discovery".into());
             }
-            row["codex_foreground"] = probe["process_detected"].clone();
+            row["codex_foreground"] = json!(
+                probe["process_detected"] == true
+                    && matches!(probe["adapter"].as_str(), Some("codex" | "claude"))
+            );
         }
     }
     Ok(choices(rows))

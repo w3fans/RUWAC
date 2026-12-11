@@ -1,5 +1,4 @@
-//! Shared local agent (Codex, Claude Code) file/process guards; no graphical or
-//! credential dependencies.
+//! Shared local coding-agent process and attachment guards.
 use std::{
     fs,
     io::{self, Read},
@@ -9,18 +8,19 @@ use std::{
 fn invalid(message: &str) -> io::Error {
     io::Error::other(message)
 }
-/// A coding agent whose composer accepts a bracketed-pasted PNG path as an
-/// image attachment.
+/// A coding agent recognized in the terminal foreground.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {
     Codex,
     Claude,
+    Kimi,
 }
 impl Agent {
     pub fn name(self) -> &'static str {
         match self {
             Agent::Codex => "codex",
             Agent::Claude => "claude",
+            Agent::Kimi => "kimi",
         }
     }
 }
@@ -33,6 +33,9 @@ fn agent_of(root: &str) -> Option<Agent> {
     let name = exe.file_name()?.to_str()?;
     if name == "codex" {
         return Some(Agent::Codex);
+    }
+    if matches!(name, "kimi" | "kimi-code") {
+        return Some(Agent::Kimi);
     }
     let parent = exe.parent();
     let npm_native = name == "claude.exe"
@@ -57,17 +60,23 @@ fn agent_of(root: &str) -> Option<Agent> {
     {
         return Some(Agent::Claude);
     }
-    if matches!(name, "node" | "bun") {
+    if matches!(name, "node" | "bun") || name.starts_with("python") {
         let mut cmdline = Vec::new();
         fs::File::open(format!("{root}/cmdline"))
             .ok()?
             .take(4096)
             .read_to_end(&mut cmdline)
             .ok()?;
-        if cmdline
-            .split(|b| *b == 0)
-            .any(|arg| arg.windows(26).any(|w| w == b"@anthropic-ai/claude-code/"))
-        {
+        let mut args = cmdline.split(|b| *b == 0);
+        if name.starts_with("python") {
+            if args
+                .nth(1)
+                .and_then(|arg| std::str::from_utf8(arg).ok())
+                .is_some_and(|script| Path::new(script).file_name().is_some_and(|n| n == "kimi"))
+            {
+                return Some(Agent::Kimi);
+            }
+        } else if args.any(|arg| arg.windows(26).any(|w| w == b"@anthropic-ai/claude-code/")) {
             return Some(Agent::Claude);
         }
     }
@@ -99,10 +108,15 @@ fn agent_in_group(pid: u32, group: i32, depth: usize, budget: &mut usize) -> Opt
         .find_map(|child| agent_in_group(child, group, depth + 1, budget))
 }
 /// The coding agent in this foreground process group, if any.
-pub fn foreground_agent(foreground: u32) -> Option<Agent> {
+pub fn foreground_provider(foreground: u32) -> Option<Agent> {
     (foreground != 0)
         .then(|| agent_in_group(foreground, foreground as i32, 0, &mut 64))
         .flatten()
+}
+
+/// The foreground agent that supports the existing literal PNG-path adapter.
+pub fn foreground_agent(foreground: u32) -> Option<Agent> {
+    foreground_provider(foreground).filter(|agent| *agent != Agent::Kimi)
 }
 
 pub fn validate_file(path: &str) -> io::Result<()> {
@@ -188,6 +202,7 @@ pub fn ready(agent: Agent, screen: &str) -> bool {
     match agent {
         Agent::Codex => model_ready(screen),
         Agent::Claude => claude_ready(screen),
+        Agent::Kimi => false,
     }
 }
 pub fn highest_image(screen: &str) -> u64 {
@@ -300,6 +315,8 @@ mod tests {
         let cases = [
             ("codex", Some(Agent::Codex)),
             ("claude", Some(Agent::Claude)),
+            ("kimi", Some(Agent::Kimi)),
+            ("kimi-code", Some(Agent::Kimi)),
             ("claude/versions/9.9.9", Some(Agent::Claude)),
             // npm installs ship the native binary as bin/claude.exe on Linux.
             (
@@ -322,7 +339,10 @@ mod tests {
                 spawn_test_command(std::process::Command::new(&exe).arg("5").process_group(0))
                     .unwrap();
             std::thread::sleep(std::time::Duration::from_millis(50));
-            let found = foreground_agent(child.id());
+            let found = foreground_provider(child.id());
+            if found == Some(Agent::Kimi) {
+                assert!(foreground_agent(child.id()).is_none());
+            }
             child.kill().unwrap();
             child.wait().unwrap();
             assert_eq!(found, expected, "{relative}");

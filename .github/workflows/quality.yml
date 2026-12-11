@@ -226,7 +226,7 @@ jobs:
           python3 ruwac/tests/integration/atomic_paste.py --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$RUNNER_TEMP"
           python3 ruwac/tests/integration/remote_update_inventory.py --binary "$CARGO_TARGET_DIR/debug/ruwac"
           mkdir -p "$RUNNER_TEMP/ruwac-evidence"
-          for test in desktop_state client_focus jobs jobs_capacity screen_previous multiplexer_commands screen_copy history_snapshot primary_history checkpoint_validation terminal_styles_apps mobile_capture mixed_nesting terminal_usability cli_user_shell cli_shell_contract natural_grid status_bar split_dividers narrow_unicode; do
+          for test in desktop_state client_focus jobs jobs_capacity screen_previous multiplexer_commands screen_copy history_snapshot primary_history checkpoint_validation terminal_styles_apps mobile_capture mixed_nesting nested_mouse terminal_usability cli_user_shell cli_shell_contract natural_grid status_bar split_dividers narrow_unicode; do
             python3 "ruwac/tests/integration/$test.py" --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$RUNNER_TEMP/ruwac-evidence"
           done
       - name: Required terminal persistence and recovery cases
