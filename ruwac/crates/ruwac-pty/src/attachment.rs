@@ -76,12 +76,35 @@ fn agent_of(root: &str) -> Option<Agent> {
             {
                 return Some(Agent::Kimi);
             }
-        } else if args.any(|arg| arg.windows(26).any(|w| w == b"@anthropic-ai/claude-code/")) {
-            return Some(Agent::Claude);
+        } else {
+            if args
+                .clone()
+                .nth(1)
+                .and_then(|arg| std::str::from_utf8(arg).ok())
+                .is_some_and(|script| kimi_node_entry(root, Path::new(script)))
+            {
+                return Some(Agent::Kimi);
+            }
+            if args.any(|arg| arg.windows(26).any(|w| w == b"@anthropic-ai/claude-code/")) {
+                return Some(Agent::Claude);
+            }
         }
     }
     None
 }
+
+fn kimi_node_entry(proc_dir: &str, script: &Path) -> bool {
+    let entry = Path::new("@moonshot-ai/kimi-code/dist/main.mjs");
+    if script.ends_with(entry) {
+        return true;
+    }
+    let script_path = match script.strip_prefix("/") {
+        Ok(relative) => Path::new(proc_dir).join("root").join(relative),
+        Err(_) => Path::new(proc_dir).join("cwd").join(script),
+    };
+    fs::canonicalize(script_path).is_ok_and(|path| path.ends_with(entry))
+}
+
 fn agent_in_group(pid: u32, group: i32, depth: usize, budget: &mut usize) -> Option<Agent> {
     if depth > 4 || *budget == 0 {
         return None;
@@ -349,6 +372,23 @@ mod tests {
         }
         fs::remove_dir_all(dir).unwrap();
     }
+    #[test]
+    fn node_kimi_requires_the_official_package_entrypoint() {
+        let proc_dir = "/proc/self";
+        assert!(kimi_node_entry(
+            proc_dir,
+            Path::new("/usr/lib/node_modules/@moonshot-ai/kimi-code/dist/main.mjs")
+        ));
+        assert!(!kimi_node_entry(
+            proc_dir,
+            Path::new("/usr/lib/node_modules/other/kimi-code/dist/main.mjs")
+        ));
+        assert!(!kimi_node_entry(
+            proc_dir,
+            Path::new("/usr/lib/node_modules/@moonshot-ai/kimi-code/dist/main.mjs.bak")
+        ));
+    }
+
     #[test]
     fn copied_executable_busy_writer_is_retried_then_reaped() {
         let dir = std::env::temp_dir().join(format!(
