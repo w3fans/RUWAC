@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.6.14 — 2026-12-11 — Stable source release
+
+- Restore Ctrl+V clipboard image attachment for supported local Codex and Claude terminals and saved SSH sessions.
+- Retain Ctrl+Shift+V for explicit desktop clipboard paste and ordinary terminal Ctrl+V as literal input.
+- Update serde_json and P-521 dependencies to resolve release advisory findings.
+
 ## v0.6.13 — 2026-12-04 — Stable source release
 
 - Show supported package update commands in the Fedora CLI help.
