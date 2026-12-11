@@ -344,10 +344,11 @@ again; late clipboard replies are ignored until then.
 
 ## Pasting images into SSH terminals
 
-Use Ctrl+Shift+V to attach an image. When an SSH bookmark's terminal
-is focused and the clipboard contains only a PNG, RUWAC copies it to the same
+Use Ctrl+V to attach a screenshot when an SSH bookmark's terminal
+is focused and the clipboard contains only a PNG. RUWAC copies it to the same
 SSH endpoint and pastes its remote path into that original pane. Continue typing
-in the same pane while it uploads. Ordinary local Codex clipboard behavior and
+in the same pane while it uploads. Ctrl+Shift+V also accepts PNG-only offers and
+pastes text from a text clipboard. Ordinary local Codex clipboard behavior and
 the explicit local/remote draft-attachment actions use their existing paths.
 
 Changing tabs, panes, active window, endpoint configuration or clipboard owner
@@ -890,8 +891,10 @@ Examples: `ruwac update -i -p -H` installs the verified headless prebuilt update
 endpoint; `ruwac gui -S SESSION_ID` opens a terminal tab. Use `ruwac -h`,
 `ruwac gui -h` and `ruwac update -h` for their full short/long option pairs.
 
-Ctrl+V goes to the focused terminal program or RDP application. In a native
-terminal tab, Ctrl+Shift+V pastes from the clipboard or attaches an image. In an
+Ctrl+V attaches a PNG-only clipboard screenshot in a ready local Codex or
+Claude Code pane or a saved SSH terminal. Other Ctrl+V input goes to the
+focused terminal program or RDP application. In a native terminal tab,
+Ctrl+Shift+V pastes from the clipboard or attaches an image. In an
 RDP tab, Ctrl+Shift+V goes to the remote application too, so GNOME terminal
 shortcuts work. Ctrl+Alt+Shift+V shares the clipboard and requests a remote paste. Ctrl+C copies a terminal selection or interrupts the program when
 there is no selection. Preferences can disable selection-aware Ctrl+C.

@@ -484,6 +484,7 @@ pub enum Command {
         pane: String,
         path: std::path::PathBuf,
         native_clipboard_key: bool,
+        expected: Option<crate::image_attach::ImagePasteProcess>,
         allowed: Arc<AtomicBool>,
         done: SyncSender<Result<Value, String>>,
     },
@@ -746,6 +747,7 @@ impl Worker {
                                 pane,
                                 path,
                                 native_clipboard_key,
+                                expected,
                                 allowed,
                                 done,
                             } => {
@@ -758,6 +760,7 @@ impl Worker {
                                         &session,
                                         &pane,
                                         &path,
+                                        expected,
                                         allowed.clone(),
                                         done.clone(),
                                     ) {
@@ -778,6 +781,7 @@ impl Worker {
                                     &session,
                                     &pane,
                                     &path,
+                                    expected,
                                     &allowed,
                                     native_api,
                                     native_clipboard_key,

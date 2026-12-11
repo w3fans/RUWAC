@@ -82,19 +82,31 @@ fn quote(path: &str) -> String {
     }
     format!("'{}'", path.replace('\'', "'\\''"))
 }
-/// Keep Ctrl+V behavior: upload the PNG, then paste its path into the same
-/// focused terminal. Never infer a different destination from terminal text.
 pub fn try_paste(view: &Rc<View>) -> bool {
+    try_ssh_paste(view) || try_local_paste(view, false)
+}
+
+pub fn try_image_key(view: &Rc<View>) -> bool {
+    try_ssh_paste(view) || try_local_paste(view, true)
+}
+
+fn try_local_paste(view: &Rc<View>, require_foreground: bool) -> bool {
+    let stage = CONFIGURATION.with(|c| c.borrow().as_ref().and_then(|c| c.stage.clone()));
+    crate::image_attach::try_clipboard_paste(view, stage, require_foreground)
+}
+
+/// Upload a PNG-only clipboard offer through the original saved SSH terminal.
+/// Other clipboard formats and unregistered panes retain their normal keys.
+fn try_ssh_paste(view: &Rc<View>) -> bool {
     use std::sync::atomic::Ordering;
-    let pane = view.target.borrow().clone();
-    let Some(profile) = target_profile(view, &pane) else {
-        let stage = CONFIGURATION.with(|c| c.borrow().as_ref().and_then(|c| c.stage.clone()));
-        return crate::image_attach::try_clipboard_paste(view, stage);
-    };
     let clipboard = view.area.display().clipboard();
     if !image_only(&clipboard) {
         return false;
     }
+    let pane = view.target.borrow().clone();
+    let Some(profile) = target_profile(view, &pane) else {
+        return false;
+    };
     let original_pid = pane_pid(view, &pane).unwrap_or(0);
     let transport = crate::launches::image_transport(&view.session, &pane, original_pid);
     let explicit_fixture = TARGETS.with(|t| {
