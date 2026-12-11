@@ -207,6 +207,259 @@
         "engineering/test_verify.py"
       ],
       "seconds": 60
+    },
+    "native-paste": {
+      "argv": [
+        "{python}",
+        "-E",
+        "-B",
+        "ruwac/tests/integration/run_native_clipboard.py",
+        "--binary",
+        "{binary}",
+        "--gui",
+        "{desktop}",
+        "--driver",
+        "{driver}",
+        "--evidence",
+        "{evidence}"
+      ],
+      "seconds": 135,
+      "case_evidence": "native-cases.json",
+      "required_cases": {
+        "LOCAL-PNG-CODEX-DIRECT": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "path_count": 1,
+            "submitted": false,
+            "decoy_bytes_during_image": 0,
+            "foreground_preserved": true
+          },
+          "matching_observations": [
+            [
+              "source_png_sha256",
+              "staged_png_sha256"
+            ]
+          ]
+        },
+        "LOCAL-PNG-CODEX-NESTED": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "path_count": 1,
+            "submitted": false,
+            "decoy_bytes_during_image": 0,
+            "foreground_preserved": true
+          },
+          "matching_observations": [
+            [
+              "source_png_sha256",
+              "staged_png_sha256"
+            ]
+          ]
+        },
+        "LOCAL-PNG-CLAUDE-DIRECT": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "path_count": 1,
+            "submitted": false,
+            "decoy_bytes_during_image": 0,
+            "foreground_preserved": true
+          },
+          "matching_observations": [
+            [
+              "source_png_sha256",
+              "staged_png_sha256"
+            ]
+          ]
+        },
+        "LOCAL-PNG-CLAUDE-NESTED": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "path_count": 1,
+            "submitted": false,
+            "decoy_bytes_during_image": 0,
+            "foreground_preserved": true
+          },
+          "matching_observations": [
+            [
+              "source_png_sha256",
+              "staged_png_sha256"
+            ]
+          ]
+        },
+        "NATIVE-ORDINARY-CTRL-V-PNG": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "received_hex": "1678",
+            "draft_preserved": true
+          }
+        },
+        "NATIVE-EXPLICIT-TEXT-PASTE": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "draft_preserved": true
+          },
+          "matching_observations": [
+            [
+              "received_hex",
+              "expected_hex"
+            ]
+          ]
+        },
+        "SSH-PNG-ORIGINAL-PANE": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "path_count": 1,
+            "submitted": false,
+            "decoy_bytes_during_image": 0
+          },
+          "matching_observations": [
+            [
+              "source_png_sha256",
+              "uploaded_png_sha256"
+            ]
+          ]
+        },
+        "SSH-PNG-UNICODE-SPACE-PATH": {
+          "observations": {
+            "unicode_path": true,
+            "spaces_in_path": true,
+            "path_count": 1
+          }
+        },
+        "SSH-EXPLICIT-TEXT-PASTE": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "literal_ctrl_v": true
+          },
+          "matching_observations": [
+            [
+              "received_hex",
+              "expected_hex"
+            ]
+          ]
+        },
+        "SSH-PNG-FOCUS-CHANGE": {
+          "observations": {
+            "original_bytes": 0
+          }
+        },
+        "SSH-PNG-PANE-CLOSURE": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "original_bytes": 0,
+            "decoy_bytes": 0,
+            "upload_published": false
+          }
+        },
+        "SSH-PNG-TRANSPORT-LOSS": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "original_bytes": 0,
+            "decoy_bytes": 0,
+            "upload_published": false
+          }
+        },
+        "SSH-PNG-TAB-SWITCH": {
+          "observations": {
+            "original_bytes": 0,
+            "decoy_bytes": 0
+          }
+        },
+        "SSH-PNG-OFFER-REPLACEMENT": {
+          "observations": {
+            "decoy_bytes": 0,
+            "old_delivered": false
+          },
+          "matching_observations": [
+            [
+              "new_source_sha256",
+              "new_upload_sha256"
+            ]
+          ]
+        },
+        "LOCAL-PNG-FOREGROUND-REPLACEMENT": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "original_bytes": 0,
+            "replacement_bytes": 0,
+            "decoy_bytes": 0,
+            "foreground_replaced": true,
+            "reported_foreground_change": true
+          }
+        },
+        "NATIVE-MALFORMED-PNG": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "draft_unchanged": true,
+            "new_staged_files": 0,
+            "reported_invalid_png": true
+          }
+        },
+        "NATIVE-EXPLICIT-PNG-PASTE": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "path_count": 1,
+            "submitted": false
+          },
+          "matching_observations": [
+            [
+              "source_png_sha256",
+              "staged_png_sha256"
+            ]
+          ]
+        },
+        "NATIVE-ORDINARY-CTRL-LETTERS": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "received": {
+              "a": "01",
+              "b": "02",
+              "c": "03",
+              "d": "04",
+              "e": "05",
+              "f": "06",
+              "g": "07",
+              "h": "08",
+              "i": "09",
+              "j": "0a",
+              "k": "0b",
+              "l": "0c",
+              "m": "0d",
+              "n": "0e",
+              "o": "0f",
+              "p": "10",
+              "q": "11",
+              "r": "12",
+              "s": "13",
+              "t": "14",
+              "u": "15",
+              "v": "16",
+              "w": "17",
+              "x": "18",
+              "y": "19",
+              "z": "1a"
+            }
+          }
+        },
+        "NATIVE-ORDINARY-CTRL-X-CTRL-S": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "received_hex": "1813"
+          }
+        },
+        "NATIVE-CONFIGURED-PASTE": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "draft_preserved": true
+          },
+          "matching_observations": [
+            [
+              "received_hex",
+              "expected_hex"
+            ]
+          ]
+        }
+      }
     }
   },
   "suites": {
@@ -249,6 +502,9 @@
       "recovery",
       "history",
       "agent"
+    ],
+    "native-paste": [
+      "native-paste"
     ]
   },
   "behaviors": [
@@ -271,7 +527,14 @@
         "ruwac/tests/integration/checkpoint_consistency.py"
       ],
       "status": "fixture",
-      "limitations": "External endurance pending."
+      "limitations": "External endurance pending.",
+      "name": "Persistent terminals",
+      "components": [
+        "ruwac/crates/ruwac-core/src/lib.rs",
+        "ruwac/crates/ruwac-pty/src/lib.rs"
+      ],
+      "failure_behavior": "Lost clients release attachments. Checkpoint restore exposes ended history and never restarts a child.",
+      "historical_evidence": "v0.6.13 acceptance records portable update and live-session checks. v0.6.14 terminal-pty passed, and the Fedora installation preserved the old live engine."
     },
     {
       "id": "RW-002",
@@ -289,7 +552,14 @@
         "ruwac/tests/integration/tab_stability.py"
       ],
       "status": "fixture",
-      "limitations": "Native hardware acceptance is separate."
+      "limitations": "Native hardware acceptance is separate.",
+      "name": "Independent workspace focus and sizing",
+      "components": [
+        "ruwac/desktop/src/view.rs",
+        "ruwac/desktop/src/worker.rs"
+      ],
+      "failure_behavior": "Reject stale target selection and explicit sizing requests without moving a live process.",
+      "historical_evidence": "v0.6.14 multi-tab-focus and terminal-desktop-ergonomics passed in isolated fixtures."
     },
     {
       "id": "RW-003",
@@ -308,7 +578,13 @@
         "ruwac/tests/integration/spike.py"
       ],
       "status": "fixture",
-      "limitations": "Partial Screen compatibility."
+      "limitations": "Partial Screen compatibility.",
+      "name": "Screen-compatible multiplexer navigation",
+      "components": [
+        "ruwac/crates/ruwac-tui/src/lib.rs"
+      ],
+      "failure_behavior": "Handle prefix commands in the selected client, with literal nested prefix delivery according to configuration.",
+      "historical_evidence": "v0.6.14 passed the terminal-pty and legacy-cli-comparison release gates. Specific nested-prefix behavior uses the Screen fixture named above."
     },
     {
       "id": "RW-004",
@@ -326,7 +602,14 @@
         "ruwac/tests/integration/native_control_keys.py"
       ],
       "status": "fixture",
-      "limitations": "Physical IME and touchpad pending."
+      "limitations": "Physical IME and touchpad pending.",
+      "name": "Application input and paste framing",
+      "components": [
+        "ruwac/desktop/src/view.rs",
+        "ruwac/crates/ruwac-tui/src/lib.rs"
+      ],
+      "failure_behavior": "Retain default terminal input, configured shortcuts and bracketed paste. Tests for scoped image exceptions are separate contracts.",
+      "historical_evidence": "v0.6.14 terminal-clipboard and terminal-desktop-ergonomics passed, including generated native Control-key and explicit paste evidence."
     },
     {
       "id": "RW-005",
@@ -341,10 +624,19 @@
       "references": [
         "ruwac/tests/integration/terminal_clipboard.py",
         "ruwac/tests/integration/terminal_desktop_clipboard.py",
-        "ruwac/tests/integration/native_nested_clipboard.py"
+        "ruwac/tests/integration/native_nested_clipboard.py",
+        "ruwac/tests/integration/primary_wayland.py"
       ],
       "status": "partial",
-      "limitations": "Headless paste automated here. Native PNG, PRIMARY and cross-endpoint checks run separately."
+      "limitations": "The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. PRIMARY, OSC 52, nested clipboard ownership and cross-endpoint RDP evidence still require individually named contract gates.",
+      "related_features": ["RW-016", "RW-017", "RW-018", "RW-019"],
+      "name": "Clipboard selection and transfer ownership",
+      "components": [
+        "ruwac/desktop/src/clipboard.rs",
+        "ruwac/desktop/src/terminal_primary.rs"
+      ],
+      "failure_behavior": "Revoke clipboard reads on owner or focus changes. Keep PRIMARY and explicit desktop clipboard paste as distinct actions.",
+      "historical_evidence": "v0.6.12 published reconciliation records nested selection, PRIMARY and image staging. v0.6.14 terminal-clipboard, primary-bridge and png-attachment gates passed."
     },
     {
       "id": "RW-006",
@@ -363,7 +655,14 @@
         "ruwac/tests/integration/screen_copy.py"
       ],
       "status": "fixture",
-      "limitations": "Physical edge drag and touchpad pending."
+      "limitations": "Physical edge drag and touchpad pending.",
+      "name": "Mouse reporting, selection and scrollback",
+      "components": [
+        "ruwac/desktop/src/view.rs",
+        "ruwac/desktop/src/terminal_history.rs"
+      ],
+      "failure_behavior": "Preserve application mouse events, selection modifiers, scrollback bounds and release after a drag exits the viewport.",
+      "historical_evidence": "Signed v0.6.13 desktop retained both colors across 38 scrollback rows and reached 67 visual rows by outside-edge drag on isolated Mutter. See the acceptance status record."
     },
     {
       "id": "RW-007",
@@ -378,7 +677,14 @@
         "ruwac/tests/integration/ssh_recovery_identity.py"
       ],
       "status": "separate-gate",
-      "limitations": "Existing isolated SSH CI and authorized external acceptance."
+      "limitations": "Existing isolated SSH CI and authorized external acceptance.",
+      "name": "Verified SSH and saved endpoints",
+      "components": [
+        "ruwac/desktop/src/ssh_transport.rs",
+        "ruwac/desktop/src/launches.rs"
+      ],
+      "failure_behavior": "Refuse an unknown or changed connection identity outside the existing trust-confirmation route.",
+      "historical_evidence": "v0.6.14 passed ssh-key-access, ssh-gateway and original-endpoint-recovery with generated authenticated transports."
     },
     {
       "id": "RW-008",
@@ -393,7 +699,14 @@
         "ruwac/tests/integration/ssh_access.py"
       ],
       "status": "separate-gate",
-      "limitations": "Existing file transport fixtures. Multi-host scale is pending."
+      "limitations": "Existing file transport fixtures. Multi-host scale is pending.",
+      "name": "File transfer and recovery",
+      "components": [
+        "ruwac/desktop/src/files.rs",
+        "ruwac/desktop/src/ssh_transport.rs"
+      ],
+      "failure_behavior": "Retain overwrite confirmation, cancellation and recovery bound to the original endpoint.",
+      "historical_evidence": "v0.6.12 public acceptance records interrupted SFTP and rsync transfer checks. v0.6.14 passed sftp-rsync-recovery."
     },
     {
       "id": "RW-009",
@@ -408,7 +721,14 @@
         "ruwac/tests/integration/rdp_trust.py"
       ],
       "status": "separate-gate",
-      "limitations": "Loopback/native fixtures separately. Physical Windows and GNOME handover remain distinct."
+      "limitations": "Loopback/native fixtures separately. Physical Windows and GNOME handover remain distinct.",
+      "name": "RDP connection and clipboard generations",
+      "components": [
+        "ruwac/desktop/src/rdp.rs",
+        "ruwac/desktop/src/cliprdr.rs"
+      ],
+      "failure_behavior": "Revoke transfers on a changed connection. Retain applicable Windows and GNOME destination acceptance scopes.",
+      "historical_evidence": "v0.6.13 public acceptance reports 66 byte-exact clipboard transfers over authenticated loopback RDP. v0.6.14 passed rdp-cliprdr-loopback and rdp-clipboard-ordering."
     },
     {
       "id": "RW-010",
@@ -423,7 +743,14 @@
         "ruwac/tests/integration/web_remote_tls.py"
       ],
       "status": "separate-gate",
-      "limitations": "Existing owned-display and loopback fixtures."
+      "limitations": "Existing owned-display and loopback fixtures.",
+      "name": "SSH Web Preview",
+      "components": [
+        "ruwac/desktop/src/web_route.rs",
+        "ruwac/desktop/src/ssh_transport.rs"
+      ],
+      "failure_behavior": "Restrict preview to the authenticated loopback route and revoke it when the owning connection changes.",
+      "historical_evidence": "v0.6.12 public acceptance records 16 Web Preview checks. v0.6.14 passed web-preview."
     },
     {
       "id": "RW-011",
@@ -443,7 +770,14 @@
         "ruwac/tests/integration/test_agent_bootstrap.py"
       ],
       "status": "partial",
-      "limitations": "Real authenticated remote and native workspace separately."
+      "limitations": "Real authenticated remote and native workspace separately.",
+      "name": "Agent launch and identity",
+      "components": [
+        "ruwac/desktop/src/agent_launch.rs",
+        "ruwac/desktop/src/sessions.rs"
+      ],
+      "failure_behavior": "Select the original agent, pane and engine. Where an identity is unavailable, preserve the current session.",
+      "historical_evidence": "v0.6.14 passed agent-launch. Exact process discovery and saved identity remained in the source checks. Signed-in provider acceptance remains separate."
     },
     {
       "id": "RW-012",
@@ -462,7 +796,14 @@
         "ruwac/tests/integration/rpm_packages.py"
       ],
       "status": "partial",
-      "limitations": "Managed RPM install and rollback remain release gates."
+      "limitations": "Managed RPM install and rollback remain release gates.",
+      "name": "Fedora installation and engine lifecycle",
+      "components": [
+        "ruwac/desktop/src/updates.rs",
+        "ruwac/crates/ruwac-cli/src/main.rs"
+      ],
+      "failure_behavior": "Retain read-only checks and preview restart impacts. Keep existing engines alive through normal package updates.",
+      "historical_evidence": "v0.6.14 passed package-installation-rollback and signed RPM publication on Fedora 43, 44, 45 and Rawhide x86_64. The Fedora 45 update preserved the older live engine."
     },
     {
       "id": "RW-013",
@@ -479,7 +820,13 @@
         "ruwac/tests/integration/portable_cli.py"
       ],
       "status": "partial",
-      "limitations": "Pinned userspace tests run on tags. Actual Proxmox is pending."
+      "limitations": "Pinned userspace tests run on tags. Actual Proxmox is pending.",
+      "name": "Portable Linux CLI distribution",
+      "components": [
+        "ruwac/crates/ruwac-cli/src/main.rs"
+      ],
+      "failure_behavior": "Refuse unverified updates and retain the prior installation if preparation fails.",
+      "historical_evidence": "The v0.6.13 public record verifies portable packages on Debian 12 and 13 and Ubuntu 22.04 and 24.04 userspaces, including a session-preserving upgrade."
     },
     {
       "id": "RW-014",
@@ -499,7 +846,13 @@
         "ruwac/tests/integration/render_cells.py"
       ],
       "status": "fixture",
-      "limitations": "Portable bytes fixtures cover protocol only. Native macOS acceptance belongs to its maintainer."
+      "limitations": "Portable bytes fixtures cover protocol only. Native macOS acceptance belongs to its maintainer.",
+      "name": "Versioned RUWAC protocol",
+      "components": [
+        "ruwac/crates/ruwac-protocol/src/lib.rs"
+      ],
+      "failure_behavior": "Reject invalid, oversized or incompatible messages with a protocol error.",
+      "historical_evidence": "v0.6.14 exact-source checks passed deterministic protocol vectors on the compiled engine."
     },
     {
       "id": "RW-015",
@@ -515,7 +868,145 @@
         "spec/RUWAC_TYPING_LATENCY_2026-11-04.md"
       ],
       "status": "separate-gate",
-      "limitations": "Host-specific comparative checks. No synthetic or physical guarantee."
+      "limitations": "Host-specific comparative checks. No synthetic or physical guarantee.",
+      "name": "Bounded idle resources and latency",
+      "components": [
+        "ruwac/desktop/src/worker.rs",
+        "ruwac/crates/ruwac-core/src/lib.rs"
+      ],
+      "failure_behavior": "Require matched workloads and environments before interpreting changes in performance.",
+      "historical_evidence": "v0.6.13 public acceptance records one hour over OpenSSH with twenty windows, 484 verified inputs and 120 forced drops. v0.6.14 passed the gated idle-resources workload."
+    },
+    {
+      "id": "RW-016",
+      "name": "Local agent screenshot attachment",
+      "behavior": "In a ready local Codex or Claude Code pane, Ctrl+V with a PNG-only desktop clipboard attaches that exact PNG in the selected draft through the guarded local or nested RUWAC route. Delivery never submits the draft.",
+      "platforms": [
+        "Fedora Linux GTK, GNOME Wayland"
+      ],
+      "checks": [
+        "native-paste"
+      ],
+      "references": [
+        "ruwac/tests/integration/local_image_native.py",
+        "ruwac/tests/integration/desktop_local_image_key.py",
+        "ruwac/tests/fixtures/delayed_png_offer.c",
+        "ruwac/tests/integration/run_native_clipboard.py",
+        "ruwac/tests/integration/native_local_ctrl_v.py"
+      ],
+      "status": "partial-native",
+      "components": [
+        "ruwac/desktop/src/image_attach.rs",
+        "ruwac/crates/ruwac-tui/src/local_image.rs"
+      ],
+      "required_testcases": [
+        "LOCAL-PNG-CODEX-DIRECT",
+        "LOCAL-PNG-CLAUDE-DIRECT",
+        "LOCAL-PNG-CODEX-NESTED",
+        "LOCAL-PNG-CLAUDE-NESTED",
+        "LOCAL-PNG-FOREGROUND-REPLACEMENT"
+      ],
+      "historical_evidence": "v0.4.84 source predates the v0.4.85 removal in 53be3a0209c830f8ada6ec1e76cebcd9fd2b8b98. Signed Fedora v0.6.13 fails the native Ctrl+V assertion. Signed Fedora v0.6.14 passes direct and nested generated receiver coverage for Codex and Claude.",
+      "failure_behavior": "Reject malformed PNGs and changed focus, ownership or destination. Preserve the active process and avoid sending Enter.",
+      "limitations": "Generated agents exercise transport and draft input. Signed-in provider and physical input require separate evidence.",
+      "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56."
+    },
+    {
+      "id": "RW-017",
+      "name": "Saved SSH screenshot delivery",
+      "behavior": "In a saved SSH terminal with a PNG-only clipboard, Ctrl+V uploads the exact PNG through the original authenticated connection and inserts one correctly quoted path into the selected pane.",
+      "platforms": [
+        "Fedora Linux GTK, GNOME Wayland"
+      ],
+      "checks": [
+        "native-paste"
+      ],
+      "references": [
+        "ruwac/tests/integration/ssh_image_paste.py",
+        "ruwac/tests/integration/run_native_clipboard.py"
+      ],
+      "status": "partial-native",
+      "components": [
+        "ruwac/desktop/src/remote_paste.rs",
+        "ruwac/desktop/src/remote_paste_upload.rs",
+        "ruwac/desktop/src/launches.rs"
+      ],
+      "required_testcases": [
+        "SSH-PNG-ORIGINAL-PANE",
+        "SSH-PNG-UNICODE-SPACE-PATH",
+        "SSH-PNG-FOCUS-CHANGE",
+        "SSH-PNG-TAB-SWITCH",
+        "SSH-PNG-PANE-CLOSURE",
+        "SSH-PNG-TRANSPORT-LOSS",
+        "SSH-PNG-OFFER-REPLACEMENT"
+      ],
+      "historical_evidence": "v0.4.84 source predates the v0.4.85 removal. The signed Fedora v0.6.13 desktop passes native Ctrl+Shift+V and fails the required Ctrl+V upload, forwarding the literal control byte. Signed Fedora v0.6.14 passes both over authenticated OpenSSH with the exact PNG digest and quoted Unicode and space-containing path.",
+      "failure_behavior": "Cancel on focus, pane, endpoint, transport or clipboard changes. Send zero bytes to a decoy pane and never send Enter.",
+      "limitations": "Saved SSH connections require their original protected transport. Generated loopback proof does not qualify external hosts or signed-in agents.",
+      "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56."
+    },
+    {
+      "id": "RW-018",
+      "name": "Ordinary terminal Control keys",
+      "behavior": "An ordinary terminal application receives literal Ctrl-letter keys in its focused pane. Ctrl+V remains literal unless an eligible guarded image paste or explicit configured shortcut applies.",
+      "platforms": [
+        "Fedora Linux GTK, GNOME Wayland"
+      ],
+      "checks": [
+        "native-paste"
+      ],
+      "references": [
+        "ruwac/tests/integration/native_control_keys.py",
+        "ruwac/tests/integration/run_native_clipboard.py",
+        "ruwac/tests/integration/native_local_ctrl_v.py"
+      ],
+      "status": "partial-native",
+      "components": [
+        "ruwac/desktop/src/view.rs"
+      ],
+      "required_testcases": [
+        "NATIVE-ORDINARY-CTRL-LETTERS",
+        "NATIVE-ORDINARY-CTRL-V-PNG",
+        "NATIVE-ORDINARY-CTRL-X-CTRL-S"
+      ],
+      "historical_evidence": "v0.6.13 includes earlier native Control-key coverage. Signed Fedora v0.6.14 passes native Control keys and literal Ctrl+V in an ordinary PTY with a PNG-only clipboard.",
+      "failure_behavior": "An ineligible image target receives the original input. Never apply the image route based solely on model-like terminal text.",
+      "limitations": "Compositor-generated input qualifies native routing, with physical keyboard layouts tracked separately.",
+      "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56."
+    },
+    {
+      "id": "RW-019",
+      "name": "Explicit desktop clipboard paste",
+      "behavior": "Ctrl+Shift+V, or the owner-configured binding, invokes desktop paste in a focused native terminal. Existing plain text and supported PNG offers follow their respective routes with correct terminal paste framing.",
+      "platforms": [
+        "Fedora Linux GTK, GNOME Wayland"
+      ],
+      "checks": [
+        "native-paste"
+      ],
+      "references": [
+        "ruwac/tests/integration/terminal_desktop_clipboard.py",
+        "ruwac/tests/integration/desktop_local_image_key.py",
+        "ruwac/tests/integration/ssh_image_paste.py",
+        "ruwac/tests/integration/run_native_clipboard.py",
+        "ruwac/tests/integration/native_local_ctrl_v.py"
+      ],
+      "status": "partial-native",
+      "components": [
+        "ruwac/desktop/src/view.rs",
+        "ruwac/desktop/src/clipboard.rs"
+      ],
+      "required_testcases": [
+        "NATIVE-EXPLICIT-TEXT-PASTE",
+        "NATIVE-EXPLICIT-PNG-PASTE",
+        "NATIVE-CONFIGURED-PASTE",
+        "NATIVE-MALFORMED-PNG",
+        "SSH-EXPLICIT-TEXT-PASTE"
+      ],
+      "historical_evidence": "Signed Fedora v0.6.14 passes explicit native Ctrl+Shift+V for text and PNG, configured paste and malformed PNG rejection.",
+      "failure_behavior": "Cancel a stale transfer and reject malformed images without inserting partial data.",
+      "limitations": "PRIMARY and RDP clipboard acceptance retain their existing separate contracts.",
+      "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56."
     }
   ],
   "performance": {
