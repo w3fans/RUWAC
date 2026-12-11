@@ -3588,6 +3588,14 @@ impl View {
             }
             return;
         }
+        if plain_control
+            && matches!(key, gdk::Key::v | gdk::Key::V)
+            && !self.navigation.get()
+            && self.clipboard_action_enabled("paste")
+            && crate::remote_paste::try_image_key(self)
+        {
+            return;
+        }
         let navigation = navigation_key(key, mods, self.grid_flag("application_cursor"))
             .or_else(|| function_key(key, mods));
         let is_navigation = navigation.is_some();

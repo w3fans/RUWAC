@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Restore Ctrl+V screenshot attachment in local Codex and Claude Code drafts
+  and in saved SSH terminals. Images follow the selected process or original
+  authenticated connection. Ctrl+Shift+V continues to paste clipboard text.
+
 ## v0.6.13 — 2026-12-04 — Stable source release
 
 - Show supported package update commands in the Fedora CLI help.

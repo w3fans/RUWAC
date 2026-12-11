@@ -59,6 +59,25 @@ fn target(rpc: &mut Rpc, session: &str, pane: &str, pid: Option<u64>) -> io::Res
 }
 #[path = "../../crates/ruwac-pty/src/image_offer.rs"]
 mod offer;
+pub(crate) use offer::Process as ImagePasteProcess;
+
+fn checked_target(
+    rpc: &mut Rpc,
+    session: &str,
+    pane: &str,
+    expected: Option<ImagePasteProcess>,
+) -> io::Result<u64> {
+    let pid = target(
+        rpc,
+        session,
+        pane,
+        expected.map(|process| u64::from(process.pid)),
+    )?;
+    if expected.is_some_and(|process| !process.live()) {
+        return Err(io::Error::other("Image attachment foreground changed"));
+    }
+    Ok(pid)
+}
 
 /// Bind the offer before forwarding Ctrl+V. The nested client claims using its
 /// actual process identity and attaches through its existing authenticated RPC.
@@ -68,17 +87,21 @@ pub fn start_nested(
     session: &str,
     pane: &str,
     path: &Path,
+    expected: Option<ImagePasteProcess>,
     ticket: std::sync::Arc<AtomicBool>,
     done: std::sync::mpsc::SyncSender<Result<Value, String>>,
 ) -> io::Result<bool> {
     allowed(&ticket)?;
-    let pid = target(rpc, session, pane, None)?;
+    let pid = checked_target(rpc, session, pane, expected)?;
     if !local_ruwac_foreground(pid) {
         return Ok(false);
     }
-    let expected = offer::Process::read(
-        u32::try_from(pid).map_err(|_| io::Error::other("Invalid local TUI PID"))?,
-    )?;
+    let expected = match expected {
+        Some(process) => process,
+        None => offer::Process::read(
+            u32::try_from(pid).map_err(|_| io::Error::other("Invalid local TUI PID"))?,
+        )?,
+    };
     let worker = offer::Worker::reserve()?;
     let offer = offer::Offer::new(expected)?;
     let message = serde_json::to_vec(&json!({"version":1,"path":path}))?;
@@ -86,6 +109,9 @@ pub fn start_nested(
         return Err(io::Error::other("PNG handoff path too long"));
     }
     target(rpc, session, pane, Some(pid))?;
+    if !expected.live() {
+        return Err(io::Error::other("Image attachment foreground changed"));
+    }
     allowed(&ticket)?;
     rpc.call(
         "client.input",
@@ -134,12 +160,13 @@ pub fn attach(
     session: &str,
     pane: &str,
     path: &Path,
+    expected: Option<ImagePasteProcess>,
     ticket: &AtomicBool,
     native_api: bool,
     native_clipboard_key: bool,
 ) -> io::Result<Value> {
     allowed(ticket)?;
-    let pid = target(rpc, session, pane, None)?;
+    let pid = checked_target(rpc, session, pane, expected)?;
     let path = path
         .to_str()
         .ok_or_else(|| io::Error::other("Image path is not UTF-8"))?;
@@ -147,7 +174,7 @@ pub fn attach(
     // this foreground group. Preserve the user's Ctrl+V instead of treating
     // the visible model footer as permission to inject a path through it.
     if native_clipboard_key && local_ruwac_foreground(pid) {
-        target(rpc, session, pane, Some(pid))?;
+        checked_target(rpc, session, pane, expected)?;
         allowed(ticket)?;
         rpc.call(
             "client.input",
@@ -171,6 +198,9 @@ pub fn attach(
     let before = rpc.call("pane.capture", json!({"pane":pane,"lines":100}))?;
     let before = guard::highest_image(before["text"].as_str().unwrap_or(""));
     target(rpc, session, pane, Some(pid))?;
+    if expected.is_some_and(|process| !process.live()) {
+        return Err(io::Error::other("Image attachment foreground changed"));
+    }
     allowed(ticket)?;
     if native_api {
         rpc.call(
@@ -217,6 +247,21 @@ fn local_ruwac_foreground(pid: u64) -> bool {
         })
 }
 
+fn local_foreground_for_key(pane_pid: u32) -> Option<ImagePasteProcess> {
+    let stat = std::fs::read_to_string(format!("/proc/{pane_pid}/stat")).ok()?;
+    // Field 8 is the controlling terminal's foreground process group.
+    let group: u32 = stat
+        .rsplit_once(") ")?
+        .1
+        .split_whitespace()
+        .nth(5)?
+        .parse()
+        .ok()?;
+    let process = ImagePasteProcess::read(group).ok()?;
+    (guard::foreground_agent(group).is_some() || local_ruwac_foreground(u64::from(group)))
+        .then_some(process)
+}
+
 /// GDK reads are asynchronous; the GTK thread continuously revokes worker delivery on focus changes.
 pub fn clipboard(
     view: &std::rc::Rc<crate::view::View>,
@@ -235,7 +280,7 @@ pub fn clipboard_route(
     remote: Option<crate::remote_image::Target>,
     done: impl FnOnce(Result<Value, String>) + 'static,
 ) {
-    clipboard_route_inner(view, directory, selected, delay, remote, false, done);
+    clipboard_route_inner(view, directory, selected, delay, remote, false, None, done);
 }
 fn clipboard_route_inner(
     view: &std::rc::Rc<crate::view::View>,
@@ -244,6 +289,7 @@ fn clipboard_route_inner(
     delay: Duration,
     remote: Option<crate::remote_image::Target>,
     native_clipboard_key: bool,
+    expected: Option<ImagePasteProcess>,
     done: impl FnOnce(Result<Value, String>) + 'static,
 ) {
     use gtk::prelude::*;
@@ -329,6 +375,7 @@ fn clipboard_route_inner(
                         path: image.path.clone(),
                         allowed: allowed.clone(),
                         native_clipboard_key,
+                        expected,
                         done: send,
                     })
             };
@@ -390,6 +437,7 @@ fn clipboard_route_inner(
 pub fn try_clipboard_paste(
     view: &std::rc::Rc<crate::view::View>,
     directory: Option<std::path::PathBuf>,
+    require_foreground: bool,
 ) -> bool {
     use gtk::prelude::*;
     let formats = view.area.display().clipboard().formats();
@@ -399,16 +447,30 @@ pub fn try_clipboard_paste(
     {
         return false;
     }
-    let hinted = view.frame.borrow().as_ref().is_some_and(|frame| {
+    let expected = {
+        let frame = view.frame.borrow();
         let pane = view.target.borrow();
-        frame["panes"]
-            .as_array()
+        let Some(row) = frame
+            .as_ref()
+            .and_then(|frame| frame["panes"].as_array())
             .and_then(|panes| panes.iter().find(|p| p["id"] == pane.as_str()))
-            .is_some_and(|p| local_model_hint(&p["grid"]))
-    });
-    if !hinted {
-        return false;
-    }
+            .filter(|row| local_model_hint(&row["grid"]))
+        else {
+            return false;
+        };
+        if require_foreground {
+            let Some(process) = row["pid"]
+                .as_u64()
+                .and_then(|pid| u32::try_from(pid).ok())
+                .and_then(local_foreground_for_key)
+            else {
+                return false;
+            };
+            Some(process)
+        } else {
+            None
+        }
+    };
     let Some(directory) = directory else {
         view.warn("Private image staging is unavailable");
         return true;
@@ -432,6 +494,7 @@ pub fn try_clipboard_paste(
         Duration::ZERO,
         None,
         true,
+        expected,
         move |result| {
             let Some(view) = weak.upgrade() else {
                 return;
