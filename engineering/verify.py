@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import runpy
 import shutil
 import statistics
 import subprocess
@@ -320,6 +321,8 @@ def main():
     suite.add_argument('--binary', type=Path)
     suite.add_argument('--desktop', type=Path)
     suite.add_argument('--driver', type=Path)
+    suite.add_argument('--bind-release-source', action='store_true',
+                       help='Bind the actual stamped source snapshot before and after the suite')
     suite.add_argument('--binary-source', help='Full Git commit bound to the binary, when different from the test checkout')
     suite.add_argument('--evidence', type=Path, required=True)
     actions.add_parser('register', help='Render the feature register from the policy')
@@ -368,6 +371,9 @@ def main():
         source = {'commit': git(root,'rev-parse','HEAD').decode().strip(),
                   'dirty': bool(git(root,'status','--porcelain','--untracked-files=normal'))}
         source_tree = git(root,'rev-parse',source['commit']+'^{tree}').decode().strip()
+        if a.bind_release_source:
+            source_inventory = runpy.run_path(str(root/'scripts/acceptance-gate.py'))['sources']
+            snapshot = source_inventory(root)
         outcome = run_suite(root, policy, a.suite, binary, evidence,
                             desktop=artifacts.get('desktop'), driver=artifacts.get('driver'))
         binary_source = git(root,'rev-parse','--verify',a.binary_source+'^{commit}').decode().strip() if a.binary_source else None
@@ -381,6 +387,10 @@ def main():
                        policy_sha256=sha((policy/'engineering/policy.json').read_bytes()),
                        environment={'platform': platform.platform(),'machine':platform.machine(),
                                     'python':platform.python_version()}, artifact_sha256=before.get('binary'), artifacts=before)
+        if a.bind_release_source:
+            outcome['source_snapshot_sha256'] = sha(json.dumps(snapshot, sort_keys=True).encode())
+            if snapshot != source_inventory(root):
+                outcome.update(PASS=False, error='Stamped source changed during verification')
         if any(before[role] != sha(path.read_bytes()) for role, path in artifacts.items()):
             outcome.update(PASS=False, error='Artifact changed during verification')
         (evidence/'results.json').write_text(json.dumps(outcome, indent=2)+'\n')

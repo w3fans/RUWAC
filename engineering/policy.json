@@ -224,6 +224,7 @@
         "{evidence}"
       ],
       "seconds": 135,
+      "release_gate": "png-attachment",
       "case_evidence": "native-cases.json",
       "required_cases": {
         "LOCAL-PNG-CODEX-DIRECT": {

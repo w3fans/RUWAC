@@ -24,6 +24,8 @@ class PublicationGate(unittest.TestCase):
         (self.root/'README.md').write_text('Generated fixture\n')
         (self.root/'ruwac/Cargo.toml').write_text('[workspace.package]\nversion="9.0.1"\n')
         (self.root/'ruwac/desktop/Cargo.toml').write_text('[package]\nversion="9.0.1"\n')
+        (self.root/'engineering').mkdir()
+        (self.root/'engineering/policy.json').write_text('{"checks": {}}\n')
         (self.root/'target/release').mkdir(parents=True)
         for name in ['ruwac','ruwac-desktop']:
             (self.root/'target/release'/name).write_bytes(b'generated artifact '+name.encode())
@@ -36,6 +38,68 @@ class PublicationGate(unittest.TestCase):
 
     def write(self):
         self.receipt.write_text(json.dumps(self.data)); self.receipt.chmod(0o600)
+
+    def register_png_contract(self):
+        manifest = {'LOCAL-PNG': {'observations': {'path_count': 1, 'submitted': False}}}
+        policy = self.root/'engineering/policy.json'
+        policy.write_text(json.dumps({'checks': {'native-paste': {
+            'release_gate': 'png-attachment', 'required_cases': manifest,
+        }}}))
+        verifier = self.root/'engineering/verify.py'
+        verifier.write_bytes((ROOT/'engineering/verify.py').read_bytes())
+        driver = self.root/'target/release/examples/files-fixture'
+        driver.parent.mkdir()
+        driver.write_bytes(b'generated SSH fixture executable identity')
+        self.data['binaries']['examples/files-fixture'] = a.digest(driver)
+        self.data['source'] = a.sources(self.root)
+        return policy, verifier, manifest
+
+    def record_png_case(self, policy, verifier, manifest, rows):
+        path = self.root/'native-case-results.json'
+        observations = self.root/'native-observations.json'
+        environment = self.root/'native-environment.json'
+        observations.write_text(json.dumps(rows))
+        environment.write_text(json.dumps(dict(operating_system='fedora', os_version='45',
+            compositor='mutter fixture', gtk='4 fixture', input='generated keyboard events')))
+        path.write_text(json.dumps(dict(PASS=True,
+            artifacts={'binary': self.data['binaries']['ruwac'],
+                       'desktop': self.data['binaries']['ruwac-desktop'],
+                       'driver': self.data['binaries']['examples/files-fixture']},
+            source_snapshot_sha256=hashlib.sha256(json.dumps(self.data['source'], sort_keys=True).encode()).hexdigest(),
+            policy_sha256=a.digest(policy), verifier_sha256=a.digest(verifier),
+            checks={'native-paste': dict(state='PASS', exit=0, command=['generated', 'fixture'],
+                cases_sha256=a.digest(observations), case_manifest_sha256=hashlib.sha256(
+                    json.dumps(manifest, sort_keys=True).encode()).hexdigest())})))
+        gate = next(row for row in self.data['gates'] if row['name'] == 'png-attachment')
+        gate['case_checks'] = { 'native-paste': {
+            role: dict(path=str(file), sha256=a.digest(file))
+            for role, file in [('result', path), ('cases', observations), ('environment', environment)]
+        }}
+        gate['evidence'] = [dict(path=str(self.proof), sha256=a.digest(self.proof)),
+                            *gate['case_checks']['native-paste'].values()]
+        self.write()
+
+    def test_green_release_requires_individual_named_cases(self):
+        policy, verifier, manifest = self.register_png_contract()
+        self.write()
+        with self.assertRaisesRegex(ValueError, 'Missing required release testcase'):
+            a.validate(self.root, self.receipt)
+        self.record_png_case(policy, verifier, manifest, [])
+        with self.assertRaisesRegex(ValueError, 'Required release testcases failed: LOCAL-PNG'):
+            a.validate(self.root, self.receipt)
+
+    def test_green_release_rechecks_observations_and_rejects_green_forgery(self):
+        policy, verifier, manifest = self.register_png_contract()
+        good = {'id': 'LOCAL-PNG', 'status': 'PASS', 'observations': {'path_count': 1, 'submitted': False}}
+        self.record_png_case(policy, verifier, manifest, [good])
+        self.assertEqual(a.validate(self.root, self.receipt)['status'], 'PASS')
+        self.record_png_case(policy, verifier, manifest, [good, good])
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            a.validate(self.root, self.receipt)
+        good['observations']['submitted'] = True
+        self.record_png_case(policy, verifier, manifest, [good])
+        with self.assertRaisesRegex(ValueError, 'Required release testcases failed: LOCAL-PNG'):
+            a.validate(self.root, self.receipt)
 
     def test_exact_artifacts_and_required_proofs_accept_optional_external_block(self):
         self.data['gates'].append(dict(name='physical-wayland-input',status='BLOCKED'))
@@ -74,7 +138,7 @@ class PublicationGate(unittest.TestCase):
 
     def test_later_staged_edit_cannot_bypass_frozen_source(self):
         subprocess.run(['git','init','-q',str(self.root)],check=True)
-        subprocess.run(['git','-C',str(self.root),'add','README.md','ruwac/Cargo.toml','ruwac/desktop/Cargo.toml'],check=True)
+        subprocess.run(['git','-C',str(self.root),'add','README.md','ruwac/Cargo.toml','ruwac/desktop/Cargo.toml','engineering/policy.json'],check=True)
         self.write();self.assertEqual(a.validate(self.root,self.receipt,staged=True)['status'],'PASS')
         (self.root/'README.md').write_text('working tree tested later, index remains older\n')
         self.data['source']=a.sources(self.root);self.write()
