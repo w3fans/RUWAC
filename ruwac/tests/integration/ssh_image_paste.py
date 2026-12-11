@@ -12,7 +12,8 @@ from spike import Client, eventually
 
 p=argparse.ArgumentParser()
 for flag in ['binary','gui','driver']:p.add_argument('--'+flag,required=True)
-p.add_argument('--evidence',type=Path,required=True);p.add_argument('--launch-context',nargs='?',const='agent',choices=['agent','ssh']);a=p.parse_args()
+p.add_argument('--evidence',type=Path,required=True);p.add_argument('--launch-context',nargs='?',const='agent',choices=['agent','ssh']);p.add_argument('--controls-attach',action='store_true');a=p.parse_args()
+assert not a.controls_attach or a.launch_context
 assert os.environ.get('WAYLAND_DISPLAY','').startswith('ruwac-')
 assert os.environ.get('RUWAC_TEST_MUTTER_INPUT')=='1'
 root=Path(tempfile.mkdtemp(prefix='ssh-image-paste-',dir=a.evidence));root.chmod(0o700)
@@ -188,6 +189,18 @@ try:
     'unicode_path':not path.isascii(),'spaces_in_path':' ' in path,'path_count':1}},
   ])
   baseline=received(0)
+  if a.controls_attach:
+   command('gui', 'chrome', open=True)
+   command('gui', 'chrome', press='attach-terminal-png')
+   added = eventually(uploaded_path, 12)
+   eventually(lambda:not command('gui','ssh-image-paste')['pending'])
+   assert received(0)==baseline+added and received(1)==received('decoy')==b''
+   menu_path=Path(shlex.split(added.decode())[0])
+   cases.append({'id':'CONTROLS-PNG-SAVED-SSH','status':'PASS','observations':{
+    'path_count':1,'submitted':False,'decoy_bytes':0,
+    'source_png_sha256':digest(image),'uploaded_png_sha256':digest(menu_path)}})
+   record('Controls attachment uses the original saved SSH terminal and exact PNG')
+   baseline=received(0)
   text=b'generated SSH clipboard text'
   (root/'clipboard-text.txt').write_bytes(text)
   focus('peer');command('peer','set-text',file='clipboard-text.txt');focus('gui')

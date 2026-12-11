@@ -508,20 +508,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
       });
   });
-  let attach_button=gtk::Button::with_label("Attach PNG to Codex");attach_button.set_tooltip_text(Some("Attach the desktop clipboard PNG to the selected Codex draft without submitting it"));tools.append(&attach_button);
+  let attach_button = gtk::Button::with_label("Attach PNG to Codex or Claude Code");
+  attach_button.set_widget_name("attach-terminal-png");
+  attach_button.set_tooltip_text(Some("Attach the desktop clipboard PNG to the selected agent draft without submitting it"));
+  tools.append(&attach_button);
   let (target,image_tabs,image_stage)=(control_target,tabs.clone(),stage.clone());
   attach_button.connect_clicked(move|button|{
-    let Some(view)=target()else{return;};
+    let Some(view) = target() else { return; };
+    view.focus();
+    if remote_paste::try_attach_from_controls(&view) {
+      return;
+    }
     let Some(directory)=image_stage.clone()else{view.warn("Private image staging is unavailable");return;};
     let (tabs,root)=(image_tabs.downgrade(),view.root.downgrade());
     let selected:Rc<dyn Fn()->bool>=Rc::new(move||tabs.upgrade().zip(root.upgrade()).is_some_and(|(tabs,root)|tabs.selected_page().is_some_and(|p|tiles::contains(&p.child(),&root))));
-    button.set_sensitive(false);view.warn("Reading clipboard PNG for the selected Codex draft…");
+    button.set_sensitive(false);view.warn("Reading clipboard PNG for the selected agent draft…");
     let (button,weak)=(button.downgrade(),Rc::downgrade(&view));
     image_attach::clipboard(&view,directory,selected,Duration::ZERO,move|result|{
       if let Some(button)=button.upgrade(){button.set_sensitive(true);}
       if let Some(view)=weak.upgrade(){match result{
-        Ok(receipt) if receipt["draft_attachment_observed"]==true&&receipt["focus_current"]==true=>view.warn("PNG attached to the Codex draft; submit it in Codex when ready. File retained for 24 hours."),
-        Ok(_)=>view.warn("Image path queued; attachment not confirmed. Inspect the Codex draft before retrying."),
+        Ok(receipt) if receipt["draft_attachment_observed"]==true&&receipt["focus_current"]==true=>view.warn("PNG attached to the agent draft; submit it when ready. File retained for 24 hours."),
+        Ok(_)=>view.warn("Image path queued; attachment not confirmed. Inspect the agent draft before retrying."),
         Err(error)=>view.warn(&error),
       }}
     });
