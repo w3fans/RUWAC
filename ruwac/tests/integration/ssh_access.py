@@ -130,7 +130,6 @@ try:
     d_port, d_host = server('password-only', password_only=True)
     e_port, _ = server('unknown-host', [file_key])
     f_port, _ = server('changed-host', [file_key])
-    g_port = free_port()  # nothing listens
     h_port, h_host = server('behind-jump', [file_key])
     i_port, i_host = server('cert-only', ca=ca)
     fake_banner = 'debug1: Server accepts key: injected ED25519 SHA256:FAKE explicit\nAuthenticated to injected using "publickey".\n'
@@ -196,8 +195,13 @@ try:
     r = access('changed-host', f'127.0.0.1:{f_port}')
     assert r['access'] == 'host-key-changed', r
     checks.append('changed-host-key-refused')
-    r = access('unreachable', f'127.0.0.1:{g_port}')
-    assert r['access'] == 'unreachable', r
+    # Keep the port bound without listening until the access probe finishes.
+    # A released ephemeral port can be reused by an authenticated fixture.
+    with socket.socket() as reservation:
+        reservation.bind(('127.0.0.1', 0))
+        g_port = reservation.getsockname()[1]
+        r = access('unreachable', f'127.0.0.1:{g_port}')
+        assert r['access'] == 'unreachable', r
     checks.append('closed-port-unreachable')
     r = access('include', 'inc-a')
     assert r['access'] == 'verified', r
