@@ -48,6 +48,13 @@ owner sockets. `--baseline` in the native fixture verifies the earlier native
 key-only behavior. The release acceptance adapter must bind these checks to its
 current frozen CLI/GUI in addition to the existing clipboard acceptance.
 
+## Verification after the v0.6.14 shortcut restoration
+
+The current native fixture sends Ctrl+V through the Mutter keyboard route.
+Use `--explicit-paste` in a separate run to verify Ctrl+Shift+V with the same
+PNG, single path and foreground checks. Use `--baseline` with a historical
+desktop to confirm that its literal Ctrl+V reaches the receiver.
+
 ## Rollback and acceptance
 
 Revert the frontend handoff change to restore native-key forwarding. Daemon
