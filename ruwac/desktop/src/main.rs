@@ -77,6 +77,9 @@ use std::{
     time::{Duration, Instant},
 };
 use view::View;
+
+const ATTACH_PNG_LABEL: &str = "Attach PNG to Codex or Claude Code";
+
 fn main() {
     if let Some(status) = ssh_transport::run_forward_worker_if_requested() {
         std::process::exit(status);
@@ -241,7 +244,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--help" => {
                 println!("Short options: {}", flags::help(flags::DESKTOP));
                 println!(
-                    "ruwac-desktop --socket PRIVATE_SOCKET [--session SESSION]... [--staging-dir PRIVATE_DIRECTORY]\nOptional --new-instance opens a separate desktop process while preserving existing windows. --window-id window_HEX uses an independent saved workspace; the New window button supplies it.\nOptional --allow-workspace-control authorizes workspace lifecycle and focus operations; --allow-rdp-control separately authorizes RDP lifecycle control.\nAlt+1…9/0 selects workspace tabs; AltGr tap toggles Map keys. Alt+M machines; other Alt letters go to applications; --theme dark|light|system (default dark).\nCtrl+Alt+A GUI controls; Ctrl+A goes to applications; Ctrl+Shift+C/V desktop selection; Shift+drag overrides application mouse.\nMachines overlays the workspace and hides after selection; pin and width controls are in Preferences. Optional --show-machines opens it at startup.\nOptional independent GTK client; daemon owns PTYs. Attach PNG to Codex targets the selected local Codex draft; no automatic submission."
+                    "ruwac-desktop --socket PRIVATE_SOCKET [--session SESSION]... [--staging-dir PRIVATE_DIRECTORY]\nOptional --new-instance opens a separate desktop process while preserving existing windows. --window-id window_HEX uses an independent saved workspace; the New window button supplies it.\nOptional --allow-workspace-control authorizes workspace lifecycle and focus operations; --allow-rdp-control separately authorizes RDP lifecycle control.\nAlt+1…9/0 selects workspace tabs; AltGr tap toggles Map keys. Alt+M machines; other Alt letters go to applications; --theme dark|light|system (default dark).\nCtrl+Alt+A GUI controls; Ctrl+A goes to applications; Ctrl+Shift+C/V desktop selection; Shift+drag overrides application mouse.\nMachines overlays the workspace and hides after selection; pin and width controls are in Preferences. Optional --show-machines opens it at startup.\nOptional independent GTK client; daemon owns PTYs. Controls can stage clipboard PNGs and route them to a selected Codex or Claude Code terminal locally or through saved SSH without submitting the prompt."
                 );
                 return Ok(());
             }
@@ -413,25 +416,133 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
   let rv=rdp_views.clone();tabs.connect_close_page(move|_,page|{let mut views=rv.borrow_mut();for v in views.iter(){if tiles::contains(&page.child(),&v.root){v.close();}}views.retain(|v|!tiles::contains(&page.child(),&v.root));glib::Propagation::Proceed});
   if let Some(namespace)=stage.clone(){glib::timeout_add_local(Duration::from_secs(60),move||{let _=staging::expire(&namespace);glib::ControlFlow::Continue});}
   let owned_images:Rc<RefCell<Vec<PathBuf>>>=Rc::new(RefCell::new(Vec::new()));
-  let clear=gtk::Button::with_label("Clear message");tools.append(&clear);let vc=all.clone();let tc=tabs.clone();clear.connect_clicked(move|_|{if let Some(page)=tc.selected_page(){for v in vc.borrow().iter(){if tiles::contains(&page.child(),&v.root){*v.warning.borrow_mut()=None;v.status.set_text("Delivery warning acknowledged");}}}});
-  let image_button=gtk::Button::with_label("Stage clipboard PNG");tools.append(&image_button);
-  let vb=all.clone();let tb=tabs.clone();let sb=stage.clone();let owned=owned_images.clone();let last=last_focus.clone();
-  image_button.connect_clicked(move|_|{let Some(page)=tb.selected_page()else{return;};let Some(v)=vb.borrow().iter().find(|v|tiles::contains(&page.child(),&v.root)&&last.borrow().as_deref()==Some(v.session.as_str())).cloned()else{return;};let Some(dir)=sb.clone()else{v.status.set_text("Private staging directory is unavailable");return;};v.focus();let epoch=v.broker.borrow().epoch();let weak=Rc::downgrade(&v);let owned=owned.clone();clipboard::ingest_png(&v.area.display().clipboard(),dir,v.broker.clone(),epoch,ruwac_clipboard::MAX_IMAGE_BYTES,Duration::ZERO,move|r|if let Some(v)=weak.upgrade(){match r{Ok(r)=>{owned.borrow_mut().push(r.path);v.warn(&format!("PNG staged: {}×{}, {} bytes; no agent attachment",r.width,r.height,r.bytes));},Err(e)=>v.warn(&e)}});});
-  let attach_button=gtk::Button::with_label("Attach PNG to Codex");attach_button.set_tooltip_text(Some("Attach the desktop clipboard PNG to the selected Codex draft without submitting it"));tools.append(&attach_button);
-  let (views,image_tabs,image_stage,image_last)=(all.clone(),tabs.clone(),stage.clone(),last_focus.clone());
+  let toasts = adw::ToastOverlay::new();
+  toasts.set_child(Some(&box_));
+  let finish_control = {
+    let (toasts, chrome) = (toasts.downgrade(), Rc::downgrade(&chrome));
+    Rc::new(move |notice: Option<&str>| {
+      if let Some(chrome) = chrome.upgrade() {
+        chrome.dismiss_controls();
+      }
+      if let Some((notice, toasts)) = notice.zip(toasts.upgrade()) {
+        toasts.add_toast(adw::Toast::new(notice));
+      }
+    })
+  };
+  let control_target = {
+    let (tabs, views, memory, finish) = (tabs.clone(), all.clone(), focus_memory.clone(), finish_control.clone());
+    Rc::new(move || {
+      let target = tabs.selected_page().and_then(|page| {
+        let id = tiles::focused_id(&tabs, &memory).or_else(|| {
+          let mut selected = tiles::views(&tabs).into_iter().filter(|leaf| tiles::contains(&page.child(), leaf));
+          let only = selected.next()?;
+          selected.next().is_none().then(|| only.widget_name().to_string())
+        })?;
+        views.borrow().iter().find(|view| view.root.widget_name().as_str() == id).cloned()
+      });
+      finish(target.is_none().then_some("Select a terminal pane to use this control"));
+      target
+    })
+  };
+  let clear = gtk::Button::with_label("Clear message");
+  clear.set_widget_name("clear-terminal-message");
+  tools.append(&clear);
+  let (clear_tabs, clear_views) = (tabs.clone(), all.clone());
+  clear.connect_clicked(move |_| {
+    let mut acknowledged = false;
+    if let Some(page) = clear_tabs.selected_page() {
+      for view in clear_views.borrow().iter().filter(|v| tiles::contains(&page.child(), &v.root)) {
+        view.warning.borrow_mut().take();
+        view.status.set_text("Delivery warning acknowledged");
+        acknowledged = true;
+      }
+    }
+    finish_control(Some(if acknowledged {
+      "Delivery warning acknowledged"
+    } else {
+      "Select a terminal pane to use this control"
+    }));
+  });
+  let image_button = gtk::Button::with_label("Stage clipboard PNG");
+  image_button.set_widget_name("stage-terminal-png");
+  tools.append(&image_button);
+  let (target, directory, owned, messages) = (control_target.clone(), stage.clone(), owned_images.clone(), toasts.downgrade());
+  image_button.connect_clicked(move |_| {
+    let Some(view) = target() else { return; };
+    let Some(directory) = directory.clone() else {
+      view.warn("Private staging directory is unavailable");
+      return;
+    };
+    view.focus();
+    let epoch = view.broker.borrow().epoch();
+    let weak = Rc::downgrade(&view);
+    let (owned, messages) = (owned.clone(), messages.clone());
+    let desktop = view.area.display().clipboard();
+    let policy = view.broker.clone();
+    clipboard::ingest_png(
+      &view.area.display().clipboard(), directory, policy.clone(), epoch,
+      ruwac_clipboard::MAX_IMAGE_BYTES, Duration::ZERO, move |result| {
+        match result {
+          Ok(image) => {
+            owned.borrow_mut().push(image.path.clone());
+            let title = format!("PNG staged: {}×{}, {} bytes", image.width, image.height, image.bytes);
+            if let Some(view) = weak.upgrade() {
+              view.warn(&title);
+            }
+            let toast = adw::Toast::new(&title);
+            toast.set_button_label(Some("Copy file path"));
+            toast.set_timeout(8);
+            let feedback = messages.clone();
+            toast.connect_button_clicked(move |_| {
+              let message = if !policy.borrow().desktop_enabled() {
+                "Desktop clipboard disabled"
+              } else if image.path.is_file() {
+                policy.borrow_mut().local_copy();
+                desktop.set_text(&image.path.to_string_lossy());
+                "Staged PNG path copied to CLIPBOARD"
+              } else {
+                "The staged PNG is no longer available"
+              };
+              if let Some(messages) = feedback.upgrade() {
+                messages.add_toast(adw::Toast::new(message));
+              }
+            });
+            if let Some(messages) = messages.upgrade() {
+              messages.add_toast(toast);
+            }
+          }
+          Err(error) => {
+            if let Some(view) = weak.upgrade() {
+              view.warn(&error);
+            }
+            if let Some(messages) = messages.upgrade() {
+              messages.add_toast(adw::Toast::new("Clipboard PNG could not be staged"));
+            }
+          }
+        }
+      });
+  });
+  let attach_button = gtk::Button::with_label(ATTACH_PNG_LABEL);
+  attach_button.set_widget_name("attach-terminal-png");
+  attach_button.set_tooltip_text(Some("Attach the desktop clipboard PNG to the selected agent draft without submitting it"));
+  tools.append(&attach_button);
+  let (target,image_tabs,image_stage)=(control_target,tabs.clone(),stage.clone());
   attach_button.connect_clicked(move|button|{
-    let Some(page)=image_tabs.selected_page()else{return;};
-    let Some(view)=views.borrow().iter().find(|v|tiles::contains(&page.child(),&v.root)&&image_last.borrow().as_deref()==Some(v.session.as_str())).cloned()else{return;};
+    let Some(view) = target() else { return; };
+    view.focus();
+    if remote_paste::try_attach_from_controls(&view) {
+      return;
+    }
     let Some(directory)=image_stage.clone()else{view.warn("Private image staging is unavailable");return;};
     let (tabs,root)=(image_tabs.downgrade(),view.root.downgrade());
     let selected:Rc<dyn Fn()->bool>=Rc::new(move||tabs.upgrade().zip(root.upgrade()).is_some_and(|(tabs,root)|tabs.selected_page().is_some_and(|p|tiles::contains(&p.child(),&root))));
-    button.set_sensitive(false);view.warn("Reading clipboard PNG for the selected Codex draft…");
+    button.set_sensitive(false);view.warn("Reading clipboard PNG for the selected agent draft…");
     let (button,weak)=(button.downgrade(),Rc::downgrade(&view));
     image_attach::clipboard(&view,directory,selected,Duration::ZERO,move|result|{
       if let Some(button)=button.upgrade(){button.set_sensitive(true);}
       if let Some(view)=weak.upgrade(){match result{
-        Ok(receipt) if receipt["draft_attachment_observed"]==true&&receipt["focus_current"]==true=>view.warn("PNG attached to the Codex draft; submit it in Codex when ready. File retained for 24 hours."),
-        Ok(_)=>view.warn("Image path queued; attachment not confirmed. Inspect the Codex draft before retrying."),
+        Ok(receipt) if receipt["draft_attachment_observed"]==true&&receipt["focus_current"]==true=>view.warn("PNG attached to the agent draft; submit it when ready. File retained for 24 hours."),
+        Ok(_)=>view.warn("Image path queued; attachment not confirmed. Inspect the agent draft before retrying."),
         Err(error)=>view.warn(&error),
       }}
     });
@@ -563,7 +674,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return glib::Propagation::Stop;
       }
     }
-    glib::Propagation::Proceed});window.add_controller(keys);window.set_content(Some(&box_));
+    glib::Propagation::Proceed});window.add_controller(keys);window.set_content(Some(&toasts));
 
 
   let vv=all.clone();tabs.connect_close_page(move|_,page|{let mut views=vv.borrow_mut();for v in views.iter(){if tiles::contains(&page.child(),&v.root){v.close();}}views.retain(|v|!tiles::contains(&page.child(),&v.root));glib::Propagation::Proceed});
@@ -764,7 +875,7 @@ v.set_display(q["mode"].as_str().unwrap_or("fit"),q["zoom"].as_f64().unwrap_or(1
     "copy"=>{v.select_fixture();v.copy_clipboard(q["primary"]==true);reply(json!({"offered":true}));},
     "paste"=>{v.paste_clipboard(q["primary"]==true);reply(json!({"async":true}));},
     "read-text"=>{let epoch=v.broker.borrow().epoch();let primary=q["primary"]==true;let display=v.area.display();let buffer=if primary{display.primary_clipboard()}else{display.clipboard()};let scope=if primary{ruwac_clipboard::ClipScope::Primary}else{ruwac_clipboard::ClipScope::Clipboard};clipboard::read_text(&buffer,v.broker.clone(),epoch,scope,Duration::from_millis(q["delay_ms"].as_u64().unwrap_or(0).min(100)),move|r|{use sha2::{Digest,Sha256};reply(match r{Ok(t)=>json!({"bytes":t.len(),"sha256":format!("{:x}",Sha256::digest(t.as_bytes()))}),Err(e)=>json!({"error":e})});});},
-    "attach-image-button"=>reply(json!({"clicked":sessions::fixture(&window,"Attach PNG to Codex")})),
+    "attach-image-button"=>reply(json!({"clicked":sessions::fixture(&window,ATTACH_PNG_LABEL)})),
     "attach-image"=>{if let Some(stage)=staging.clone(){let(t,root)=(tabs.downgrade(),v.root.downgrade());let selected:Rc<dyn Fn()->bool>=Rc::new(move||t.upgrade().zip(root.upgrade()).is_some_and(|(t,r)|t.selected_page().is_some_and(|p|tiles::contains(&p.child(),&r))));image_attach::clipboard(&v,stage,selected,Duration::from_millis(q["delay_ms"].as_u64().unwrap_or(0).min(100)),move|result|reply(match result{Ok(v)=>v,Err(error)=>json!({"error":error})}));}else{reply(json!({"error":"Private stage required"}));}},
     "read-image"=>{if let Some(stage)=staging.clone(){let epoch=v.broker.borrow().epoch();let owned=owned.clone();clipboard::ingest_png(&v.area.display().clipboard(),stage,v.broker.clone(),epoch,q["limit"].as_u64().unwrap_or(ruwac_clipboard::MAX_IMAGE_BYTES as u64)as usize,Duration::from_millis(q["delay_ms"].as_u64().unwrap_or(0).min(100)),move|r|reply(match r{Ok(r)=>{owned.borrow_mut().push(r.path.clone());json!({"path":r.path,"sha256":r.sha256,"bytes":r.bytes,"width":r.width,"height":r.height})},Err(e)=>json!({"error":e})}));}else{reply(json!({"error":"staging directory required"}));}},
     "click"=>{v.click(q["x"].as_f64().unwrap_or(1.0),q["y"].as_f64().unwrap_or(1.0),q["button"].as_u64().unwrap_or(1)as u32,gdk::ModifierType::from_bits_truncate(q["mods"].as_u64().unwrap_or(0)as u32),q["release"]==true);reply(json!({"handler":"synthetic GTK click dispatch"}));},

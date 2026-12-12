@@ -5,9 +5,10 @@ Run inside an owned Mutter/DBus fixture with independent clipboard ownership.
 import argparse,hashlib,json,os,shlex,shutil,signal,subprocess,sys,tempfile,time
 from pathlib import Path
 from spike import Client,eventually
+from native_controls_actions import click_widget, controls_click
 from PIL import Image
 from gi.repository import Gio,GLib
-p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--gui',required=True);p.add_argument('--engine',required=True);p.add_argument('--evidence',type=Path,required=True);p.add_argument('--mode',choices=['direct','nested'],default='nested');p.add_argument('--configured-paste',action='store_true');p.add_argument('--agent',choices=['codex','claude'],default='codex');p.add_argument('--replace-foreground',action='store_true');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--gui',required=True);p.add_argument('--engine',required=True);p.add_argument('--evidence',type=Path,required=True);p.add_argument('--mode',choices=['direct','nested'],default='nested');p.add_argument('--configured-paste',action='store_true');p.add_argument('--agent',choices=['codex','claude'],default='codex');p.add_argument('--replace-foreground',action='store_true');p.add_argument('--controls-attach',action='store_true');a=p.parse_args()
 assert not a.replace_foreground or (a.mode=='direct' and a.agent=='codex' and not a.configured_paste)
 assert os.environ.get('WAYLAND_DISPLAY')=='ruwac-test' and os.environ.get('RUWAC_TEST_MUTTER_INPUT')=='1'
 root=Path(tempfile.mkdtemp(prefix='lni-',dir=Path(os.environ["XDG_RUNTIME_DIR"])));root.chmod(0o700)
@@ -94,6 +95,53 @@ try:
  assert rpc(inner,'job.query',{'pane':session['pane']})['foreground']['pid']==agent_pid and Path(f'/proc/{agent_pid}/stat').read_text().rsplit(') ',1)[1].split()[19]==agent_start
  assert not any(row.startswith((b'DISPLAY=',b'WAYLAND_DISPLAY=',b'XAUTHORITY='))for row in Path(f'/proc/{agent_pid}/environ').read_bytes().split(b'\0'))
  assert other_file.read_bytes()==b''
+ controls_cases = []
+ if a.controls_attach:
+  eventually(lambda: not command('gui', 'ssh-image-paste')['pending'], 8)
+  existing = set((root/'stage').rglob('*.png'))
+  controls_click(command, control, 'stage-terminal-png')
+  message = eventually(lambda: text if (text := command('gui', 'inspect')['status']).startswith('PNG staged:') else None)
+  assert '16×12' in message and f'{image.stat().st_size} bytes' in message
+  (file,) = set((root/'stage').rglob('*.png')) - existing
+  assert file.read_bytes() == image.read_bytes()
+  click_widget(command, control, 'Copy file path')
+  focus('peer')
+  copied = command('peer', 'read-text')
+  expected_path = os.fsencode(file)
+  assert copied.get('bytes') == len(expected_path)
+  assert copied.get('sha256') == hashlib.sha256(expected_path).hexdigest()
+  command('peer', 'set-png', file='generated.png')
+  focus('gui')
+  history = rpc(inner, 'pane.capture', {'pane': session['pane']})['text']
+  controls_click(command, control, 'clear-terminal-message')
+  eventually(lambda: command('gui', 'inspect')['status'] == 'Delivery warning acknowledged')
+  assert rpc(inner, 'pane.capture', {'pane': session['pane']})['text'] == history
+  if a.agent == 'codex' and a.mode == 'direct':
+   controls_cases.extend([
+    {'id':'CONTROLS-STAGE-PNG', 'status':'PASS', 'observations':{
+     'input_route':'mutter-controls-click', 'source_png_sha256':digest,
+     'staged_png_sha256':hashlib.sha256(file.read_bytes()).hexdigest(),
+     'dimensions_visible':True, 'byte_count_visible':True, 'staged_path_copied':True}},
+    {'id':'CONTROLS-CLEAR-MESSAGE', 'status':'PASS', 'observations':{
+     'input_route':'mutter-controls-click', 'acknowledgment_visible':True, 'history_preserved':True}},
+   ])
+  before = receipt.read_bytes()
+  controls_click(command, control, 'attach-terminal-png')
+  def controls_path():
+   added = receipt.read_bytes()[len(before):]
+   if not added.endswith(b'\x1b[201~'):
+    return None
+   assert added.startswith(b'\x1b[200~') and added.count(b'\x1b[200~') == added.count(b'\x1b[201~') == 1
+   assert b'\r' not in added and b'\n' not in added
+   return Path(added[6:-6].decode())
+  attached_file = eventually(controls_path, 10)
+  assert other_file.read_bytes() == b''
+  attached_digest = hashlib.sha256(attached_file.read_bytes()).hexdigest()
+  assert attached_digest == digest
+  controls_cases.append({'id': f'CONTROLS-PNG-{a.agent.upper()}-{a.mode.upper()}', 'status':'PASS',
+                         'observations': {'submitted':False, 'decoy_bytes':0, 'path_count':1,
+                                          'input_route':'mutter-controls-click',
+                                          'source_png_sha256':digest, 'staged_png_sha256':attached_digest}})
  agent_bytes=receipt.read_bytes()
  command('gui','tab-select',tab=1);command('gui','focus-view',view=1)
  for code,state in ((29,True),(47,True),(47,False),(29,False),(45,True),(45,False)):
@@ -122,6 +170,7 @@ try:
    'keyboard_route':'mutter','received_hex':other_file.read_bytes()[2:].hex(),
    'expected_hex':expected[2:].hex(),'draft_preserved':True}},
  ]
+ cases.extend(controls_cases)
  if a.agent=='codex' and a.mode=='direct':
   malformed=root/'malformed.png'
   malformed.write_bytes(b'generated invalid signature')

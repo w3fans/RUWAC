@@ -83,11 +83,16 @@ fn quote(path: &str) -> String {
     format!("'{}'", path.replace('\'', "'\\''"))
 }
 pub fn try_paste(view: &Rc<View>) -> bool {
-    try_ssh_paste(view) || try_local_paste(view, false)
+    try_ssh_paste(view, false) || try_local_paste(view, false)
 }
 
 pub fn try_image_key(view: &Rc<View>) -> bool {
-    try_ssh_paste(view) || try_local_paste(view, true)
+    try_ssh_paste(view, false) || try_local_paste(view, true)
+}
+
+/// The Controls action explicitly requests PNG even from a mixed-format offer.
+pub fn try_attach_from_controls(view: &Rc<View>) -> bool {
+    try_ssh_paste(view, true) || try_local_paste(view, true)
 }
 
 fn try_local_paste(view: &Rc<View>, require_foreground: bool) -> bool {
@@ -97,10 +102,15 @@ fn try_local_paste(view: &Rc<View>, require_foreground: bool) -> bool {
 
 /// Upload a PNG-only clipboard offer through the original saved SSH terminal.
 /// Other clipboard formats and unregistered panes retain their normal keys.
-fn try_ssh_paste(view: &Rc<View>) -> bool {
+fn try_ssh_paste(view: &Rc<View>, explicit_png: bool) -> bool {
     use std::sync::atomic::Ordering;
     let clipboard = view.area.display().clipboard();
-    if !image_only(&clipboard) {
+    let has_offer = if explicit_png {
+        clipboard.formats().contain_mime_type("image/png")
+    } else {
+        image_only(&clipboard)
+    };
+    if !has_offer {
         return false;
     }
     let pane = view.target.borrow().clone();

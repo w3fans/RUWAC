@@ -192,6 +192,31 @@ try:
   r=command('gui','rdp-open');assert r['tabs']==3 and r['backend']=='IronRDP';time.sleep(.2);command('gui','snapshot');assert (root/'native-rust.png').stat().st_size>1000
   command('gui','switch',view=0,pane=targets[0]);return {'same_window_tabs':3,'native_framebuffer':'synthetic 320x180 draw','backend_compiled':'IronRDP','real_authenticated_host':'BLOCKED: endpoint, trusted certificate and RUWAC Secret Service reference required'}
  if not a.no_clipboard:
+  def terminal_controls():
+   png_path = root / 'fixture-64.png'
+   before = set(stage.rglob('*.png'))
+   focus('peer')
+   command('peer', 'set-png', file=png_path.name)
+   focus('gui')
+   command('gui', 'switch', view=0, pane=targets[0])
+   histories = [rpc('pane.capture', {'pane': pane})['text'] for pane in targets]
+   command('gui', 'chrome', open=True)
+   command('gui', 'stage-png')
+   status = spike.eventually(lambda: (result if (result := command('gui', 'inspect')['status'])
+                                     .startswith('PNG staged:') else None), 5)
+   staged = set(stage.rglob('*.png')) - before
+   assert len(staged) == 1, staged
+   staged_path = staged.pop()
+   assert staged_path.read_bytes() == png_path.read_bytes()
+   assert '64×64' in status and f'{png_path.stat().st_size} bytes' in status
+   assert not command('gui', 'chrome')['open']
+   command('gui', 'chrome', open=True)
+   command('gui', 'chrome', press='clear-terminal-message')
+   assert command('gui', 'inspect')['status'] == 'Delivery warning acknowledged'
+   assert [rpc('pane.capture', {'pane': pane})['text'] for pane in targets] == histories
+   return {'stage_digest': hashlib.sha256(staged_path.read_bytes()).hexdigest(),
+           'history_preserved': True, 'delivery_warning_acknowledged': True}
+  case('CONTROLS-stage-and-clear', terminal_controls)
   def crash_cleanup():
    global native
    focus('peer');command('peer','set-png',file='fixture-64.png');time.sleep(.1);focus('gui');command('gui','switch',view=0);command('gui','stage-png');spike.eventually(lambda:command('gui','inspect')['status'].startswith('PNG staged:'),5);r=command('gui','read-image');assert 'path' in r,r;abandoned=Path(r['path']).parent;assert abandoned.exists()
