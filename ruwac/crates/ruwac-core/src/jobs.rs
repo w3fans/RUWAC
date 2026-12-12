@@ -187,13 +187,22 @@ impl State {
     pub(super) fn agent_probe(&self, v: &Value) -> Result<Value> {
         let job = self.job_query(v)?;
         let pid = job["foreground"]["pid"].as_u64();
-        let agent = pid
+        let provider = pid
             .and_then(|p| u32::try_from(p).ok())
-            .and_then(ruwac_pty::attachment::foreground_provider);
+            .and_then(ruwac_pty::attachment::foreground_provider_process);
+        let agent = provider.map(|(agent, _)| agent);
+        let native_clipboard = provider.is_some_and(|(agent, pid)| {
+            agent == ruwac_pty::attachment::Agent::Kimi
+                && ruwac_pty::image_offer::Process::read(pid)
+                    .is_ok_and(ruwac_pty::image_offer::provider::enabled)
+        });
         Ok(
-            json!({"pane":job["pane"],"adapter":agent.map_or("codex", |a| a.name()),"foreground_pid":pid,"process_detected":agent.is_some(),"selected":job["selected"]}),
+            json!({"pane":job["pane"],"adapter":agent.map_or("codex", |a| a.name()),
+                 "foreground_pid":pid,"process_detected":agent.is_some(),
+                 "selected":job["selected"],"native_image_clipboard":native_clipboard}),
         )
     }
+
     pub(super) fn job_list(&self, v: &Value) -> Result<Value> {
         let empty = serde_json::Map::new();
         let object = if v.is_null() {

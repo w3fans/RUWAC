@@ -1,16 +1,70 @@
 //! One-shot PNG offer for the native clipboard subprocess of a managed agent.
-use super::{LEASE, MAX_MESSAGE, Offer, claim_for_provider, receive_until, send};
+use super::{
+    LEASE, MAX_MESSAGE, Offer, Process, claim_for_provider, private, provider_directory,
+    receive_until, send,
+};
 use std::{
+    fs,
     io::{self, Write},
-    os::unix::net::UnixStream,
+    os::unix::{
+        fs::{DirBuilderExt, MetadataExt, symlink},
+        net::UnixStream,
+    },
+    path::PathBuf,
     time::{Duration, Instant},
 };
 
-const MAX_PNG: usize = 64 * 1024 * 1024;
+pub const MAX_PNG: usize = 64 * 1024 * 1024;
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const LIST_TYPES: &[u8] = b"list";
 const READ_PNG: &[u8] = b"png";
 const MIME: &[u8] = b"image/png\n";
+pub const ENABLED_ENV: &str = "RUWAC_KIMI_CLIPBOARD";
+
+/// Install the existing executable as a clipboard helper in a private PATH
+/// directory. Managed headless agent launches opt in after loading their shell
+/// configuration. An existing alias for a different installation is preserved.
+pub fn helper_directory() -> io::Result<PathBuf> {
+    let root = provider_directory(true)?.join("provider-bin");
+    match fs::DirBuilder::new().mode(0o700).create(&root) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    private(&root, 0o700, false)?;
+    let executable = std::env::current_exe()?;
+    let helper = root.join("wl-paste");
+    match symlink(&executable, &helper) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    let metadata = fs::symlink_metadata(&helper)?;
+    if !metadata.file_type().is_symlink()
+        || metadata.uid() != unsafe { libc::geteuid() }
+        || fs::read_link(helper)? != executable
+    {
+        return Err(io::Error::other(
+            "Private provider clipboard helper does not match this installation",
+        ));
+    }
+    Ok(root)
+}
+
+/// The actual provider must have opted in during its managed launch.
+pub fn enabled(process: Process) -> bool {
+    use std::io::Read;
+
+    let mut bytes = Vec::new();
+    process.live()
+        && fs::File::open(format!("/proc/{}/environ", process.pid))
+            .and_then(|file| file.take(128 * 1024).read_to_end(&mut bytes))
+            .is_ok()
+        && bytes
+            .split(|byte| *byte == 0)
+            .any(|entry| entry == b"RUWAC_KIMI_CLIPBOARD=1")
+        && process.live()
+}
 
 /// Reply to MIME probes and consume the image on the first PNG read.
 /// Call from a bounded worker after validating the PNG and target.

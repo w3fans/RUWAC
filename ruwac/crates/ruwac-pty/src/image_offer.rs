@@ -16,6 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "image_offer/provider.rs"]
 pub mod provider;
 
 pub const MAX_MESSAGE: usize = 4096;
@@ -73,7 +74,19 @@ fn directory(create: bool) -> io::Result<PathBuf> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "No local GUI runtime"))?;
-    private(&runtime, 0o700, false)?;
+    offer_directory(&runtime, create)
+}
+
+fn provider_directory(create: bool) -> io::Result<PathBuf> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(
+        || PathBuf::from(format!("/tmp/ruwac-{}", unsafe { libc::geteuid() })),
+        PathBuf::from,
+    );
+    offer_directory(&runtime, create)
+}
+
+fn offer_directory(runtime: &Path, create: bool) -> io::Result<PathBuf> {
+    private(runtime, 0o700, false)?;
     let root = runtime.join("ruwac-image-offers");
     if create {
         match fs::DirBuilder::new().mode(0o700).create(&root) {
@@ -233,6 +246,10 @@ impl Offer {
         Self::in_directory(&root, expected)
     }
 
+    pub fn for_provider(expected: Process) -> io::Result<Self> {
+        Self::in_directory(&provider_directory(true)?, expected)
+    }
+
     fn in_directory(root: &Path, expected: Process) -> io::Result<Self> {
         private(root, 0o700, false)?;
         if !expected.live() {
@@ -331,16 +348,19 @@ impl Drop for Cancel {
 }
 
 pub fn claim() -> io::Result<Option<(UnixStream, Cancel)>> {
-    claim_for(Process::current()?)
+    claim_from(directory(false), Process::current()?)
 }
 
 /// Claim only an offer addressed to the helper's actual parent process.
 fn claim_for_provider() -> io::Result<Option<(UnixStream, Cancel)>> {
-    claim_for(Process::current()?.parent()?)
+    claim_from(provider_directory(false), Process::current()?.parent()?)
 }
 
-fn claim_for(recipient: Process) -> io::Result<Option<(UnixStream, Cancel)>> {
-    let root = match directory(false) {
+fn claim_from(
+    directory: io::Result<PathBuf>,
+    recipient: Process,
+) -> io::Result<Option<(UnixStream, Cancel)>> {
+    let root = match directory {
         Ok(root) => root,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
@@ -555,7 +575,6 @@ mod tests {
 
     #[test]
     fn provider_offer_accepts_only_an_actual_child() {
-        use std::{io::Read, process::Command};
 
         let root = Root::new();
         let offer = Offer::in_directory(&root.0, Process::current().unwrap()).unwrap();

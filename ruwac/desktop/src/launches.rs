@@ -268,6 +268,22 @@ pub fn image_transport(session: &str, pane: &str, pid: u32) -> Option<String> {
     }
     e.transport
 }
+/// Keep the attach dialog tied to the saved endpoint of this live Kimi tab.
+pub fn kimi_image_endpoint(session: &str, pane: &str, pid: u32) -> Option<(String, String)> {
+    let entry = entry(session, pane)?;
+    let Recipe::Agent {
+        provider,
+        backend,
+        socket,
+        ..
+    } = &entry.recipe
+    else {
+        return None;
+    };
+    (entry.pid == pid && provider == "kimi" && matches!(backend.as_str(), "" | "ruwac"))
+        .then(|| profile(&entry).map(|p| (p.id, socket.clone())))
+        .flatten()
+}
 /// Voice routing is an identity from the launch catalog. Capture consent
 /// belongs only to a live view and is never part of a saved recipe.
 pub fn voice_route(session: &str, pane: &str) -> Option<(u32, String)> {
