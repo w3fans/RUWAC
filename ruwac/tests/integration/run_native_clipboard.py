@@ -36,6 +36,7 @@ def run_fixtures(args, evidence, env):
         ('word-selection', 'native_word_selection.py', ['--clipboard-preferences']),
         ('selection-history', 'selection_history.py', ['--plain-shell', '--edge', 'outside', '--external-unicode-primary']),
         ('kimi-selection', 'native_nested_clipboard.py', ['--kimi-node-selection']),
+        ('nonbreaking-history', 'selection_history.py', ['--plain-shell', '--nonbreaking-space']),
     ]
     identities.extend(
         (f'{agent}-{mode}', 'native_local_ctrl_v.py',
@@ -65,7 +66,7 @@ def run_fixtures(args, evidence, env):
             # Each agent run checks these, while one run supplies the
             # ordinary terminal and explicit text contract evidence.
             if (
-                name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'word-selection', 'selection-history', 'kimi-selection', 'codex-direct')
+                name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'word-selection', 'selection-history', 'kimi-selection', 'nonbreaking-history', 'codex-direct')
                 or case['id'].startswith(('LOCAL-PNG-', 'CONTROLS-PNG-'))
                 or case['id'] == 'NATIVE-CONFIGURED-PASTE'
             ):

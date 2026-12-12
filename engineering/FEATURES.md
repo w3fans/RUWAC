@@ -87,7 +87,7 @@ Mouse, scrollback and selection preserve application reporting and long-history 
 - **Platforms** — Linux engine, Fedora desktop
 - **Source components** — ruwac/desktop/src/view.rs, ruwac/desktop/src/terminal_history.rs
 - **Current verification** — mouse, styles, native-paste
-- **Required testcases** — NATIVE-DOUBLE-CLICK-WORD-SELECTION, NATIVE-WHEEL-DRAG-UNICODE-PRIMARY, NATIVE-KIMI-NODE-MOUSE-SELECTION
+- **Required testcases** — NATIVE-DOUBLE-CLICK-WORD-SELECTION, NATIVE-WHEEL-DRAG-UNICODE-PRIMARY, NATIVE-NONBREAKING-SPACE-HISTORY-PRIMARY, NATIVE-KIMI-NODE-MOUSE-SELECTION
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/nested_mouse.py, ruwac/tests/integration/terminal_styles_apps.py, ruwac/tests/integration/screen_copy.py, ruwac/tests/integration/native_word_selection.py, ruwac/tests/integration/native_nested_clipboard.py, ruwac/tests/integration/native_program_selection.py, ruwac/tests/integration/native_wrapped_link_copy.py, ruwac/tests/integration/selection_history.py
 - **Historical evidence** — Signed v0.6.13 desktop retained both colors across 38 scrollback rows and reached 67 visual rows by outside-edge drag on isolated Mutter. See the acceptance status record.
