@@ -45,7 +45,7 @@ def stop(process):
         process.wait(timeout=3)
 
 
-def start_fixture_sshd(env, root, cleanup, auth_root=None, force_command=None):
+def start_fixture_sshd(env, root, cleanup, auth_root=None, force_command=None, *, permit_tty=False):
     user = pwd.getpwuid(os.getuid()).pw_name
     auth_root = auth_root or Path(f"/run/user/{os.getuid()}")
     auth_dir = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix="rv-auth-", dir=auth_root)))
@@ -65,7 +65,8 @@ def start_fixture_sshd(env, root, cleanup, auth_root=None, force_command=None):
         f"AuthorizedKeysFile {authorized}\nAllowUsers {user}\n"
         "StrictModes yes\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"
         "AllowTcpForwarding remote\nPermitListen none\nAllowAgentForwarding no\nAllowStreamLocalForwarding remote\n"
-        "PermitUserRC no\nPermitTTY no\nLogLevel VERBOSE\n"
+        "PermitUserRC no\n"
+        f"PermitTTY {'yes' if permit_tty else 'no'}\nLogLevel VERBOSE\n"
         + (f"ForceCommand {force_command}\n" if force_command else "")
     )
     known = auth_dir / "known_hosts"
