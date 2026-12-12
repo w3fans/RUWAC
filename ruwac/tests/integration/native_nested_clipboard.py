@@ -246,12 +246,24 @@ try:
   rpc(outer, 'buffer.set', {'session': other['session'], 'text': 'Stale independent Screen buffer'})
   command('tab-select', tab=1)
   command('focus-view', view=1)
-  eventually(lambda: command('inspect', view=1)['target'] == other['pane'])
-  pointer_to(2, 2, view=1)
+  def receiver_ready():
+   info = command('inspect', view=1)
+   return (info['active'] and info['target'] == other['pane'] and info['selected_tab'] == 1
+       and info['clipboard_owner'] == other['session']
+       and command('history-viewport', view=1)['focus'])
+  eventually(receiver_ready, 5)
+  assert independent_text == expected_text, {'desktop_primary': independent_text}
+  row, col = locate('RUWAC_RECEIVER_READY', view=1)
+  pointer_to(col, row, view=1)
   seat('NotifyPointerButton', GLib.Variant('(ib)', (274, True)))
   time.sleep(.08)
   seat('NotifyPointerButton', GLib.Variant('(ib)', (274, False)))
-  eventually(lambda: received_ssh.stat().st_size, 5)
+  try:
+   eventually(lambda: received_ssh.stat().st_size, 5)
+  except AssertionError as error:
+   raise AssertionError({'selected_view': command('inspect', view=1),
+                         'desktop_primary': independent_text,
+                         'receiver_bytes': received_ssh.read_bytes().hex()}) from error
   time.sleep(.15)
   actual = received_ssh.read_bytes()
   expected = expected_text.encode()

@@ -154,7 +154,8 @@ jobs:
           evidence="$RUNNER_TEMP/native-paste-evidence"
           install -d -m 700 -o generated-ssh-test -g generated-ssh-test "$evidence"
           result=0
-          timeout --kill-after=10s 150s runuser -u generated-ssh-test -- \
+          # Leave time for the protected 210-second suite to emit its receipt.
+          timeout --kill-after=10s 240s runuser -u generated-ssh-test -- \
             env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
             python3 -B engineering/verify.py run native-paste \
             --binary "$CARGO_TARGET_DIR/debug/ruwac" --desktop "$CARGO_TARGET_DIR/debug/ruwac-desktop" \

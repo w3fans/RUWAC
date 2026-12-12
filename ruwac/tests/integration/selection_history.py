@@ -202,8 +202,16 @@ try:
  move(ox+15*cw,oy+3*ch);time.sleep(.2)
  pinned=command(root,'history-viewport');assert any(c[2]!=256 for row in pinned['cells']for c in row),'Starting-screen colours disappeared'
  key(42,False) # Local selection remains captured after Shift is released.
- move(ox+15*cw,oy+(ch*.5 if a.edge=='inside'else-ch));time.sleep(2.5)
- edge=command(root,'history-viewport');selected_before=command(root,'copy-state').get('selection','');assert selected_before,'Drag failed to begin'
+ move(ox+15*cw,oy+(ch*.5 if a.edge=='inside'else-ch))
+ if a.external_unicode_primary:
+  def earlier_viewport():
+   viewport=command(root,'history-viewport')
+   return viewport if viewport['offset']>info['grid_size'][1] else None
+  edge=eventually(earlier_viewport,5)
+ else:
+  time.sleep(2.5)
+  edge=command(root,'history-viewport')
+ selected_before=command(root,'copy-state').get('selection','');assert selected_before,'Drag failed to begin'
  move(ox+15*cw,oy+2*ch);control('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,30.,0)));control('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,30.,1)));time.sleep(.15)
  after=command(root,'history-viewport');selected_after=command(root,'copy-state').get('selection','')
  control('NotifyPointerButton',GLib.Variant('(ib)',(272,False)));key(42,False)
