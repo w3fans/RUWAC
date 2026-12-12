@@ -191,16 +191,15 @@ impl State {
             .and_then(|p| u32::try_from(p).ok())
             .and_then(ruwac_pty::attachment::foreground_provider_process);
         let agent = provider.map(|(agent, _)| agent);
-        let native_clipboard = provider.is_some_and(|(agent, pid)| {
-            agent == ruwac_pty::attachment::Agent::Kimi
-                && ruwac_pty::image_offer::Process::read(pid)
-                    .is_ok_and(ruwac_pty::image_offer::provider::enabled)
-        });
-        Ok(
-            json!({"pane":job["pane"],"adapter":agent.map_or("codex", |a| a.name()),
-                 "foreground_pid":pid,"process_detected":agent.is_some(),
-                 "selected":job["selected"],"native_image_clipboard":native_clipboard}),
-        )
+        let mut reply = json!({"pane":job["pane"],"adapter":agent.map_or("codex", |a| a.name()),
+                               "foreground_pid":pid,"process_detected":agent.is_some(),
+                               "selected":job["selected"]});
+        if let Some((ruwac_pty::attachment::Agent::Kimi, pid)) = provider {
+            let native_clipboard = ruwac_pty::image_offer::Process::read(pid)
+                .is_ok_and(ruwac_pty::image_offer::provider::enabled);
+            reply["native_image_clipboard"] = json!(native_clipboard);
+        }
+        Ok(reply)
     }
 
     pub(super) fn job_list(&self, v: &Value) -> Result<Value> {
