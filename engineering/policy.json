@@ -1255,7 +1255,7 @@
         "CONTROLS-PNG-CODEX-NESTED",
         "CONTROLS-PNG-CLAUDE-NESTED"
       ],
-      "historical_evidence": "v0.4.84 source predates the v0.4.85 removal in 53be3a0209c830f8ada6ec1e76cebcd9fd2b8b98. Signed Fedora v0.6.13 fails the native Ctrl+V assertion. Signed Fedora v0.6.14 passes direct and nested generated receiver coverage for Codex and Claude.",
+      "historical_evidence": "v0.4.84 source predates the v0.4.85 removal in 53be3a0209c830f8ada6ec1e76cebcd9fd2b8b98. Signed Fedora v0.6.13 fails the native Ctrl+V assertion. Signed Fedora v0.6.14 passes direct and nested generated receiver coverage for Codex and Claude. Signed Fedora v0.6.17 attached the exact PNG to actual Codex 0.177.1 and Claude Code 2.1.334 drafts in headless local PTYs with an isolated native desktop clipboard, without submitting.",
       "failure_behavior": "Reject malformed PNGs and changed focus, ownership or destination. Preserve the active process and avoid sending Enter.",
       "limitations": "Generated agents exercise transport and draft input. Signed-in provider and physical input require separate evidence. Official Kimi Code 2.10.0 consumed the exact image through native Ctrl+V in direct and nested local test sessions using an isolated image-capable model. Explicit Kimi Controls attachment and signed-in provider acceptance remain open.",
       "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56. [Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D07, D08, D12."
@@ -1290,9 +1290,9 @@
         "SSH-PNG-OFFER-REPLACEMENT",
         "CONTROLS-PNG-SAVED-SSH"
       ],
-      "historical_evidence": "v0.4.84 source predates the v0.4.85 removal. The signed Fedora v0.6.13 desktop passes native Ctrl+Shift+V and fails the required Ctrl+V upload, forwarding the literal control byte. Signed Fedora v0.6.14 passes both over authenticated OpenSSH with the exact PNG digest and quoted Unicode and space-containing path.",
+      "historical_evidence": "v0.4.84 source predates the v0.4.85 removal. The signed Fedora v0.6.13 desktop passes native Ctrl+Shift+V and fails the required Ctrl+V upload, forwarding the literal control byte. Signed Fedora v0.6.14 passes both over authenticated OpenSSH with the exact PNG digest and quoted Unicode and space-containing path. Signed Fedora v0.6.17 delivered the exact PNG into actual Codex and Claude Code drafts from native Ctrl+V and the Controls action over saved direct and nested authenticated SSH, with generated offline credentials and no submission.",
       "failure_behavior": "Cancel on focus, pane, endpoint, transport or clipboard changes. Send zero bytes to a decoy pane and never send Enter.",
-      "limitations": "Saved SSH connections require their original protected transport. Generated loopback proof does not qualify external hosts or signed-in agents. The native saved-SSH fixture verifies exact PNG transport, pane binding and cancellation. Actual remote provider draft consumption, including a supported headless Kimi native clipboard route, still needs qualification.",
+      "limitations": "Saved SSH connections require their original protected transport. Generated loopback proof does not qualify external hosts or signed-in agents. The native saved-SSH fixture verifies exact PNG transport, pane binding and cancellation. Headless Kimi clipboard attachment still needs a qualified native route. Signed-in provider and external host qualification remain separate.",
       "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56. [Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D07, D08, D12."
     },
     {
