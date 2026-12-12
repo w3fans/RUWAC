@@ -90,6 +90,11 @@ pub fn try_image_key(view: &Rc<View>) -> bool {
     try_ssh_paste(view, false) || try_local_paste(view, true)
 }
 
+pub fn kimi_image_endpoint(view: &View) -> Option<(String, String)> {
+    let pane = view.target.borrow();
+    crate::launches::kimi_image_endpoint(&view.session, &pane, pane_pid(view, &pane)?)
+}
+
 /// The Controls action explicitly requests PNG even from a mixed-format offer.
 pub fn try_attach_from_controls(view: &Rc<View>) -> bool {
     try_ssh_paste(view, true) || try_local_paste(view, true)

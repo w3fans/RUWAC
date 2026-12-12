@@ -553,8 +553,10 @@ pub fn fixture(q: &serde_json::Value) -> serde_json::Value {
                         .unwrap_or(0);
                 }
             }
-            if q["operation"] == "cancel" {
-                d.response(gtk::ResponseType::Cancel);
+            match q["operation"].as_str() {
+                Some("open") => d.response(gtk::ResponseType::Accept),
+                Some("cancel") => d.response(gtk::ResponseType::Cancel),
+                _ => {}
             }
         }
     }
