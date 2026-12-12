@@ -193,6 +193,16 @@ try:
    target = rpc(outer, 'session.create', {'name': f'{route} shell selection', 'argv': argv})
    shell_targets.append((route, target['pane'], marker))
    tabs.extend(['--session', target['session']])
+  received_nested = r / 'nested-primary-receiver.bin'
+  nested = rpc(inner, 'session.create', {'name': 'Nested PRIMARY receiver',
+      'argv': [sys.executable, str(receiver), str(received_nested)]})
+  nested_argv = [*inner_client[:-1], shlex.join([str(a.binary), '--socket', str(inner), '-r', nested['session']])]
+  nested_view = rpc(outer, 'session.create', {'name': 'SSH nested receiver', 'argv': nested_argv})
+  received_local = r / 'local-primary-receiver.bin'
+  local = rpc(outer, 'session.create', {'name': 'Local PRIMARY receiver',
+      'argv': [sys.executable, str(receiver), str(received_local)]})
+  for target in (nested_view, local):
+   tabs.extend(['--session', target['session']])
  app=start([a.gui,'--new-instance','--socket',outer,*tabs,'--fixture-dir',r],'GUI')
  eventually(lambda:command('inspect')['tabs']==len(tabs)//2,15)
  if a.cross_ssh_primary:
@@ -276,6 +286,59 @@ try:
   case = 'NATIVE-PRIMARY-CROSS-SSH'
   cases.append({'id': case, 'status': 'PASS' if passed else 'FAIL', 'observations': observations})
   check(case, passed, observations)
+  def transfer_primary(route, source_view, target_view, target, receiver_file):
+   _, source_pane, _ = shell_targets[source_view - 2]
+   marker = 'PRIMARY_' + route.lower().replace('-', '_')
+   listed = generated / route
+   listed.mkdir(mode=0o700)
+   (listed / marker).touch()
+   select_view(source_view, source_pane)
+   rpc(outer, 'pane.sendText', {'pane': source_pane,
+       'text': 'clear; ls -1 -- ' + shlex.quote(str(listed)) + '\r'})
+   drag(marker, view=source_view)
+   desktop_text = clipboard_text(primary=True, view=source_view)
+   source_before = rpc(outer, 'pane.capture', {'pane': source_pane})['text']
+   select_view(target_view, target['pane'])
+   rpc(outer, 'buffer.set', {'session': target['session'], 'text': 'Obsolete outer selection'})
+   if target_view == 4:
+    rpc(inner, 'buffer.set', {'session': nested['session'], 'text': 'Obsolete nested selection'})
+   row, col = locate('RUWAC_RECEIVER_READY', view=target_view)
+   pointer_to(col, row, view=target_view)
+   receivers = (received_ssh, received_nested, received_local)
+   before = {path: path.read_bytes() for path in receivers}
+   seat('NotifyPointerButton', GLib.Variant('(ib)', (274, True)))
+   time.sleep(.08)
+   seat('NotifyPointerButton', GLib.Variant('(ib)', (274, False)))
+   try:
+    eventually(lambda: receiver_file.stat().st_size > len(before[receiver_file]), 6)
+   except AssertionError:
+    # Record the observed bytes and fail this named case even if none arrived.
+    pass
+   time.sleep(.15)
+   after = {path: path.read_bytes() for path in receivers}
+   actual = after[receiver_file][len(before[receiver_file]):]
+   wrong_bytes = sum(len(after[path]) - len(before[path]) for path in receivers if path != receiver_file)
+   source_unchanged = rpc(outer, 'pane.capture', {'pane': source_pane})['text'] == source_before
+   observations = {'selection_route': 'mutter-unmodified-drag', 'paste_route': 'mutter-middle-click',
+       'desktop_primary_hex': (desktop_text or '').encode().hex(), 'received_hex': actual.hex(),
+       'expected_hex': marker.encode().hex(), 'inactive_receiver_bytes': wrong_bytes,
+       'source_unchanged': source_unchanged}
+   if target_view == 4:
+    observations['independent_ssh_endpoints'] = distinct
+   case = 'NATIVE-PRIMARY-' + route
+   passed = desktop_text == marker and actual == marker.encode() and wrong_bytes == 0 and source_unchanged
+   cases.append({'id': case, 'status': 'PASS' if passed else 'FAIL', 'observations': observations})
+   check(case, passed, observations)
+
+  def select_view(view, pane):
+   command('tab-select', tab=view)
+   command('focus-view', view=view)
+   def ready():
+    info = command('inspect', view=view)
+    return (info['active'] and info['target'] == pane and info['selected_tab'] == view
+        and command('history-viewport', view=view)['focus'])
+   eventually(ready, 5)
+
   for view, (route, pane, marker) in enumerate(shell_targets, start=2):
    listed = generated / f'case-{view}'
    listed.mkdir(mode=0o700)
@@ -293,6 +356,12 @@ try:
    passed = independent_text == marker
    cases.append({'id': case, 'status': 'PASS' if passed else 'FAIL', 'observations': observations})
    check(case, passed, observations)
+  for path in (received_nested, received_local):
+   eventually(path.exists, 5)
+  transfer_primary('LOCAL-TO-SSH', 2, 1, other, received_ssh)
+  transfer_primary('SSH-TO-NESTED', 3, 4, nested_view, received_nested)
+  transfer_primary('SSH-TO-LOCAL', 3, 5, local, received_local)
+  transfer_primary('LOCAL-TO-LOCAL', 2, 5, local, received_local)
  elif not a.delayed_primary_only:
   rpc(inner,'pane.sendText',{'pane':inner_ids['pane'],'text':'clear; echo NESTCOPY_alpha_beta; echo SHIFTCOPY_delta_eps\r'})
   locate('SHIFTCOPY_delta_eps')
