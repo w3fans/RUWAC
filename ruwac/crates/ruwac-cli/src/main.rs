@@ -1441,7 +1441,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Some("image-attach") => {
             if a.len() != 4 {
                 return Err(
-                    "image-attach pane_ID PNG PRIVATE_DIRECTORY (explicit local agent draft)".into(),
+                    "image-attach pane_ID PNG PRIVATE_DIRECTORY (explicit local agent draft)"
+                        .into(),
                 );
             }
             println!("{}", image::attach(&a[1], &a[2], &a[3], &call)?);

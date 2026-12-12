@@ -575,7 +575,6 @@ mod tests {
 
     #[test]
     fn provider_offer_accepts_only_an_actual_child() {
-
         let root = Root::new();
         let offer = Offer::in_directory(&root.0, Process::current().unwrap()).unwrap();
         // The parent process itself can still connect to the Unix socket, but
