@@ -3370,6 +3370,35 @@ mod special_file_tests {
     }
 }
 
+fn track_editor_changes(widget: &gtk::Widget, dirty: &Rc<Cell<bool>>) {
+    if let Some(editable) = widget.downcast_ref::<gtk::Editable>() {
+        let dirty = dirty.clone();
+        editable.connect_changed(move |_| dirty.set(true));
+        return;
+    }
+    if let Some(choice) = widget.downcast_ref::<gtk::DropDown>() {
+        let dirty = dirty.clone();
+        choice.connect_selected_notify(move |_| dirty.set(true));
+        return;
+    }
+    if let Some(toggle) = widget.downcast_ref::<gtk::CheckButton>() {
+        let dirty = dirty.clone();
+        toggle.connect_toggled(move |_| dirty.set(true));
+        return;
+    }
+    if let Some(expander) = widget.downcast_ref::<gtk::Expander>() {
+        if let Some(child) = expander.child() {
+            track_editor_changes(&child, dirty);
+        }
+        return;
+    }
+    let mut child = widget.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        track_editor_changes(&widget, dirty);
+    }
+}
+
 fn editor(
     button: &gtk::Button,
     store: Rc<RefCell<Store>>,
@@ -4538,6 +4567,38 @@ fn editor_seed(
             )
         }
     };
+    if let Some(search) = parent
+        .as_ref()
+        .and_then(|window| window.downcast_ref::<gtk::ApplicationWindow>())
+        .and_then(|window| window.lookup_action("search-machines"))
+    {
+        let dirty = Rc::new(Cell::new(false));
+        track_editor_changes(dialog.content_area().upcast_ref(), &dirty);
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let notice = info.clone();
+        keys.connect_key_pressed(move |controller, key, _, mods| {
+            if crate::shortcuts::host_menu(key, mods) != Some(false) {
+                return gtk::glib::Propagation::Proceed;
+            }
+            if let Some(dialog) = controller.widget().and_downcast::<gtk::Dialog>() {
+                if dirty.get() {
+                    notice.set_text(
+                        "Save or cancel the pending machine edits, then press Alt+M to search.",
+                    );
+                    if let Some(cancel) = dialog.widget_for_response(gtk::ResponseType::Cancel) {
+                        cancel.grab_focus();
+                    }
+                } else {
+                    dialog.response(gtk::ResponseType::Cancel);
+                    let search = search.clone();
+                    gtk::glib::idle_add_local_once(move || search.activate(None));
+                }
+            }
+            gtk::glib::Propagation::Stop
+        });
+        dialog.add_controller(keys);
+    }
     dialog.connect_response(move|d,response|{
         if response==gtk::ResponseType::Other(2) || response==gtk::ResponseType::Other(4) {
             let machine=response==gtk::ResponseType::Other(4);if store.borrow().items.iter().any(|p|(p.id==original.id||(machine&&p.machine_id==original.machine_id))&&store.borrow().active.contains_key(&p.id)){info.set_text("This profile is used by an opened tab. Close all of its connection tabs before deleting it.");return;}
