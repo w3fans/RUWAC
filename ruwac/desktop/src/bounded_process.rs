@@ -4,7 +4,10 @@ use std::{
     io::{self, Read, Write},
     os::{fd::AsRawFd, unix::process::CommandExt},
     process::{Child, Command, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
@@ -208,7 +211,49 @@ pub fn exchange_confirmed(
     if ready.is_empty() || commit.is_empty() {
         return Err("Invalid image publication handshake".into());
     }
-    exchange_inner(command, input, allowed, timeout, Some((ready, commit)))
+    exchange_inner(
+        command,
+        input,
+        allowed,
+        timeout,
+        Some(Confirmation {
+            ready,
+            commit: Some(commit.to_vec()),
+            pending: None,
+            on_ready: None,
+        }),
+    )
+}
+
+struct Confirmation<'a> {
+    ready: &'a [u8],
+    commit: Option<Vec<u8>>,
+    pending: Option<mpsc::Receiver<Vec<u8>>>,
+    on_ready: Option<Box<dyn FnOnce() -> Result<(), String> + 'a>>,
+}
+
+/// Notify the local input route when the remote view can capture its target.
+/// Complete the exchange with the staged data once the upload finishes.
+pub fn exchange_ready(
+    command: &mut Command,
+    allowed: &AtomicBool,
+    timeout: Duration,
+    ready: &[u8],
+    input: mpsc::Receiver<Vec<u8>>,
+    on_ready: impl FnOnce() -> Result<(), String>,
+) -> Result<Vec<u8>, String> {
+    exchange_inner(
+        command,
+        &[],
+        allowed,
+        timeout,
+        Some(Confirmation {
+            ready,
+            commit: None,
+            pending: Some(input),
+            on_ready: Some(Box::new(on_ready)),
+        }),
+    )
 }
 
 fn exchange_inner(
@@ -216,7 +261,7 @@ fn exchange_inner(
     input: &[u8],
     allowed: &AtomicBool,
     timeout: Duration,
-    confirmation: Option<(&[u8], &[u8])>,
+    mut confirmation: Option<Confirmation<'_>>,
 ) -> Result<Vec<u8>, String> {
     let end = Instant::now() + timeout;
     if !allowed.load(Ordering::Acquire) {
@@ -263,14 +308,32 @@ fn exchange_inner(
         if Instant::now() >= end {
             return Err("Image upload timed out".into());
         }
+        if let Some(state) = confirmation.as_mut().filter(|_| ready_received) {
+            if let Some(pending) = state.pending.as_ref() {
+                match pending.try_recv() {
+                    Ok(bytes) => {
+                        state.commit = Some(bytes);
+                        state.pending = None;
+                    }
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        return Err("Image delivery cancelled".into());
+                    }
+                    Err(mpsc::TryRecvError::Empty) => (),
+                }
+            }
+        }
+        let commit = confirmation
+            .as_ref()
+            .and_then(|state| state.commit.as_deref());
+        let commit_len = commit.map(<[u8]>::len);
         let sending_image = offset < input.len();
         let sending_commit =
-            confirmation.is_some_and(|(_, commit)| ready_received && commit_offset < commit.len());
+            commit.is_some_and(|bytes| ready_received && commit_offset < bytes.len());
         if let Some(stream) = stdin.as_mut().filter(|_| sending_image || sending_commit) {
             let (payload, written) = if sending_image {
                 (input, &mut offset)
             } else {
-                (confirmation.unwrap().1, &mut commit_offset)
+                (commit.unwrap(), &mut commit_offset)
             };
             match stream.write(&payload[*written..(*written + 65536).min(payload.len())]) {
                 Ok(0) => return Err("SSH closed image input".into()),
@@ -287,21 +350,29 @@ fn exchange_inner(
             }
         }
         if offset == input.len()
-            && confirmation
-                .is_none_or(|(_, commit)| ready_received && commit_offset == commit.len())
+            && (confirmation.is_none()
+                || commit.is_some_and(|bytes| ready_received && commit_offset == bytes.len()))
         {
             stdin = None;
         }
         drain(&mut stdout, &mut out, 4096)?;
         drain(&mut stderr, &mut err, 4096)?;
-        if let Some((ready, _)) = confirmation.filter(|_| !ready_received && offset == input.len())
+        if let Some(state) = confirmation
+            .as_mut()
+            .filter(|_| !ready_received && offset == input.len())
         {
-            if !ready.starts_with(&out) {
+            if !state.ready.starts_with(&out) {
                 return Err("Invalid SSH image publication readiness".into());
             }
-            if out == ready {
+            if out == state.ready {
                 // Commit is written on the next loop, after checking revocation
                 // and the deadline again. EOF/cancel before it cannot publish.
+                if let Some(notify) = state.on_ready.take() {
+                    if !allowed.load(Ordering::Acquire) {
+                        return Err("Image delivery cancelled".into());
+                    }
+                    notify()?;
+                }
                 ready_received = true;
                 out.clear();
             }
@@ -326,8 +397,8 @@ fn exchange_inner(
                 .map_err(|_| "SSH upload status unavailable")?;
             if !status.success()
                 || offset != input.len()
-                || confirmation
-                    .is_some_and(|(_, commit)| !ready_received || commit_offset != commit.len())
+                || (confirmation.is_some()
+                    && !commit_len.is_some_and(|len| ready_received && commit_offset == len))
             {
                 return Err(
                     "SSH image upload failed; verify endpoint authentication and permissions"
@@ -341,8 +412,7 @@ fn exchange_inner(
         let mut fds = Vec::new();
         if let Some(p) = stdin.as_ref().filter(|_| {
             offset < input.len()
-                || confirmation
-                    .is_some_and(|(_, commit)| ready_received && commit_offset < commit.len())
+                || commit_len.is_some_and(|len| ready_received && commit_offset < len)
         }) {
             fds.push(libc::pollfd {
                 fd: p.as_raw_fd(),
