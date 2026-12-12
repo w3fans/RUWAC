@@ -30,7 +30,8 @@ def main():
     env = {**os.environ, 'HOME': str(root / 'home'),
            'XDG_CONFIG_HOME': str(root / 'config'),
            'XDG_DATA_HOME': str(root / 'data'),
-           'XDG_CACHE_HOME': str(root / 'cache')}
+           'XDG_CACHE_HOME': str(root / 'cache'),
+           'RUWAC_STATE_FILE': str(root / 'state.json')}
     for key in ['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME']:
         Path(env[key]).mkdir(mode=0o700)
     receiver = Path(__file__).resolve().parent.parent / 'fixtures/receiver.py'
@@ -39,8 +40,8 @@ def main():
     def argv(name):
         return [sys.executable, str(receiver), str(root / name)]
 
-    def record(name):
-        checks.append({'id': name, 'status': 'PASS'})
+    def record(name, **observations):
+        checks.append({'id': name, 'status': 'PASS', 'observations': observations})
         print(name, 'PASS', flush=True)
 
     with (root / 'daemon.log').open('w') as log:
@@ -66,7 +67,8 @@ def main():
                 assert next(w for w in one.call('window.list', {'session': sid}) if w['id'] == window_a)['active_pane'] == pane_b
                 assert next(w for w in two.call('window.list', {'session': sid}) if w['id'] == window_a)['active_pane'] == pane_a
                 assert next(w for w in admin.call('window.list', {'session': sid}) if w['id'] == window_a)['active_pane'] == pane_b
-                record('FOCUS-PANE-INPUT-AND-PROJECTIONS')
+                record('FOCUS-PANE-INPUT-AND-PROJECTIONS', pane_a_hex=(root / 'a.bin').read_bytes().hex(),
+                       pane_b_hex=(root / 'b.bin').read_bytes().hex(), local_projections=True)
 
                 window_b = admin.call('window.create', {'session': sid, 'argv': argv('window-b.bin')})
                 window_c = admin.call('window.create', {'session': sid, 'argv': argv('window-c.bin')})
@@ -80,7 +82,8 @@ def main():
                 assert two.call('client.render', {})['window'] == window_c['window']
                 assert one.call('window.cycle', {'session': sid})['selected'] == window_b['window']
                 assert two.call('window.cycle', {'session': sid, 'previous': True})['selected'] == window_b['window']
-                record('FOCUS-WINDOW-CYCLE-PREVIOUS')
+                record('FOCUS-WINDOW-CYCLE-PREVIOUS', independent_window_selection=True,
+                       previous_and_both_cycle_directions=True)
 
                 for client in [one, two]:
                     client.call('window.select', {'window': window_a})
@@ -92,7 +95,8 @@ def main():
                 panes = {p['id']: p for p in admin.call('pane.list', {'session': sid})}
                 # The vertical split reserves one column for its divider.
                 assert panes[pane_a]['cols'] == 49 and panes[pane_b]['cols'] == 100
-                record('FOCUS-IMPLICIT-SPLIT-TARGET')
+                record('FOCUS-IMPLICIT-SPLIT-TARGET', selected_initiating_pane=True,
+                       unaffected_columns=panes[pane_b]['cols'], split_columns=panes[pane_a]['cols'])
 
                 one.call('pane.select', {'pane': pane_a})
                 one.call('pane.layout', {'window': window_a, 'zoom': True})
@@ -104,7 +108,9 @@ def main():
                 two.call('client.resize', {'rows': 20, 'cols': 90})
                 panes = {p['id']: p for p in admin.call('pane.list', {'session': sid})}
                 assert all((panes[p]['rows'], panes[p]['cols']) == (20, 90) for p in [pane_a, pane_b])
-                record('FOCUS-ZOOM-AND-MINIMUM-PTY-SIZING')
+                record('FOCUS-ZOOM-AND-MINIMUM-PTY-SIZING', zoom_is_local=True,
+                       pane_a_size=[panes[pane_a]['rows'], panes[pane_a]['cols']],
+                       pane_b_size=[panes[pane_b]['rows'], panes[pane_b]['cols']])
 
                 admin.call('pane.close', {'pane': pane_a})
                 assert one.call('client.render', {})['active_pane'] == pane_b
@@ -117,7 +123,8 @@ def main():
                 assert one.call('client.render', {})['window'] == window_a
                 assert two.call('client.render', {})['window'] == window_c['window']
                 assert one.call('window.previous', {'session': sid})['selected'] == window_c['window']
-                record('FOCUS-CLOSED-TARGET-REPAIR')
+                record('FOCUS-CLOSED-TARGET-REPAIR', stale_pane_error=stale['code'],
+                       closed_window_repairs_only_affected_client=True)
 
                 # A typed idempotency key is scoped to a client's UI selections.
                 key = 'generated-independent-selection'
@@ -125,8 +132,10 @@ def main():
                 two.call('window.select', {'window': window_c['window']}, key=key)
                 assert one.call('client.render', {})['window'] == window_a
                 assert two.call('client.render', {})['window'] == window_c['window']
-                one.call('window.select', {'window': window_c['window']}, key=key, error='IDEMPOTENCY_CONFLICT')
-                record('FOCUS-IDEMPOTENCY-SCOPES')
+                conflict = one.call('window.select', {'window': window_c['window']}, key=key,
+                                    error='IDEMPOTENCY_CONFLICT')
+                record('FOCUS-IDEMPOTENCY-SCOPES', same_key_independent_between_clients=True,
+                       changed_replay_error=conflict['code'])
 
                 # Shared mutations retain global deduplication across clients.
                 creation = {'session': sid, 'argv': argv('idempotent-window.bin')}
@@ -134,22 +143,25 @@ def main():
                 second = two.call('window.create', creation, key='generated-shared-create')
                 assert first == second
                 windows = admin.call('window.list', {'session': sid})
-                assert sum(w['id'] == first['window'] for w in windows) == 1
+                created_count = sum(w['id'] == first['window'] for w in windows)
+                assert created_count == 1
                 assert one.call('client.render', {})['window'] == first['window']
                 assert two.call('client.render', {})['window'] == window_c['window']
-                two.call('window.create', {**creation, 'name': 'different'},
-                         key='generated-shared-create', error='IDEMPOTENCY_CONFLICT')
+                conflict = two.call('window.create', {**creation, 'name': 'different'},
+                                    key='generated-shared-create', error='IDEMPOTENCY_CONFLICT')
                 one.call('window.select', {'window': window_a})
                 two.call('window.select', {'window': window_c['window']})
-                record('FOCUS-SHARED-CREATION-IDEMPOTENCY')
+                record('FOCUS-SHARED-CREATION-IDEMPOTENCY', created_window_count=created_count,
+                       changed_shared_replay_error=conflict['code'])
 
                 foreign = admin.call('session.create', {'name': 'Generated other session', 'argv': argv('foreign.bin')})
-                one.call('client.input', {'pane': foreign['pane'], 'kind': 'keyboard', 'text': 'WRONG'}, error='TARGET_SESSION')
+                refused = one.call('client.input', {'pane': foreign['pane'], 'kind': 'keyboard',
+                                    'text': 'WRONG'}, error='TARGET_SESSION')
                 assert one.call('client.render', {})['session'] == sid
-                record('FOCUS-FOREIGN-SESSION-REFUSED')
+                record('FOCUS-FOREIGN-SESSION-REFUSED', error=refused['code'], retained_local_session=True)
 
                 one.call('session.detach', {})
-                one.call('client.render', {}, error='NOT_ATTACHED')
+                detached = one.call('client.render', {}, error='NOT_ATTACHED')
                 one.call('session.attach', {'session': sid, 'rows': 30, 'cols': 100})
                 assert one.call('client.render', {})['window'] == window_c['window']
                 assert two.call('client.render', {})['window'] == window_c['window']
@@ -158,7 +170,9 @@ def main():
                 assert two.call('client.render', {})['window'] == window_c['window']
                 capabilities = admin.call('capabilities', {})
                 assert capabilities['independent_client_focus'] and not capabilities['shared_focus']
-                record('FOCUS-REATTACH-CANONICAL-SEED')
+                record('FOCUS-REATTACH-CANONICAL-SEED', detached_error=detached['code'],
+                       canonical_seed=True, independent_focus=capabilities['independent_client_focus'],
+                       shared_focus=capabilities['shared_focus'])
 
                 # Exercise actual TUI prefix dispatch and refreshed input targets.
                 tui_session = admin.call('session.create', {'name': 'Generated TUI focus', 'argv': argv('tui-a.bin')})
@@ -200,7 +214,9 @@ def main():
                     os.write(terminals[1][1], b'SECOND_TUI')
                     eventually(lambda: (root / 'tui-a.bin').read_bytes() == b'SECOND_TUI', 10)
                     assert (root / 'tui-b.bin').read_bytes() == b'FIRST_TUI'
-                    record('FOCUS-TWO-REAL-TUI-PREFIX-AND-INPUT')
+                    record('FOCUS-TWO-REAL-TUI-PREFIX-AND-INPUT',
+                           original_pane_hex=(root / 'tui-a.bin').read_bytes().hex(),
+                           switched_pane_hex=(root / 'tui-b.bin').read_bytes().hex())
                 finally:
                     for process, fd in reversed(terminals):
                         if process.poll() is None:
@@ -215,6 +231,7 @@ def main():
                       'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
                       'version': subprocess.check_output([str(binary), '--version'], text=True).strip()}
             (root / 'acceptance.json').write_text(json.dumps(report, indent=2) + '\n')
+            (args.evidence / 'focus-cases.json').write_text(json.dumps(checks, indent=2) + '\n')
             print('Evidence', root)
         finally:
             daemon.terminate()

@@ -104,7 +104,7 @@ class PublicationGate(unittest.TestCase):
 
     def record_terminal_persistence(self):
         specification = json.loads((ROOT/'engineering/policy.json').read_text())
-        checks = {name: specification['checks'][name] for name in ('pty', 'recovery')}
+        checks = {name: specification['checks'][name] for name in ('pty', 'recovery', 'focus')}
         for check in checks.values():
             self.assertEqual(check['release_gate'], 'terminal-pty')
             self.assertEqual(check['release_profile'], 'headless')

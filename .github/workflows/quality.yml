@@ -238,8 +238,9 @@ jobs:
           python3 -B engineering/verify.py run terminal-persistence \
             --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$evidence" || result=$?
           reports=()
-          for file in results.json pty.log recovery.log history.log \
-                      fixtures/pty/pty-cases.json fixtures/recovery/recovery-cases.json; do
+          for file in results.json pty.log recovery.log focus.log history.log \
+                      fixtures/pty/pty-cases.json fixtures/recovery/recovery-cases.json \
+                      fixtures/focus/focus-cases.json; do
             if [ -f "$evidence/$file" ]; then reports+=("$file"); fi
           done
           if [ "${#reports[@]}" -gt 0 ]; then

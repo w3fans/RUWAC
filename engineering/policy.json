@@ -90,7 +90,83 @@
         "--evidence",
         "{evidence}"
       ],
-      "seconds": 120
+      "seconds": 120,
+      "release_gate": "terminal-pty",
+      "release_profile": "headless",
+      "case_evidence": "focus-cases.json",
+      "required_cases": {
+        "FOCUS-PANE-INPUT-AND-PROJECTIONS": {
+          "observations": {
+            "pane_a_hex": "54574f",
+            "pane_b_hex": "4f4e45",
+            "local_projections": true
+          }
+        },
+        "FOCUS-WINDOW-CYCLE-PREVIOUS": {
+          "observations": {
+            "independent_window_selection": true,
+            "previous_and_both_cycle_directions": true
+          }
+        },
+        "FOCUS-IMPLICIT-SPLIT-TARGET": {
+          "observations": {
+            "selected_initiating_pane": true,
+            "unaffected_columns": 100,
+            "split_columns": 49
+          }
+        },
+        "FOCUS-ZOOM-AND-MINIMUM-PTY-SIZING": {
+          "observations": {
+            "zoom_is_local": true,
+            "pane_a_size": [
+              20,
+              90
+            ],
+            "pane_b_size": [
+              20,
+              90
+            ]
+          }
+        },
+        "FOCUS-CLOSED-TARGET-REPAIR": {
+          "observations": {
+            "stale_pane_error": "STALE_ID",
+            "closed_window_repairs_only_affected_client": true
+          }
+        },
+        "FOCUS-IDEMPOTENCY-SCOPES": {
+          "observations": {
+            "same_key_independent_between_clients": true,
+            "changed_replay_error": "IDEMPOTENCY_CONFLICT"
+          }
+        },
+        "FOCUS-SHARED-CREATION-IDEMPOTENCY": {
+          "observations": {
+            "created_window_count": 1,
+            "changed_shared_replay_error": "IDEMPOTENCY_CONFLICT"
+          }
+        },
+        "FOCUS-FOREIGN-SESSION-REFUSED": {
+          "observations": {
+            "error": "TARGET_SESSION",
+            "retained_local_session": true
+          }
+        },
+        "FOCUS-REATTACH-CANONICAL-SEED": {
+          "observations": {
+            "detached_error": "NOT_ATTACHED",
+            "canonical_seed": true,
+            "independent_focus": true,
+            "shared_focus": false
+          }
+        },
+        "FOCUS-TWO-REAL-TUI-PREFIX-AND-INPUT": {
+          "observations": {
+            "original_pane_hex": "5345434f4e445f545549",
+            "switched_pane_hex": "46495253545f545549"
+          }
+        }
+      }
     },
     "screen": {
       "argv": [
@@ -893,6 +969,7 @@
     "terminal-persistence": [
       "pty",
       "recovery",
+      "focus",
       "history"
     ]
   },
@@ -950,6 +1027,18 @@
         "ruwac/tests/integration/client_focus.py",
         "ruwac/tests/integration/client_size_controller.py",
         "ruwac/tests/integration/tab_stability.py"
+      ],
+      "required_testcases": [
+        "FOCUS-PANE-INPUT-AND-PROJECTIONS",
+        "FOCUS-WINDOW-CYCLE-PREVIOUS",
+        "FOCUS-IMPLICIT-SPLIT-TARGET",
+        "FOCUS-ZOOM-AND-MINIMUM-PTY-SIZING",
+        "FOCUS-CLOSED-TARGET-REPAIR",
+        "FOCUS-IDEMPOTENCY-SCOPES",
+        "FOCUS-SHARED-CREATION-IDEMPOTENCY",
+        "FOCUS-FOREIGN-SESSION-REFUSED",
+        "FOCUS-REATTACH-CANONICAL-SEED",
+        "FOCUS-TWO-REAL-TUI-PREFIX-AND-INPUT"
       ],
       "status": "fixture",
       "limitations": "Native hardware acceptance is separate.",
