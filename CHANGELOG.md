@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.6.16 — 2026-12-12 — Stable source release
+
+- Corrected nested middle-click paste when the current Wayland PRIMARY owner responds slowly. An acknowledged request waits for the current selection and delivers no text if the read fails.
+- Added a required native Wayland regression with exact clipboard byte verification and an independent inactive terminal.
+
 ## v0.6.15 — 2026-12-11 — Stable source release
 
 - Fix text selection in nested RUWAC terminals running Kimi. Mouse clicks and wheel input still reach the agent.
