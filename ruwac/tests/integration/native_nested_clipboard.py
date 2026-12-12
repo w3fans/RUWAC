@@ -142,7 +142,13 @@ def locate(text, view=0):
 def pointer_to(col,row,view=0):
  info=command('inspect',view=view);assert info['active'];ox,oy=info['area_origin'];cw,ch=info['cell_metrics']
  seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(-10000.,-10000.)));time.sleep(.03)
- seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(ox+(col+.5)*cw,oy+(row+.5)*ch)));time.sleep(.08)
+ dx,dy=ox+(col+.5)*cw,oy+(row+.5)*ch
+ # Use the same small pointer motions as the native word-selection fixture.
+ steps=12 if a.cross_ssh_primary else 1
+ for _ in range(steps):
+  seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(dx/steps,dy/steps)))
+  time.sleep(.015)
+ time.sleep(.08)
  return cw
 def drag(text,shift=False,view=0):
  row,col=locate(text,view=view);cw=pointer_to(col,row,view=view)
