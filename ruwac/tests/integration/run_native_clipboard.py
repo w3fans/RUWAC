@@ -29,7 +29,10 @@ def run_fixtures(args, evidence, env):
     identities = [
         ('ssh', 'ssh_image_paste.py', ['--driver', str(args.driver), '--launch-context', 'ssh', '--controls-attach']),
         ('control-keys', 'native_control_keys.py', []),
+        ('ssh-keys-direct', 'native_control_keys.py', ['--transport', 'direct-ssh']),
+        ('ssh-keys-nested', 'native_control_keys.py', ['--transport', 'nested-ssh']),
         ('nested-primary', 'native_nested_clipboard.py', ['--delayed-primary-only']),
+        ('cross-ssh-primary', 'native_nested_clipboard.py', ['--cross-ssh-primary']),
     ]
     identities.extend(
         (f'{agent}-{mode}', 'native_local_ctrl_v.py',
@@ -59,7 +62,7 @@ def run_fixtures(args, evidence, env):
             # Each agent run checks these, while one run supplies the
             # ordinary terminal and explicit text contract evidence.
             if (
-                name in ('ssh', 'control-keys', 'nested-primary', 'codex-direct')
+                name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'codex-direct')
                 or case['id'].startswith(('LOCAL-PNG-', 'CONTROLS-PNG-'))
                 or case['id'] == 'NATIVE-CONFIGURED-PASTE'
             ):

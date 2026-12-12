@@ -9,20 +9,26 @@ by another Wayland client, and that an unsolicited OSC 52 write does not.
 release; its OSC 52 CLIPBOARD result is then recorded, not asserted.
 """
 import argparse,json,os,shlex,subprocess,sys,tempfile,time
+from contextlib import ExitStack
 from pathlib import Path
 import gi
 gi.require_version('Gdk','4.0');gi.require_version('Gtk','4.0')
 from gi.repository import Gdk,Gio,GLib,Gtk
 Gtk.init()
 from spike import Client,eventually
+from remote_audio_forward import start_fixture_sshd
 p=argparse.ArgumentParser()
 for name in ['binary','gui','evidence']:p.add_argument('--'+name,type=Path,required=True)
 p.add_argument('--delayed-primary', action='store_true',
                help='Verify delayed desktop PRIMARY with a supporting outer engine')
 p.add_argument('--delayed-primary-only', action='store_true',
                help='Run only the delayed desktop PRIMARY regression')
+p.add_argument('--cross-ssh-primary', action='store_true',
+               help='Select shell output in an SSH-attached RUWAC and paste PRIMARY into an independent SSH terminal')
 p.add_argument('--inner-binary',type=Path);p.add_argument('--outer-binary',type=Path);p.add_argument('--baseline',action='store_true')
 a=p.parse_args();assert os.environ.get('WAYLAND_DISPLAY')=='ruwac-test'
+if a.cross_ssh_primary and (a.delayed_primary or a.delayed_primary_only or a.baseline):
+ p.error('--cross-ssh-primary is a separate acceptance scenario')
 inner_binary=a.inner_binary or a.binary;outer_binary=a.outer_binary or a.binary;legacy_inner=a.inner_binary is not None
 r=Path(tempfile.mkdtemp(prefix='nested-clipboard-',dir=a.evidence));r.chmod(0o700)
 env={**os.environ,'GTK_A11Y':'none','GSETTINGS_BACKEND':'memory','SHELL':'/bin/bash','TERM':'xterm-256color'}
@@ -76,7 +82,7 @@ def chord(code,shift=False):
  key(code,True);key(code,False)
  if shift:key(42,False)
  key(29,False);time.sleep(.3)
-def clipboard_text(primary=False):
+def clipboard_text(primary=False, view=0):
  """The desktop selection as another native client reads it."""
  results=[];reader=Gtk.Window();reader.set_default_size(200,100);reader.present()
  def focused():
@@ -92,7 +98,7 @@ def clipboard_text(primary=False):
  try:eventually(value,8);return results[0]
  finally:
   reader.close();pump()
-  eventually(lambda:command('inspect')['active'],8);command('focus-view',view=0);time.sleep(.2)
+  eventually(lambda:command('inspect',view=view)['active'],8);command('focus-view',view=view);time.sleep(.2)
 def set_clipboard(text):
  """Another native client owns CLIPBOARD with `text` (a real input serial is required)."""
  reader=Gtk.Window();reader.set_default_size(200,100);reader.present()
@@ -104,22 +110,22 @@ def set_clipboard(text):
   pump();time.sleep(.02)
  reader.close();pump()
  eventually(lambda:command('inspect')['active'],8);command('focus-view',view=0);time.sleep(.2)
-def screen_lines():
- cells=command('history-viewport',view=0).get('cells')or[]
+def screen_lines(view=0):
+ cells=command('history-viewport',view=view).get('cells')or[]
  return[''.join(c[0]for c in line if c[1]!=True)for line in cells]
-def locate(text):
+def locate(text, view=0):
  def found():
-  for row,line in enumerate(screen_lines()):
+  for row,line in enumerate(screen_lines(view)):
    col=line.find(text)
    if col>=0:return(row,col)
  return eventually(found,12)
-def pointer_to(col,row):
- info=command('inspect',view=0);assert info['active'];ox,oy=info['area_origin'];cw,ch=info['cell_metrics']
+def pointer_to(col,row,view=0):
+ info=command('inspect',view=view);assert info['active'];ox,oy=info['area_origin'];cw,ch=info['cell_metrics']
  seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(-10000.,-10000.)));time.sleep(.03)
  seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(ox+(col+.5)*cw,oy+(row+.5)*ch)));time.sleep(.08)
  return cw
-def drag(text,shift=False):
- row,col=locate(text);cw=pointer_to(col,row)
+def drag(text,shift=False,view=0):
+ row,col=locate(text,view=view);cw=pointer_to(col,row,view=view)
  if shift:key(42,True)
  seat('NotifyPointerButton',GLib.Variant('(ib)',(272,True)));time.sleep(.08)
  steps=len(text)-1
@@ -132,26 +138,110 @@ def click(text):
  row,col=locate(text);pointer_to(col,row)
  seat('NotifyPointerButton',GLib.Variant('(ib)',(272,True)));time.sleep(.08)
  seat('NotifyPointerButton',GLib.Variant('(ib)',(272,False)));time.sleep(.8)
+def ssh_terminal(root, cleanup, argv):
+ user, port, identity, known, _ = start_fixture_sshd(env, root, cleanup, permit_tty=True)
+ route = ['ssh', '-tt', '-F', '/dev/null', '-p', str(port), '-i', str(identity),
+          '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes',
+          '-o', f'UserKnownHostsFile={known}', '--', f'{user}@127.0.0.1', shlex.join(argv)]
+ return route, port, known.read_bytes().split()[-1]
 checks=[];failures=[];observed={};cases=[]
 def check(name,ok,detail):
  observed[name]=detail
  if ok:checks.append(name)
  else:failures.append(name)
+cleanup=ExitStack()
 try:
  seat_path=bus.call_sync(service,'/org/gnome/Mutter/RemoteDesktop',service,'CreateSession',None,None,Gio.DBusCallFlags.NONE,5000,None).unpack()[0];seat('Start');seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(1.,1.)));key(194,True);key(194,False)
  start([inner_binary,'--socket',inner,'serve'],'inner-daemon');eventually(inner.exists)
  inner_ids=rpc(inner,'session.create',{'name':'inner','argv':['/bin/bash','--rcfile',str(r/'rc'),'-i']})
  start([outer_binary,'--socket',outer,'serve'],'outer-daemon');eventually(outer.exists)
- outer_ids=rpc(outer,'session.create',{'name':'outer','argv':[str(a.binary),'--socket',str(inner),'-r','inner']})
- app=start([a.gui,'--new-instance','--socket',outer,'--session',outer_ids['session'],'--fixture-dir',r],'GUI')
- eventually(lambda:command('inspect')['tabs']==1,15);command('focus-view',view=0)
+ inner_client = [str(a.binary), '--socket', str(inner), '-r', 'inner']
+ if a.cross_ssh_primary:
+  inner_client, source_port, source_host_key = ssh_terminal(r, cleanup, inner_client)
+ outer_ids = rpc(outer, 'session.create', {'name': 'outer', 'argv': inner_client})
+ tabs = ['--session', outer_ids['session']]
+ if a.cross_ssh_primary:
+  received_ssh = r / 'ssh-primary-receiver.bin'
+  receiver = Path(__file__).resolve().parents[1] / 'fixtures' / 'receiver.py'
+  receiver_root = r / 'receiver-ssh'
+  receiver_root.mkdir(mode=0o700)
+  receiver_route, receiver_port, receiver_host_key = ssh_terminal(
+      receiver_root, cleanup, [sys.executable, str(receiver), str(received_ssh)])
+  distinct = source_port != receiver_port and source_host_key != receiver_host_key
+  assert distinct
+  other = rpc(outer, 'session.create', {'name': 'Independent SSH receiver', 'argv': receiver_route})
+  rpc(outer, 'pane.wait', {'pane': other['pane'], 'contains': 'RUWAC_RECEIVER_READY', 'timeout_ms': 5000})
+  tabs.extend(['--session', other['session']])
+  shell = ['/bin/bash', '--rcfile', str(r / 'rc'), '-i']
+  shell_routes = (
+      ('LOCAL', shell, 'PRIMARY_local_ls_output'),
+      ('DIRECT-SSH', [*receiver_route[:-1], shlex.join(shell)], 'PRIMARY_direct_ssh_ls_output'),
+  )
+  shell_targets = []
+  for route, argv, marker in shell_routes:
+   target = rpc(outer, 'session.create', {'name': f'{route} shell selection', 'argv': argv})
+   shell_targets.append((route, target['pane'], marker))
+   tabs.extend(['--session', target['session']])
+ app=start([a.gui,'--new-instance','--socket',outer,*tabs,'--fixture-dir',r],'GUI')
+ eventually(lambda:command('inspect')['tabs']==len(tabs)//2,15)
+ if a.cross_ssh_primary:
+  command('tab-select', tab=0)
+ command('focus-view',view=0)
  # Pointer coordinates are relative to the window; align its origin to the owned display.
  command('chrome', maximized=True)
  eventually(lambda: command('chrome')['maximized'], 8)
  command('focus-view', view=0)
  display=Gdk.Display.get_default();assert display is not None
  observed['inner_engine']=subprocess.run([str(inner_binary),'--version'],capture_output=True,text=True).stdout.strip()
- if not a.delayed_primary_only:
+ if a.cross_ssh_primary:
+  expected_text = 'PRIMARY_cross_endpoint_ls_output'
+  generated = r / 'listed-directory'
+  generated.mkdir(mode=0o700)
+  (generated / expected_text).touch()
+  rpc(inner, 'pane.sendText', {'pane': inner_ids['pane'],
+      'text': 'clear; ls -1 -- ' + shlex.quote(str(generated)) + '\r'})
+  drag(expected_text)
+  independent_text = clipboard_text(primary=True)
+  source_screen = rpc(inner, 'pane.capture', {'pane': inner_ids['pane']})['text']
+  rpc(outer, 'buffer.set', {'session': other['session'], 'text': 'Stale independent Screen buffer'})
+  command('tab-select', tab=1)
+  command('focus-view', view=1)
+  eventually(lambda: command('inspect', view=1)['target'] == other['pane'])
+  pointer_to(2, 2, view=1)
+  seat('NotifyPointerButton', GLib.Variant('(ib)', (274, True)))
+  time.sleep(.08)
+  seat('NotifyPointerButton', GLib.Variant('(ib)', (274, False)))
+  eventually(lambda: received_ssh.stat().st_size, 5)
+  time.sleep(.15)
+  actual = received_ssh.read_bytes()
+  expected = expected_text.encode()
+  source_unchanged = rpc(inner, 'pane.capture', {'pane': inner_ids['pane']})['text'] == source_screen
+  observations = {'selection_route': 'mutter-unmodified-drag', 'paste_route': 'mutter-middle-click',
+                  'independent_ssh_endpoints': distinct, 'source_unchanged': source_unchanged,
+                  'desktop_primary_hex': (independent_text or '').encode().hex(),
+                  'received_hex': actual.hex(), 'expected_hex': expected.hex()}
+  passed = independent_text == expected_text and actual == expected and source_unchanged
+  case = 'NATIVE-PRIMARY-CROSS-SSH'
+  cases.append({'id': case, 'status': 'PASS' if passed else 'FAIL', 'observations': observations})
+  check(case, passed, observations)
+  for view, (route, pane, marker) in enumerate(shell_targets, start=2):
+   listed = generated / f'case-{view}'
+   listed.mkdir(mode=0o700)
+   (listed / marker).touch()
+   command('tab-select', tab=view)
+   command('focus-view', view=view)
+   eventually(lambda: command('inspect', view=view)['target'] == pane)
+   rpc(outer, 'pane.wait', {'pane': pane, 'contains': '$', 'timeout_ms': 5000})
+   rpc(outer, 'pane.sendText', {'pane': pane, 'text': 'clear; ls -1 -- ' + shlex.quote(str(listed)) + '\r'})
+   drag(marker, view=view)
+   independent_text = clipboard_text(primary=True, view=view)
+   observations = {'selection_route': 'mutter-unmodified-drag', 'command': 'ls',
+                   'desktop_primary_hex': (independent_text or '').encode().hex()}
+   case = f'NATIVE-{route}-SHELL-PRIMARY-SELECTION'
+   passed = independent_text == marker
+   cases.append({'id': case, 'status': 'PASS' if passed else 'FAIL', 'observations': observations})
+   check(case, passed, observations)
+ elif not a.delayed_primary_only:
   rpc(inner,'pane.sendText',{'pane':inner_ids['pane'],'text':'clear; echo NESTCOPY_alpha_beta; echo SHIFTCOPY_delta_eps\r'})
   locate('SHIFTCOPY_delta_eps')
 
@@ -300,4 +390,5 @@ finally:
   if q.poll()is None:q.terminate()
   try:q.wait(timeout=5)
   except subprocess.TimeoutExpired:q.kill();q.wait()
+ cleanup.close()
  sockets.cleanup()

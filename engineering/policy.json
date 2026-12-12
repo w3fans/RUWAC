@@ -311,7 +311,7 @@
         "--evidence",
         "{evidence}"
       ],
-      "seconds": 135,
+      "seconds": 195,
       "release_gate": "png-attachment",
       "case_evidence": "native-cases.json",
       "required_cases": {
@@ -602,6 +602,63 @@
             ]
           ]
         },
+        "NATIVE-DIRECT-SSH-CONTROL-KEYS": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "ctrl_s": "13",
+            "ctrl_x": "18",
+            "ctrl_x_ctrl_s": "1813",
+            "ctrl_x_enter": "180d",
+            "ctrl_x_ctrl_e": "1805",
+            "decoy_bytes": 0,
+            "output_after_shortcuts": true
+          }
+        },
+        "NATIVE-NESTED-SSH-CONTROL-KEYS": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "ctrl_s": "13",
+            "ctrl_x": "18",
+            "ctrl_x_ctrl_s": "1813",
+            "ctrl_x_enter": "180d",
+            "ctrl_x_ctrl_e": "1805",
+            "decoy_bytes": 0,
+            "output_after_shortcuts": true
+          }
+        },
+        "NATIVE-PRIMARY-CROSS-SSH": {
+          "observations": {
+            "selection_route": "mutter-unmodified-drag",
+            "paste_route": "mutter-middle-click",
+            "independent_ssh_endpoints": true,
+            "expected_hex": "5052494d4152595f63726f73735f656e64706f696e745f6c735f6f7574707574",
+            "source_unchanged": true
+          },
+          "matching_observations": [
+            [
+              "desktop_primary_hex",
+              "expected_hex"
+            ],
+            [
+              "received_hex",
+              "expected_hex"
+            ]
+          ]
+        },
+        "NATIVE-LOCAL-SHELL-PRIMARY-SELECTION": {
+          "observations": {
+            "selection_route": "mutter-unmodified-drag",
+            "command": "ls",
+            "desktop_primary_hex": "5052494d4152595f6c6f63616c5f6c735f6f7574707574"
+          }
+        },
+        "NATIVE-DIRECT-SSH-SHELL-PRIMARY-SELECTION": {
+          "observations": {
+            "selection_route": "mutter-unmodified-drag",
+            "command": "ls",
+            "desktop_primary_hex": "5052494d4152595f6469726563745f7373685f6c735f6f7574707574"
+          }
+        },
         "NATIVE-ORDINARY-CTRL-LETTERS": {
           "observations": {
             "keyboard_route": "mutter",
@@ -823,7 +880,7 @@
     },
     {
       "id": "RW-005",
-      "behavior": "Clipboard text, selection and image attachment use bounded, explicitly authorized transfers. A nested middle-click waits for the current desktop PRIMARY when the outer RUWAC terminal acknowledges the request, even when the owner responds slowly.",
+      "behavior": "Clipboard text, selection and image attachment use bounded, explicitly authorized transfers. A nested middle-click waits for the current desktop PRIMARY when the outer RUWAC terminal acknowledges the request, even when the owner responds slowly. Released selections preserve the exact text in desktop PRIMARY. Copy-on-select and the existing explicit copy bindings publish to CLIPBOARD according to the owner settings. A middle-click pastes the current PRIMARY between independent desktop applications and local, direct SSH and nested RUWAC terminals, including across two SSH endpoints.",
       "platforms": [
         "Linux engine",
         "Fedora desktop"
@@ -832,7 +889,12 @@
         "paste",
         "native-paste"
       ],
-      "required_testcases": ["NATIVE-NESTED-PRIMARY-DELAYED"],
+      "required_testcases": [
+        "NATIVE-NESTED-PRIMARY-DELAYED",
+        "NATIVE-PRIMARY-CROSS-SSH",
+        "NATIVE-LOCAL-SHELL-PRIMARY-SELECTION",
+        "NATIVE-DIRECT-SSH-SHELL-PRIMARY-SELECTION"
+      ],
       "references": [
         "ruwac/tests/integration/terminal_clipboard.py",
         "ruwac/tests/integration/terminal_desktop_clipboard.py",
@@ -840,7 +902,7 @@
         "ruwac/tests/integration/primary_wayland.py"
       ],
       "status": "partial",
-      "limitations": "The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. Older outer terminals retain the legacy Screen buffer fallback. Other PRIMARY and OSC 52 ownership cases and RDP interoperability still need individually named gates.",
+      "limitations": "The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. Older outer terminals retain the legacy Screen buffer fallback. Other PRIMARY and OSC 52 ownership cases and RDP interoperability still need individually named gates. The named cross-SSH case verifies a nested unmodified drag, an independent desktop PRIMARY read, and a native middle-click into a different strictly authenticated direct SSH endpoint. Local and direct SSH shell cases also verify unmodified selection of ordinary ls output. Remaining middle-click directions need focused qualification. Physical three-finger tap remains owner acceptance.",
       "related_features": ["RW-016", "RW-017", "RW-018", "RW-019"],
       "name": "Clipboard selection and transfer ownership",
       "components": [
@@ -848,11 +910,12 @@
         "ruwac/desktop/src/terminal_primary.rs"
       ],
       "failure_behavior": "Revoke clipboard reads on owner or focus changes. Keep PRIMARY and explicit desktop clipboard paste as distinct actions. An acknowledged PRIMARY request that times out sends no bytes.",
-      "historical_evidence": "v0.6.12 published reconciliation records nested selection, PRIMARY and image staging. v0.6.14 terminal-clipboard, primary-bridge and png-attachment gates passed."
+      "historical_evidence": "v0.6.12 published reconciliation records nested selection, PRIMARY and image staging. v0.6.14 terminal-clipboard, primary-bridge and png-attachment gates passed.",
+      "decision_reference": "[Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D01, D02, D03."
     },
     {
       "id": "RW-006",
-      "behavior": "Mouse, scrollback and selection preserve application reporting and long-history text. In nested RUWAC, dragging over Codex, Claude Code or Kimi output selects the text and offers it to PRIMARY. Plain clicks and wheel input still reach the mouse-reporting agent.",
+      "behavior": "Mouse, scrollback and selection preserve application reporting and long-history text. In nested RUWAC, dragging over Codex, Claude Code or Kimi output selects the text and offers it to PRIMARY. Plain clicks and wheel input still reach the mouse-reporting agent. Ordinary shell output is selectable with an unmodified left-button drag in a local terminal, direct SSH or nested remote RUWAC. Shift+drag may override an agent actively handling mouse input. Selection extends while scrolling earlier wrapped or multiline Unicode output and finishes when released at the edge. Double-click selects a word.",
       "platforms": [
         "Linux engine",
         "Fedora desktop"
@@ -864,17 +927,22 @@
       "references": [
         "ruwac/tests/integration/nested_mouse.py",
         "ruwac/tests/integration/terminal_styles_apps.py",
-        "ruwac/tests/integration/screen_copy.py"
+        "ruwac/tests/integration/screen_copy.py",
+        "ruwac/tests/integration/native_word_selection.py",
+        "ruwac/tests/integration/native_nested_clipboard.py",
+        "ruwac/tests/integration/native_program_selection.py",
+        "ruwac/tests/integration/native_wrapped_link_copy.py"
       ],
       "status": "fixture",
-      "limitations": "Physical edge drag and touchpad pending.",
+      "limitations": "Physical edge drag and touchpad pending. Existing native word selection, nested drag and history fixtures cover generated input. Actual agent selection in all provider and SSH combinations and wheel selection spanning wrapped Unicode output need focused qualification.",
       "name": "Mouse reporting, selection and scrollback",
       "components": [
         "ruwac/desktop/src/view.rs",
         "ruwac/desktop/src/terminal_history.rs"
       ],
       "failure_behavior": "Preserve application mouse events, selection modifiers, scrollback bounds and release after a drag exits the viewport.",
-      "historical_evidence": "Signed v0.6.13 desktop retained both colors across 38 scrollback rows and reached 67 visual rows by outside-edge drag on isolated Mutter. See the acceptance status record."
+      "historical_evidence": "Signed v0.6.13 desktop retained both colors across 38 scrollback rows and reached 67 visual rows by outside-edge drag on isolated Mutter. See the acceptance status record.",
+      "decision_reference": "[Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D01, D04, D05, D06."
     },
     {
       "id": "RW-007",
@@ -1092,7 +1160,7 @@
     {
       "id": "RW-016",
       "name": "Local agent screenshot attachment",
-      "behavior": "In a ready local Codex or Claude Code pane, Ctrl+V with a PNG-only desktop clipboard attaches that exact PNG in the selected draft through the guarded local or nested RUWAC route. Delivery never submits the draft. The Controls PNG action uses the same guarded attachment route in a direct or nested local Codex or Claude Code pane.",
+      "behavior": "In a ready local Codex or Claude Code pane, Ctrl+V with a PNG-only desktop clipboard attaches that exact PNG in the selected draft through the guarded local or nested RUWAC route. Delivery never submits the draft. The Controls PNG action uses the same guarded attachment route in a direct or nested local Codex or Claude Code pane. An eligible Kimi Code draft with an image-capable model uses its native clipboard image attachment. Both Ctrl+V and the explicit Controls action keep the draft unsubmitted.",
       "platforms": [
         "Fedora Linux GTK, GNOME Wayland"
       ],
@@ -1124,13 +1192,13 @@
       ],
       "historical_evidence": "v0.4.84 source predates the v0.4.85 removal in 53be3a0209c830f8ada6ec1e76cebcd9fd2b8b98. Signed Fedora v0.6.13 fails the native Ctrl+V assertion. Signed Fedora v0.6.14 passes direct and nested generated receiver coverage for Codex and Claude.",
       "failure_behavior": "Reject malformed PNGs and changed focus, ownership or destination. Preserve the active process and avoid sending Enter.",
-      "limitations": "Generated agents exercise transport and draft input. Signed-in provider and physical input require separate evidence.",
-      "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56."
+      "limitations": "Generated agents exercise transport and draft input. Signed-in provider and physical input require separate evidence. Official Kimi Code 2.10.0 consumed the exact image through native Ctrl+V in direct and nested local test sessions using an isolated image-capable model. Explicit Kimi Controls attachment and signed-in provider acceptance remain open.",
+      "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56. [Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D07, D08, D12."
     },
     {
       "id": "RW-017",
       "name": "Saved SSH screenshot delivery",
-      "behavior": "In a saved SSH terminal with a PNG-only clipboard, Ctrl+V uploads the exact PNG through the original authenticated connection and inserts one correctly quoted path into the selected pane. The Controls PNG action uses the original saved SSH upload route and can select PNG from a mixed-format clipboard.",
+      "behavior": "In a saved SSH terminal with a PNG-only clipboard, Ctrl+V uploads the exact PNG through the original authenticated connection and inserts one correctly quoted path into the selected pane. The Controls PNG action uses the original saved SSH upload route and can select PNG from a mixed-format clipboard. Direct and supported nested SSH workflows attach the screenshot to the selected Codex, Claude Code or image-capable Kimi draft. The explicit Controls action uses the exact selected remote target. Report attachment confirmation only when the agent consumes the screenshot.",
       "platforms": [
         "Fedora Linux GTK, GNOME Wayland"
       ],
@@ -1159,13 +1227,13 @@
       ],
       "historical_evidence": "v0.4.84 source predates the v0.4.85 removal. The signed Fedora v0.6.13 desktop passes native Ctrl+Shift+V and fails the required Ctrl+V upload, forwarding the literal control byte. Signed Fedora v0.6.14 passes both over authenticated OpenSSH with the exact PNG digest and quoted Unicode and space-containing path.",
       "failure_behavior": "Cancel on focus, pane, endpoint, transport or clipboard changes. Send zero bytes to a decoy pane and never send Enter.",
-      "limitations": "Saved SSH connections require their original protected transport. Generated loopback proof does not qualify external hosts or signed-in agents.",
-      "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56."
+      "limitations": "Saved SSH connections require their original protected transport. Generated loopback proof does not qualify external hosts or signed-in agents. The native saved-SSH fixture verifies exact PNG transport, pane binding and cancellation. Actual remote provider draft consumption, including a supported headless Kimi native clipboard route, still needs qualification.",
+      "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56. [Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D07, D08, D12."
     },
     {
       "id": "RW-018",
       "name": "Ordinary terminal Control keys",
-      "behavior": "An ordinary terminal application receives literal Ctrl-letter keys in its focused pane. Ctrl+V remains literal unless an eligible guarded image paste or explicit configured shortcut applies.",
+      "behavior": "An ordinary terminal application receives literal Ctrl-letter keys in its focused pane. Ctrl+V remains literal unless an eligible guarded image paste or explicit configured shortcut applies. Authenticated direct SSH and nested RUWAC deliver Ctrl+S, Ctrl+X, Ctrl+X then Ctrl+S, Ctrl+X then Enter, and Ctrl+X then Ctrl+E to the exact foreground PTY.",
       "platforms": [
         "Fedora Linux GTK, GNOME Wayland"
       ],
@@ -1184,12 +1252,14 @@
       "required_testcases": [
         "NATIVE-ORDINARY-CTRL-LETTERS",
         "NATIVE-ORDINARY-CTRL-V-PNG",
-        "NATIVE-ORDINARY-CTRL-X-CTRL-S"
+        "NATIVE-ORDINARY-CTRL-X-CTRL-S",
+        "NATIVE-DIRECT-SSH-CONTROL-KEYS",
+        "NATIVE-NESTED-SSH-CONTROL-KEYS"
       ],
       "historical_evidence": "v0.6.13 includes earlier native Control-key coverage. Signed Fedora v0.6.14 passes native Control keys and literal Ctrl+V in an ordinary PTY with a PNG-only clipboard.",
       "failure_behavior": "An ineligible image target receives the original input. Never apply the image route based solely on model-like terminal text.",
-      "limitations": "Compositor-generated input qualifies native routing, with physical keyboard layouts tracked separately.",
-      "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56."
+      "limitations": "Compositor-generated input qualifies native routing, with physical keyboard layouts tracked separately. The direct and nested OpenSSH fixtures verify the exact bytes for each Control key and sequence in the selected foreground PTY. Signed-in provider shortcuts and physical layouts remain separate.",
+      "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56. [Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D08, D09."
     },
     {
       "id": "RW-019",
@@ -1223,7 +1293,7 @@
       "historical_evidence": "Signed Fedora v0.6.14 passes explicit native Ctrl+Shift+V for text and PNG, configured paste and malformed PNG rejection.",
       "failure_behavior": "Cancel a stale transfer and reject malformed images without inserting partial data.",
       "limitations": "PRIMARY and RDP clipboard acceptance retain their existing separate contracts.",
-      "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56."
+      "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56. [Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D08."
     },
     {
       "id": "RW-020",
@@ -1256,7 +1326,8 @@
         "ruwac/desktop/src/staging.rs"
       ],
       "historical_evidence": "Clear message and Stage clipboard PNG existed in the Controls menu before v0.6.16. The restored Controls attachment path is also compared against the signed v0.6.16 build.",
-      "failure_behavior": "Display a message when no eligible terminal is selected or PNG staging fails. Acknowledgment preserves terminal history."
+      "failure_behavior": "Display a message when no eligible terminal is selected or PNG staging fails. Acknowledgment preserves terminal history.",
+      "decision_reference": "[Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D10, D11."
     }
   ],
   "performance": {
