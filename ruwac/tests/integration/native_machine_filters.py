@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Mapped sidebar capability filters; generated inventory, no connections."""
-import argparse,json,os,subprocess,tempfile,time
+import argparse,hashlib,json,os,subprocess,tempfile,time
 from pathlib import Path
 from gi.repository import Gio, GLib
 from spike import Client, eventually
@@ -73,35 +73,49 @@ try:
  input_event('NotifyPointerButton',GLib.Variant('(ib)',(272,False)))
  eventually(lambda:command('inspect')['active'])
  command('host-shortcuts',fields={'machine-sidebar-filter':0})
- shortcut_cases=[]
+ keyboard_cases=[]
+ def record(case, **observations):
+  keyboard_cases.append(dict(id=case,status='PASS',observations=dict(keyboard_route='mutter',**observations)))
+ def inventory_digest():
+  return hashlib.sha256(profile.read_bytes()).hexdigest()
+ initial_digest=hashlib.sha256(baseline).hexdigest()
  chord(56,50);eventually(lambda:command('sidebar-shell')['shown'])
  tap(31);tap(20)
  eventually(lambda:command('profiles')['rows']==1)
- assert 'st-secondary' in command('profiles')['labels'][0]
+ search_match=command('profiles')['labels'][0]
+ assert 'st-secondary' in search_match
  assert profile.read_bytes()==baseline,'Alt+M search wrote the saved inventory'
- shortcut_cases.append('ALT-M-SEARCH-PRESERVES-SAVED-HOST')
+ record('ALT-M-SEARCH-PRESERVES-SAVED-HOST',query_reached_search='st-secondary' in search_match,
+        inventory_before_sha256=initial_digest,inventory_after_sha256=inventory_digest())
  assert command('profiles',search='sourcebox')['rows']==1
  command('profile-editor',operation='edit',response='keep')
  eventually(lambda:command('profile-editor',operation='layout')['dialogs'])
  tap(15);chord(29,30)  # Focus Host and select its text without changing the draft.
  chord(56,50);tap(31);tap(20)
- eventually(lambda:not command('profile-editor',operation='layout')['dialogs'])
- eventually(lambda:command('profiles')['rows']==1 and 'st-secondary' in command('profiles')['labels'][0])
+ editor_closed=eventually(lambda:not command('profile-editor',operation='layout')['dialogs'])
+ search_match=eventually(lambda:(q if (q:=command('profiles'))['rows']==1 and 'st-secondary' in q['labels'][0] else None))
  assert profile.read_bytes()==baseline,'Search redirected from the editor saved a hostname'
- shortcut_cases.append('ALT-M-FROM-CLEAN-EDITOR-SEARCHES-WITHOUT-RETARGETING')
+ record('ALT-M-FROM-CLEAN-EDITOR-SEARCHES-WITHOUT-RETARGETING',editor_closed=editor_closed,
+        query_reached_search='st-secondary' in search_match['labels'][0],inventory_before_sha256=initial_digest,
+        inventory_after_sha256=inventory_digest())
  assert command('profiles',search='sourcebox')['rows']==1
  editor=command('profile-editor',operation='edit',response='keep',fields={'0':'Draft alias'})
  assert editor['applied']
  eventually(lambda:command('profile-editor',operation='layout')['dialogs'])
  tap(15);chord(29,30)
  chord(56,50);tap(31);tap(20);tap(57);tap(28)  # Space and Enter must not activate a dialog action.
- assert command('profile-editor',operation='layout')['dialogs'],'Pending edits were dismissed'
+ editor_remained_open=bool(command('profile-editor',operation='layout')['dialogs'])
+ assert editor_remained_open,'Pending edits were dismissed'
  assert profile.read_bytes()==baseline,'Pending edits were saved without Save'
+ before_save=inventory_digest()
  command('profile-editor',operation='update',response='save')
  saved=next(row for row in json.loads(profile.read_text())['items'] if row['id']==items[1]['id'])
  assert saved['name']=='Draft alias' and saved['server']=='fixture-primary',saved
- shortcut_cases.append('ALT-M-FROM-DIRTY-EDITOR-PROTECTS-HOST-AND-KEEPS-DRAFT')
- (a.evidence/'acceptance.json').write_text(json.dumps(dict(PASS=True,cases=checks,search_intersections=3,inventory_unchanged=True,shortcut_cases=shortcut_cases,owner_sessions_used=False),indent=2)+'\n')
+ record('ALT-M-FROM-DIRTY-EDITOR-PROTECTS-HOST-AND-KEEPS-DRAFT',editor_remained_open=editor_remained_open,
+        inventory_before_sha256=initial_digest,inventory_after_sha256=before_save,draft_alias=saved['name'],
+        expected_host=items[1]['server'],saved_host=saved['server'])
+ shortcut_cases=[case['id'] for case in keyboard_cases]
+ (a.evidence/'acceptance.json').write_text(json.dumps(dict(PASS=True,cases=checks,search_intersections=3,inventory_unchanged=True,shortcut_cases=shortcut_cases,keyboard_cases=keyboard_cases,owner_sessions_used=False),indent=2)+'\n')
  print('Native machine filters PASS: eight mode transitions, three search intersections, '+
        ', '.join(shortcut_cases))
 finally:

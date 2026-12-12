@@ -29,6 +29,7 @@ def run_fixtures(args, evidence, env):
     identities = [
         ('ssh', 'ssh_image_paste.py', ['--driver', str(args.driver), '--launch-context', 'ssh', '--controls-attach']),
         ('control-keys', 'native_control_keys.py', []),
+        ('machine-search', 'native_machine_filters.py', []),
         ('ssh-keys-direct', 'native_control_keys.py', ['--transport', 'direct-ssh']),
         ('ssh-keys-nested', 'native_control_keys.py', ['--transport', 'nested-ssh']),
         ('nested-primary', 'native_nested_clipboard.py', ['--delayed-primary-only']),
@@ -61,11 +62,11 @@ def run_fixtures(args, evidence, env):
         if len(receipts) != 1:
             raise RuntimeError(f'Expected one native receipt for {name}')
         receipt = json.loads(receipts[0].read_text())
-        for case in receipt['cases']:
+        for case in receipt['keyboard_cases' if name == 'machine-search' else 'cases']:
             # Each agent run checks these, while one run supplies the
             # ordinary terminal and explicit text contract evidence.
             if (
-                name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'word-selection', 'selection-history', 'kimi-selection', 'codex-direct')
+                name in ('ssh', 'control-keys', 'machine-search', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'word-selection', 'selection-history', 'kimi-selection', 'codex-direct')
                 or case['id'].startswith(('LOCAL-PNG-', 'CONTROLS-PNG-'))
                 or case['id'] == 'NATIVE-CONFIGURED-PASTE'
             ):

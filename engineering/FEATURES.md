@@ -319,3 +319,19 @@ In the gear menu, Stage clipboard PNG stores a validated desktop PNG privately, 
 - **Qualification** — partial-native
 - **Known limitations** — The native fixtures use independent generated clipboard owners and compositor events. Physical touchpad input requires its own qualification.
 - **Approved decisions** — [Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D10, D11.
+
+## RW-021 Machines search preserves saved endpoints
+
+Alt+M opens Machines search from the workspace. A clean Machine properties editor closes and hands input to search. An editor with unsaved edits keeps its draft and asks the user to save or cancel before searching.
+
+- **Platforms** — Fedora Linux GTK, GNOME Wayland
+- **Source components** — ruwac/desktop/src/profiles.rs, ruwac/desktop/src/sidebar_shell.rs, ruwac/desktop/src/shortcuts.rs
+- **Current verification** — native-paste
+- **Required testcases** — ALT-M-SEARCH-PRESERVES-SAVED-HOST, ALT-M-FROM-CLEAN-EDITOR-SEARCHES-WITHOUT-RETARGETING, ALT-M-FROM-DIRTY-EDITOR-PROTECTS-HOST-AND-KEEPS-DRAFT
+- **Related feature contracts** — Pending reconciliation
+- **Evidence and contracts** — ruwac/tests/integration/native_machine_filters.py
+- **Historical evidence** — PR #75 reproduced the address overwrite on signed v0.6.17 and restored isolated native search. Signed v0.6.19 passes the workspace, clean editor and unsaved editor cases.
+- **Failure and cancellation** — An attempted search from a dirty editor does not change the stored endpoint or the draft. It consumes the attempted query until the user deliberately resumes editing or leaves the editor.
+- **Qualification** — partial-native
+- **Known limitations** — The native runner injects keyboard input through Mutter. The test uses generated saved endpoints and performs no network connection.
+- **Approved decisions** — Owner s5 incident and accepted Alt+M fix in [PR #75](https://github.com/w3fans/RUWAC/pull/75).
