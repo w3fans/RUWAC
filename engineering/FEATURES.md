@@ -71,13 +71,13 @@ Clipboard text, selection and image attachment use bounded, explicitly authorize
 - **Platforms** — Linux engine, Fedora desktop
 - **Source components** — ruwac/desktop/src/clipboard.rs, ruwac/desktop/src/terminal_primary.rs
 - **Current verification** — paste, native-paste
-- **Required testcases** — NATIVE-NESTED-PRIMARY-DELAYED, NATIVE-PRIMARY-CROSS-SSH, NATIVE-LOCAL-SHELL-PRIMARY-SELECTION, NATIVE-DIRECT-SSH-SHELL-PRIMARY-SELECTION
+- **Required testcases** — NATIVE-NESTED-PRIMARY-DELAYED, NATIVE-PRIMARY-CROSS-SSH, NATIVE-LOCAL-SHELL-PRIMARY-SELECTION, NATIVE-DIRECT-SSH-SHELL-PRIMARY-SELECTION, NATIVE-PRIMARY-COPY-PREFERENCES, NATIVE-PRIMARY-DESKTOP-BIDIRECTIONAL
 - **Related feature contracts** — RW-016, RW-017, RW-018, RW-019
 - **Evidence and contracts** — ruwac/tests/integration/terminal_clipboard.py, ruwac/tests/integration/terminal_desktop_clipboard.py, ruwac/tests/integration/native_nested_clipboard.py, ruwac/tests/integration/primary_wayland.py
 - **Historical evidence** — v0.6.12 published reconciliation records nested selection, PRIMARY and image staging. v0.6.14 terminal-clipboard, primary-bridge and png-attachment gates passed.
 - **Failure and cancellation** — Revoke clipboard reads on owner or focus changes. Keep PRIMARY and explicit desktop clipboard paste as distinct actions. An acknowledged PRIMARY request that times out sends no bytes.
 - **Qualification** — partial
-- **Known limitations** — The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. Older outer terminals retain the legacy Screen buffer fallback. Other PRIMARY and OSC 52 ownership cases and RDP interoperability still need individually named gates. The named cross-SSH case verifies a nested unmodified drag, an independent desktop PRIMARY read, and a native middle-click into a different strictly authenticated direct SSH endpoint. Local and direct SSH shell cases also verify unmodified selection of ordinary ls output. Remaining middle-click directions need focused qualification. Physical three-finger tap remains owner acceptance.
+- **Known limitations** — The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. Older outer terminals retain the legacy Screen buffer fallback. Other PRIMARY and OSC 52 ownership cases and RDP interoperability still need individually named gates. The named cross-SSH case verifies a nested unmodified drag, an independent desktop PRIMARY read, and a native middle-click into a different strictly authenticated direct SSH endpoint. Local and direct SSH shell cases also verify unmodified selection of ordinary ls output. Native middle-click also moves exact PRIMARY between an independent desktop entry and RUWAC in both directions. Remaining local-to-local and local-to-remote matrix cases still need named proof. Physical three-finger tap remains owner acceptance.
 - **Approved decisions** — [Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D01, D02, D03.
 
 ## RW-006 Mouse reporting, selection and scrollback
@@ -86,14 +86,14 @@ Mouse, scrollback and selection preserve application reporting and long-history 
 
 - **Platforms** — Linux engine, Fedora desktop
 - **Source components** — ruwac/desktop/src/view.rs, ruwac/desktop/src/terminal_history.rs
-- **Current verification** — mouse, styles
-- **Required testcases** — Pending reconciliation
+- **Current verification** — mouse, styles, native-paste
+- **Required testcases** — NATIVE-DOUBLE-CLICK-WORD-SELECTION, NATIVE-WHEEL-DRAG-UNICODE-PRIMARY, NATIVE-KIMI-NODE-MOUSE-SELECTION
 - **Related feature contracts** — Pending reconciliation
-- **Evidence and contracts** — ruwac/tests/integration/nested_mouse.py, ruwac/tests/integration/terminal_styles_apps.py, ruwac/tests/integration/screen_copy.py, ruwac/tests/integration/native_word_selection.py, ruwac/tests/integration/native_nested_clipboard.py, ruwac/tests/integration/native_program_selection.py, ruwac/tests/integration/native_wrapped_link_copy.py
+- **Evidence and contracts** — ruwac/tests/integration/nested_mouse.py, ruwac/tests/integration/terminal_styles_apps.py, ruwac/tests/integration/screen_copy.py, ruwac/tests/integration/native_word_selection.py, ruwac/tests/integration/native_nested_clipboard.py, ruwac/tests/integration/native_program_selection.py, ruwac/tests/integration/native_wrapped_link_copy.py, ruwac/tests/integration/selection_history.py
 - **Historical evidence** — Signed v0.6.13 desktop retained both colors across 38 scrollback rows and reached 67 visual rows by outside-edge drag on isolated Mutter. See the acceptance status record.
 - **Failure and cancellation** — Preserve application mouse events, selection modifiers, scrollback bounds and release after a drag exits the viewport.
 - **Qualification** — fixture
-- **Known limitations** — Physical edge drag and touchpad pending. Existing native word selection, nested drag and history fixtures cover generated input. Actual agent selection in all provider and SSH combinations and wheel selection spanning wrapped Unicode output need focused qualification.
+- **Known limitations** — Physical edge drag and touchpad pending. Existing native word selection, nested drag and history fixtures cover generated input. The native wheel case verifies wrapped multiline Unicode and an independent Wayland PRIMARY read after release at the edge. A native generated Kimi process title fixture verifies selection while retaining application clicks and wheel input. Actual agent selection in all provider and SSH combinations remains open.
 - **Approved decisions** — [Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D01, D04, D05, D06.
 
 ## RW-007 Verified SSH and saved endpoints

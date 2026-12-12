@@ -9,10 +9,13 @@ for name in ['binary','gui','evidence']:parser.add_argument('--'+name,required=T
 parser.add_argument("--history-delay-ms",type=int)
 parser.add_argument("--edge",choices=["inside","outside"],default="inside")
 parser.add_argument("--plain-shell",action="store_true")
+parser.add_argument("--external-unicode-primary",action="store_true")
 parser.add_argument("--dense-scroll-styles",action="store_true")
 parser.add_argument("--truncate-history",action="store_true")
 parser.add_argument("--cancel-selection",choices=["focus","typing","timeout"])
 a=parser.parse_args()
+if a.external_unicode_primary and (not a.plain_shell or a.history_delay_ms is not None or a.dense_scroll_styles):
+ parser.error("--external-unicode-primary requires the ordinary shell history scenario")
 if a.history_delay_ms is not None:assert 0<=a.history_delay_ms<=6000
 assert os.environ.get('WAYLAND_DISPLAY')=='ruwac-test','Requires owned compositor'
 r=Path(tempfile.mkdtemp(prefix='selection-history-',dir=a.evidence));r.chmod(0o700)
@@ -43,6 +46,12 @@ def command(root,action,**kw):
 def text(root):return '\n'.join(''.join(c[0]for c in row)for row in command(root,'history-viewport')['cells'])
 receiver=r/'echo.py';receiver.write_text('import os,tty\ntty.setraw(0)\nfor i in range(60):os.write(1,("\\x1b[32mROW%04d \\x1b[0m"%i+"abcdefghijklmNOPQRSTUVWXYZ0123456789 "*5+"\\r\\n").encode())\nos.write(1,b"\\r\\nBENCH_READY\\r\\n\\x1b[?1000h\\x1b[?1006h")\ni=0\nwhile True:\n b=os.read(0,1)\n if not b:break\n i+=1\n os.write(1,("ACK%04d\\r\\n"%i).encode())\n')
 if a.plain_shell:receiver.write_text(receiver.read_text().replace(r'\x1b[?1000h\x1b[?1006h',''))
+unicode_sample='žółć🧪'
+if a.external_unicode_primary:
+ original=receiver.read_text()
+ token='abcdefghijklmNOPQRSTUVWXYZ0123456789 '
+ assert original.count(token)==1
+ receiver.write_text(original.replace(token, f'{unicode_sample} {token}'))
 if a.dense_scroll_styles:
  receiver.write_text(r"""import os, tty
 tty.setraw(0)
@@ -223,11 +232,55 @@ try:
  move(ox+15*cw,oy+(info['grid_size'][1]-.5)*ch);time.sleep(.25)
  bottom=command(root,'history-viewport')['offset']
  assert bottom<middle,'Visible bottom edge did not scroll toward newer history'
+ if a.external_unicode_primary:
+  control('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,-90.,0)))
+  control('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,-90.,1)))
+  eventually(lambda:command(root,'history-viewport')['offset']>bottom)
  control('NotifyPointerButton',GLib.Variant('(ib)',(272,False)));key(42,False)
  released=command(root,'history-viewport')['offset'];time.sleep(.2)
  assert command(root,'history-viewport')['offset']==released,'Released selection kept scrolling'
  assert command(root,'copy-state')['selection'],'Edge scrolling lost the selection'
  assert 'ACK'not in rpc(sock,'pane.capture',{'pane':row['pane'],'lines':100})['text'],'Selection leaked mouse input'
+ external_case=None
+ if a.external_unicode_primary:
+  import gi
+  gi.require_version('Gtk','4.0')
+  gi.require_version('Gdk','4.0')
+  from gi.repository import Gdk,Gtk
+  Gtk.init()
+  independent=Gtk.Window()
+  independent.set_default_size(200,100)
+  selected_at_edge=command(root,'copy-state')['selection']
+  assert unicode_sample in selected_at_edge and len(selected_at_edge.splitlines())>1
+  assert any(len(line)>info['grid_size'][0] for line in selected_at_edge.splitlines()), 'Soft wrap interrupted a selected logical line'
+  actual=[]
+  def pump():
+   while GLib.MainContext.default().pending(): GLib.MainContext.default().iteration(False)
+  def owner_has_focus():
+   pump()
+   return independent.is_active()
+  independent.present()
+  try:
+   eventually(owner_has_focus,8)
+   clipboard=Gdk.Display.get_default().get_primary_clipboard()
+   def read_selection(obj,result):
+    actual.append(obj.read_text_finish(result))
+   clipboard.read_text_async(None,read_selection)
+   def offered():
+    pump()
+    return actual or None
+   copied=eventually(offered,8)[0]
+   assert copied==selected_at_edge
+   external_case={'id':'NATIVE-WHEEL-DRAG-UNICODE-PRIMARY','status':'PASS','observations':{
+       'input_route':'mutter-drag-wheel-and-edge-release','wrapped_and_multiline':True,
+       'unicode_sample':unicode_sample,'source_selected_sha256':hashlib.sha256(selected_at_edge.encode()).hexdigest(),
+       'external_primary_sha256':hashlib.sha256(copied.encode()).hexdigest(),
+       'edge_release_stops_scrolling':True}}
+  finally:
+   independent.close()
+   pump()
+   eventually(lambda:command(root,'inspect')['active'],8)
+   command(root,'focus-view',view=0)
  # A key cancels the pinned snapshot, returns to live output and cannot
  # resurrect the old selection when a subsequent history reply arrives.
  command(root,'switch',view=0,text='x')
@@ -236,6 +289,7 @@ try:
  assert command(root,'copy-state')['selection']=='','Typing retained selection'
  assert command(root,'history-viewport')['offset']==0,'Typing retained history offset'
  receipt={'typing_cancels_selection':True,'PASS':True,'edge_hold_offset':edge['offset'],'wheel_offset':after['offset'],'selection_before_bytes':len(selected_before.encode()),'selected_logical_lines':len(selected_before.splitlines()),'selected_visual_rows':edge['offset']+7,'visible_rows':info['grid_size'][1],'selection_after_bytes':len(selected_after.encode()),'edge':a.edge,'plain_shell':a.plain_shell,'stationary_hold':[held_first,held_second],'bottom_offset':bottom,'release_stops':True,'scope':'Actual isolated Mutter held selection at visible top/bottom rows and native wheel; outside-edge mode retained; no owner clipboard or physical/remote claim'}
+ if external_case is not None: receipt['cases']=[external_case]
  (r/'acceptance.json').write_text(json.dumps(receipt,indent=2)+'\n');print(json.dumps(receipt),flush=True)
  command(root,'workspace-close');app.wait(timeout=8);rpc(sock,'daemon.stop');server.wait(timeout=5)
 finally:

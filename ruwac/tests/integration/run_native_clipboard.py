@@ -33,6 +33,9 @@ def run_fixtures(args, evidence, env):
         ('ssh-keys-nested', 'native_control_keys.py', ['--transport', 'nested-ssh']),
         ('nested-primary', 'native_nested_clipboard.py', ['--delayed-primary-only']),
         ('cross-ssh-primary', 'native_nested_clipboard.py', ['--cross-ssh-primary']),
+        ('word-selection', 'native_word_selection.py', ['--clipboard-preferences']),
+        ('selection-history', 'selection_history.py', ['--plain-shell', '--edge', 'outside', '--external-unicode-primary']),
+        ('kimi-selection', 'native_nested_clipboard.py', ['--kimi-node-selection']),
     ]
     identities.extend(
         (f'{agent}-{mode}', 'native_local_ctrl_v.py',
@@ -62,7 +65,7 @@ def run_fixtures(args, evidence, env):
             # Each agent run checks these, while one run supplies the
             # ordinary terminal and explicit text contract evidence.
             if (
-                name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'codex-direct')
+                name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'word-selection', 'selection-history', 'kimi-selection', 'codex-direct')
                 or case['id'].startswith(('LOCAL-PNG-', 'CONTROLS-PNG-'))
                 or case['id'] == 'NATIVE-CONFIGURED-PASTE'
             ):
