@@ -645,6 +645,83 @@
             ]
           ]
         },
+      "NATIVE-PRIMARY-LOCAL-TO-SSH": {
+        "observations": {
+          "selection_route": "mutter-unmodified-drag",
+          "paste_route": "mutter-middle-click",
+          "expected_hex": "5052494d4152595f6c6f63616c5f746f5f737368",
+          "inactive_receiver_bytes": 0,
+          "source_unchanged": true
+        },
+        "matching_observations": [
+          [
+            "desktop_primary_hex",
+            "expected_hex"
+          ],
+          [
+            "received_hex",
+            "expected_hex"
+          ]
+        ]
+      },
+      "NATIVE-PRIMARY-SSH-TO-NESTED": {
+        "observations": {
+          "selection_route": "mutter-unmodified-drag",
+          "paste_route": "mutter-middle-click",
+          "expected_hex": "5052494d4152595f7373685f746f5f6e6573746564",
+          "inactive_receiver_bytes": 0,
+          "source_unchanged": true,
+          "independent_ssh_endpoints": true
+        },
+        "matching_observations": [
+          [
+            "desktop_primary_hex",
+            "expected_hex"
+          ],
+          [
+            "received_hex",
+            "expected_hex"
+          ]
+        ]
+      },
+      "NATIVE-PRIMARY-SSH-TO-LOCAL": {
+        "observations": {
+          "selection_route": "mutter-unmodified-drag",
+          "paste_route": "mutter-middle-click",
+          "expected_hex": "5052494d4152595f7373685f746f5f6c6f63616c",
+          "inactive_receiver_bytes": 0,
+          "source_unchanged": true
+        },
+        "matching_observations": [
+          [
+            "desktop_primary_hex",
+            "expected_hex"
+          ],
+          [
+            "received_hex",
+            "expected_hex"
+          ]
+        ]
+      },
+      "NATIVE-PRIMARY-LOCAL-TO-LOCAL": {
+        "observations": {
+          "selection_route": "mutter-unmodified-drag",
+          "paste_route": "mutter-middle-click",
+          "expected_hex": "5052494d4152595f6c6f63616c5f746f5f6c6f63616c",
+          "inactive_receiver_bytes": 0,
+          "source_unchanged": true
+        },
+        "matching_observations": [
+          [
+            "desktop_primary_hex",
+            "expected_hex"
+          ],
+          [
+            "received_hex",
+            "expected_hex"
+          ]
+        ]
+      },
         "NATIVE-LOCAL-SHELL-PRIMARY-SELECTION": {
           "observations": {
             "selection_route": "mutter-unmodified-drag",
@@ -948,6 +1025,10 @@
       "required_testcases": [
         "NATIVE-NESTED-PRIMARY-DELAYED",
         "NATIVE-PRIMARY-CROSS-SSH",
+        "NATIVE-PRIMARY-LOCAL-TO-SSH",
+        "NATIVE-PRIMARY-SSH-TO-NESTED",
+        "NATIVE-PRIMARY-SSH-TO-LOCAL",
+        "NATIVE-PRIMARY-LOCAL-TO-LOCAL",
         "NATIVE-LOCAL-SHELL-PRIMARY-SELECTION",
         "NATIVE-DIRECT-SSH-SHELL-PRIMARY-SELECTION",
         "NATIVE-PRIMARY-COPY-PREFERENCES",
@@ -960,7 +1041,7 @@
         "ruwac/tests/integration/primary_wayland.py"
       ],
       "status": "partial",
-      "limitations": "The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. Older outer terminals retain the legacy Screen buffer fallback. Other PRIMARY and OSC 52 ownership cases and RDP interoperability still need individually named gates. The named cross-SSH case verifies a nested unmodified drag, an independent desktop PRIMARY read, and a native middle-click into a different strictly authenticated direct SSH endpoint. Local and direct SSH shell cases also verify unmodified selection of ordinary ls output. Native middle-click also moves exact PRIMARY between an independent desktop entry and RUWAC in both directions. Remaining local-to-local and local-to-remote matrix cases still need named proof. Physical three-finger tap remains owner acceptance.",
+      "limitations": "The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. Older outer terminals retain the legacy Screen buffer fallback. Other PRIMARY and OSC 52 ownership cases and RDP interoperability still need individually named gates. The named cross-SSH case verifies a nested unmodified drag, an independent desktop PRIMARY read, and a native middle-click into a different strictly authenticated direct SSH endpoint. Local and direct SSH shell cases also verify unmodified selection of ordinary ls output. Native middle-click also moves exact PRIMARY between an independent desktop entry and RUWAC in both directions. Named native transfers also cover local to local, local to direct SSH, direct SSH to local, and direct SSH to RUWAC nested on a different authenticated endpoint. Those checks require byte-exact desktop PRIMARY and PTY delivery, unchanged source output, and zero input to inactive receivers. Additional remote combinations and external-host observations remain separate. Physical three-finger tap remains owner acceptance.",
       "related_features": ["RW-016", "RW-017", "RW-018", "RW-019"],
       "name": "Clipboard selection and transfer ownership",
       "components": [
