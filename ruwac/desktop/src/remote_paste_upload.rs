@@ -35,6 +35,47 @@ printf '%s\n' "$f"
 "#
     )
 }
+fn ssh_command(argv: &[String]) -> Command {
+    let mut command = Command::new(&argv[0]);
+    command.args(&argv[1..]);
+    command
+}
+
+/// Attach a previously staged PNG through the same authenticated SSH master.
+pub fn attach_original(
+    binary: &str,
+    socket: &str,
+    uploaded: std::sync::mpsc::Receiver<Vec<u8>>,
+    allowed: &AtomicBool,
+    transport: &str,
+    pid: u32,
+    ready: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let argv = crate::ssh_transport::client(transport, pid).map_err(|e| e.to_string())?;
+    let quote = crate::ssh_transport::quote;
+    let mut remote = quote(binary);
+    if !socket.is_empty() {
+        remote.push_str(&format!(" --socket {}", quote(socket)));
+    }
+    remote.push_str(" --internal-ssh-image-offer");
+    let out = bounded_process::exchange_ready(
+        ssh_command(&argv).arg(remote),
+        allowed,
+        Duration::from_secs(75),
+        b"RUWAC_SSH_IMAGE_READY\n",
+        uploaded,
+        ready,
+    )?;
+    let value: serde_json::Value =
+        serde_json::from_slice(&out).map_err(|_| "Invalid remote Kimi draft receipt")?;
+    if value
+        != serde_json::json!({"adapter":"kimi","draft_attachment_observed":true,"submitted":false})
+    {
+        return Err("Kimi did not confirm an image in the original draft".into());
+    }
+    Ok(())
+}
+
 pub fn upload(
     profile: &Profile,
     png: &[u8],
@@ -107,8 +148,7 @@ fn upload_with_transport(
         png.len(),
         &format!("{:x}", Sha256::digest(png)),
     ));
-    let mut command = Command::new(&argv[0]);
-    command.args(&argv[1..]);
+    let mut command = ssh_command(&argv);
     if transport.is_none()
         && (profile.preferences.ssh_auth == "password"
             || !profile.preferences.identity_secret_reference.is_empty())

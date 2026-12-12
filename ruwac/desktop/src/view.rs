@@ -1206,6 +1206,7 @@ impl View {
         let w = Rc::downgrade(&v);
         wheel.connect_scroll(move |g, dx, dy| {
             if let Some(v) = w.upgrade() {
+                v.cancel_kimi_image_for_input();
                 if !v.selection_dragging.get()
                     && v.mouse_enabled()
                     && !g
@@ -2037,6 +2038,11 @@ impl View {
             false
         }
     }
+    fn cancel_kimi_image_for_input(&self) {
+        if self.image_paste_pending() && crate::remote_paste::kimi_image_endpoint(self).is_some() {
+            self.cancel_image_paste();
+        }
+    }
     pub fn cancel_image_paste(&self) {
         if let Some(ticket) = self.image_paste.borrow_mut().take() {
             ticket.store(false, std::sync::atomic::Ordering::Release);
@@ -2050,10 +2056,11 @@ impl View {
         *self.image_paste.borrow_mut() = Some(ticket.clone());
         ticket
     }
-    pub fn guarded_image_path(
+    pub fn guarded_image_input(
         &self,
         pane: String,
         text: String,
+        keyboard: bool,
         allowed: std::sync::Arc<std::sync::atomic::AtomicBool>,
     ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
         self.typed.set(true);
@@ -2061,6 +2068,7 @@ impl View {
         self.worker.borrow().send(Command::GuardedPaste {
             pane,
             text,
+            keyboard,
             allowed,
             done,
         })?;
@@ -2102,6 +2110,7 @@ impl View {
         }
     }
     pub fn input(&self, text: &str) {
+        self.cancel_kimi_image_for_input();
         self.clear_selection();
         self.cancel_inline_history();
         if self.history_offset.replace(0) > 0 {
@@ -2832,6 +2841,7 @@ impl View {
             }
         }
         if !release {
+            self.cancel_kimi_image_for_input();
             self.focus_at(x, y);
         }
         if button == 2 {

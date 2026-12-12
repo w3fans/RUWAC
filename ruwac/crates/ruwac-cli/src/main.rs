@@ -7,6 +7,7 @@ mod image_transfer;
 mod multiplexer;
 mod remote;
 mod restart;
+mod ssh_image_view;
 mod startup;
 mod workspace_api;
 use ruwac_protocol::{Request, read_frame, request, write_frame};
@@ -1402,6 +1403,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Some("attach") => {
             let (session, window, viewer) = attach_options(&a[1..])?;
             drop(startup::connect(&socket)?);
+            let _image_view = if !viewer
+                && io::stdin().is_terminal()
+                && ruwac_pty::image_offer::ssh_view::managed()
+            {
+                ssh_image_view::connection_tag()
+                    .and_then(|tag| ruwac_pty::image_offer::ssh_view::Binding::hold(&tag))
+                    .ok()
+            } else {
+                None
+            };
             ruwac_tui::attach_with_role(&socket, session, window, viewer)?;
         }
         Some("rpc") => {
@@ -1431,6 +1442,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             let r: Request = serde_json::from_str(&b)?;
             println!("{}", call(&r)?);
+        }
+        Some("--internal-ssh-image-offer") if a.len() == 1 => {
+            println!("{}", ssh_image_view::offer(&call)?);
         }
         Some("image-receive") => {
             if a.len() != 1 {

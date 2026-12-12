@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.6.21 — 2026-12-12 — Stable source release
+
+- Attach clipboard PNG screenshots with Ctrl+V in a foreground managed Kimi Code draft over saved SSH.
+- Cancel a pending remote screenshot attachment when switching away from its terminal before delivery.
+
 ## v0.6.20 — 2026-12-12 — Stable source release
 
 - Attach PNG screenshots to managed headless Kimi drafts from the desktop Controls menu or the command line.

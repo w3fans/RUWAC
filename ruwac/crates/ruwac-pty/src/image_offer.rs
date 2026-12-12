@@ -18,6 +18,8 @@ use std::{
 
 #[path = "image_offer/provider.rs"]
 pub mod provider;
+#[path = "image_offer/ssh_view.rs"]
+pub mod ssh_view;
 
 pub const MAX_MESSAGE: usize = 4096;
 pub const LEASE: Duration = Duration::from_secs(3);
@@ -178,19 +180,30 @@ fn connect(path: &Path) -> io::Result<UnixStream> {
 struct Lock {
     path: PathBuf,
     inode: u64,
-    _file: File,
+    file: File,
 }
 
 impl Lock {
     fn acquire(path: PathBuf) -> io::Result<Self> {
+        let file = Self::open(&path, true)?;
+        let inode = file.metadata()?.ino();
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "A PNG handoff is already pending",
+            ));
+        }
+        Ok(Self { path, inode, file })
+    }
+
+    fn open(path: &Path, create: bool) -> io::Result<File> {
         let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
             .read(true)
-            .write(true)
+            .write(create)
+            .create(create)
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&path)?;
+            .open(path)?;
         let m = file.metadata()?;
         if !m.is_file()
             || m.uid() != unsafe { libc::geteuid() }
@@ -199,17 +212,7 @@ impl Lock {
         {
             return Err(io::Error::other("PNG handoff lock rejected"));
         }
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "A PNG handoff is already pending",
-            ));
-        }
-        Ok(Self {
-            path,
-            inode: m.ino(),
-            _file: file,
-        })
+        Ok(file)
     }
 }
 
@@ -348,7 +351,12 @@ impl Drop for Cancel {
 }
 
 pub fn claim() -> io::Result<Option<(UnixStream, Cancel)>> {
-    claim_from(directory(false), Process::current()?)
+    let root = if ssh_view::managed() {
+        provider_directory(false)
+    } else {
+        directory(false)
+    };
+    claim_from(root, Process::current()?)
 }
 
 /// Claim only an offer addressed to the helper's actual parent process.
@@ -410,6 +418,16 @@ pub fn receive(stream: &mut UnixStream, allowed: impl Fn() -> bool) -> io::Resul
         allowed,
         MAX_MESSAGE,
         Instant::now() + Duration::from_secs(8),
+    )
+}
+
+/// Keep the same frame limit when an exact SSH view waits for an upload.
+pub fn receive_upload(stream: &mut UnixStream) -> io::Result<Vec<u8>> {
+    receive_until(
+        stream,
+        || true,
+        MAX_MESSAGE,
+        Instant::now() + Duration::from_secs(70),
     )
 }
 
