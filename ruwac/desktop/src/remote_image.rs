@@ -274,15 +274,15 @@ pub fn button(
  let rows=match inventory(){Ok(rows)=>rows.into_iter().filter(|r|r["protocol"]=="SSH"&&r["configuration_valid"]==true).collect::<Vec<_>>(),Err(e)=>{view.warn(&e.message);return;}};
  if rows.is_empty(){view.warn("Add an SSH machine profile before selecting a remote agent");return;}
  let preferred=crate::remote_paste::kimi_image_endpoint(&view)
-     .filter(|(id,_)|rows.iter().any(|row|row["id"]==id.as_str()));
+     .filter(|target|rows.iter().any(|row|row["id"]==target.profile.as_str()));
  let names=rows.iter().map(|r|format!("{} / {} · {}",r["group"].as_str().unwrap_or(""),r["name"].as_str().unwrap_or("SSH"),r["id"].as_str().unwrap_or(""))).collect::<Vec<_>>();
  let choices=gtk::DropDown::from_strings(&names.iter().map(String::as_str).collect::<Vec<_>>());choices.set_widget_name("remote-image-profile");
- if let Some((id,_))=preferred.as_ref(){if let Some(row)=rows.iter().position(|row|row["id"]==id.as_str()){choices.set_selected(row as u32);}}
+ if let Some(target)=preferred.as_ref(){if let Some(row)=rows.iter().position(|row|row["id"]==target.profile.as_str()){choices.set_selected(row as u32);}}
  let dialog=gtk::Window::builder().title("Remote agent image destination").transient_for(&parent).modal(true).default_width(650).build();
  let body=gtk::Box::new(gtk::Orientation::Vertical,10);body.set_margin_start(16);body.set_margin_end(16);body.set_margin_top(16);body.set_margin_bottom(16);
  let text=gtk::Label::new(Some("Select the intended SSH endpoint and already-running remote Codex, Claude Code, or Kimi pane. This sends a PNG to that remote draft; it does not submit a turn or infer a destination from terminal text."));text.set_wrap(true);body.append(&text);body.append(&choices);
  let mut fields=Vec::new();for(name,label)in[("socket","Remote daemon socket (absolute path)"),("pane","Remote pane ID"),("directory","Existing remote private PNG directory (0700)")]{body.append(&gtk::Label::new(Some(label)));let e=gtk::Entry::builder().max_length(512).build();e.set_widget_name(&format!("remote-image-{name}"));body.append(&e);fields.push(e);}
- if let Some((_,socket))=preferred.as_ref().filter(|(_, socket)|!socket.is_empty()){fields[0].set_text(socket);}
+ if let Some(target)=preferred.as_ref(){fields[0].set_text(&target.socket);}
  let discovered:Rc<RefCell<Option<(String,u64)>>>=Rc::new(RefCell::new(None));
  let targets=gtk::Box::new(gtk::Orientation::Vertical,4);let scroll=gtk::ScrolledWindow::builder().child(&targets).min_content_height(40).max_content_height(200).propagate_natural_height(true).build();body.append(&scroll);
  let refresh_targets=gtk::Button::with_label("Find remote agent panes");refresh_targets.set_widget_name("remote-image-discover");body.append(&refresh_targets);

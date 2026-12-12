@@ -32,7 +32,12 @@ parser.add_argument('--bundle', type=Path, required=True,
 parser.add_argument('--evidence', type=Path, required=True)
 parser.add_argument('--expect-unsupported', action='store_true',
                     help='Assert refusal and no draft on a historical engine')
+parser.add_argument('--ctrl-v', action='store_true', help='Use real Ctrl+V in the managed SSH view')
+parser.add_argument('--cancel-on-tab-switch', action='store_true',
+                    help='Switch away while the Ctrl+V upload is held')
 args = parser.parse_args()
+if (args.ctrl_v and not args.gui) or (args.cancel_on_tab_switch and not args.ctrl_v):
+    parser.error('--ctrl-v requires --gui, and --cancel-on-tab-switch requires --ctrl-v')
 if args.gui and (args.expect_unsupported or not os.environ.get("WAYLAND_DISPLAY", "").startswith("ruwac-")):
     parser.error("--gui requires an owned RUWAC Wayland seat and current binaries")
 binary = args.binary.resolve(strict=True)
@@ -85,7 +90,7 @@ def kimi_command(clipboard_env):
         str(modules/'kimi-code/dist/main.mjs'),
     ]
 
-def controls_case(cleanup, start, rpc):
+def desktop_case(cleanup, start, rpc):
     from gi.repository import Gio, GLib
     from native_controls_actions import controls_click
 
@@ -105,12 +110,23 @@ def controls_case(cleanup, start, rpc):
     wrappers = root / 'bin'
     wrappers.mkdir(mode=0o700)
     (wrappers / 'ruwac').symlink_to(binary)
+    ssh_home = root / 'ssh-home'
+    ssh_home.mkdir(mode=0o700)
     forced = root / 'forced'
+    upload_seen = root / 'upload-seen'
+    upload_continue = root / 'upload-continue'
+    delay = (
+        'case "$SSH_ORIGINAL_COMMAND" in *RUWAC_IMAGE_READY:*)\n'
+        f' touch {shlex.quote(str(upload_seen))}\n'
+        f' for i in $(seq 1 200); do [ ! -f {shlex.quote(str(upload_continue))} ] || break; sleep .05; done;;\n'
+        'esac\n'
+    ) if args.cancel_on_tab_switch else ''
     forced.write_text(
         '#!/bin/sh\n'
+        f'export HOME={shlex.quote(str(ssh_home))}\n'
         f'export XDG_RUNTIME_DIR={shlex.quote(str(runtime))} RUWAC_SOCKET={shlex.quote(str(sock))}\n'
         f'export PATH={shlex.quote(str(wrappers))}:/usr/bin:/bin\n'
-        'exec /bin/sh -c "$SSH_ORIGINAL_COMMAND"\n'
+        + delay + 'exec /bin/sh -c "$SSH_ORIGINAL_COMMAND"\n'
     )
     forced.chmod(0o700)
     user, port, identity, known, _ = start_fixture_sshd(
@@ -218,31 +234,64 @@ def controls_case(cleanup, start, rpc):
     command('peer', 'set-png', file=input_path.name)
     focus('gui')
     command('gui', 'focus-view', view=1)
-    controls_click(command, seat, 'attach-terminal-png')
-    assert command('gui', 'remote-image-dialog', operation='inspect')['open']
-    denied = command('gui', 'remote-image-dialog', operation='send',
-                     socket=str(sock), pane=pane, directory=str(stage), confirm=False)
-    assert 'Confirm' in denied['status'] and '[image #1 (' not in capture()
-    assert command('gui', 'remote-image-dialog', operation='discover', socket=str(sock), pane='')['clicked']
-    eventually(lambda: 'Choose a remote pane' in command('gui', 'remote-image-dialog', operation='inspect')['status'], 20)
-    assert not command('gui', 'remote-image-dialog', operation='choose', choice=decoy['pane'])['clicked']
-    assert command('gui', 'remote-image-dialog', operation='choose', choice=pane)['clicked']
-    command('gui', 'remote-image-dialog', operation='send',
-            socket=str(sock), pane=pane, directory=str(stage), confirm=True)
-    eventually(lambda: 'PNG attached to the verified remote' in command('gui', 'inspect', view=1)['status'], 25)
+    if args.ctrl_v:
+        key(29, True)
+        key(47, True)
+        key(47, False)
+        key(29, False)
+
+        if args.cancel_on_tab_switch:
+            eventually(upload_seen.exists, 10)
+            key(56, True)
+            key(2, True)
+            key(2, False)
+            key(56, False)
+            def switched():
+                info = command('gui', 'inspect', view=0)
+                return info['selected_tab'] == 0 and info['target'] == decoy['pane']
+            eventually(switched, 10)
+            upload_continue.touch()
+            time.sleep(3)
+            assert '[image #' not in capture() and 'No session yet' in capture()
+            assert not list((settings/'files').glob('f_*'))
+            assert not list((ssh_home/'.cache/ruwac/images').glob('*.png'))
+            assert decoy_log.read_bytes() == b''
+            receipt = {'PASS': True, 'case': 'NATIVE-KIMI-CTRL-V-SSH-TAB-CANCELLATION',
+                       'input_route': 'mutter-ctrl-v-alt-1', 'stalled_ssh_upload': True,
+                       'provider_version': release['version'], 'decoy_bytes': 0, 'submitted': False}
+            (root/'keyboard-proof.json').write_text(json.dumps(receipt)+'\n')
+            print(receipt)
+            return
+
+        eventually(lambda: '[image #1 (16×12)]' in capture(), 20)
+    else:
+        controls_click(command, seat, 'attach-terminal-png')
+        assert command('gui', 'remote-image-dialog', operation='inspect')['open']
+        denied = command('gui', 'remote-image-dialog', operation='send',
+                         socket=str(sock), pane=pane, directory=str(stage), confirm=False)
+        assert 'Confirm' in denied['status'] and '[image #1 (' not in capture()
+        assert command('gui', 'remote-image-dialog', operation='discover', socket=str(sock), pane='')['clicked']
+        eventually(lambda: 'Choose a remote pane' in command('gui', 'remote-image-dialog', operation='inspect')['status'], 20)
+        assert not command('gui', 'remote-image-dialog', operation='choose', choice=decoy['pane'])['clicked']
+        assert command('gui', 'remote-image-dialog', operation='choose', choice=pane)['clicked']
+        command('gui', 'remote-image-dialog', operation='send',
+                socket=str(sock), pane=pane, directory=str(stage), confirm=True)
+        eventually(lambda: 'PNG attached to the verified remote' in command('gui', 'inspect', view=1)['status'], 25)
     draft = capture()
     assert '[image #1 (16×12)]' in draft and 'No session yet' in draft
     assert decoy_log.read_bytes() == b''
-    staged, = stage.glob('*.png')
+    image_dir = ssh_home / '.cache/ruwac/images' if args.ctrl_v else stage
+    staged, = image_dir.glob('*.png')
     assert staged.stat().st_mode & 0o777 == 0o600 and staged.read_bytes() == input_path.read_bytes()
     cached = sum(hashlib.sha256(blob.read_bytes()).hexdigest() == expected
                  for blob in (settings/'files').glob('f_*'))
     assert cached == 1
-    receipt = {'PASS': True, 'case': 'NATIVE-KIMI-CONTROLS-SSH',
-               'input_route': 'mutter-controls-click', 'managed_launch': True,
+    receipt = {'PASS': True, 'case': 'NATIVE-KIMI-CTRL-V-ORIGINAL-SSH' if args.ctrl_v else 'NATIVE-KIMI-CONTROLS-SSH',
+               'input_route': 'mutter-ctrl-v' if args.ctrl_v else 'mutter-controls-click', 'managed_launch': True,
                'provider_version': release['version'], 'digest': expected, 'cached': cached,
                'decoy_bytes': 0, 'submitted': False}
-    (root/'controls-proof.json').write_text(json.dumps(receipt)+'\n')
+    evidence_name = 'keyboard-proof.json' if args.ctrl_v else 'controls-proof.json'
+    (root / evidence_name).write_text(json.dumps(receipt)+'\n')
     print(receipt)
 
 
@@ -262,7 +311,7 @@ with ExitStack() as cleanup:
     start([binary, '--socket', sock, 'serve'], 'daemon.log', remote_env)
     eventually(sock.exists, 5)
     if args.gui:
-        controls_case(cleanup, start, rpc)
+        desktop_case(cleanup, start, rpc)
         sys.exit(0)
     helper = ''
     if not args.expect_unsupported:

@@ -59,7 +59,7 @@ while True:
 # The release runner nests evidence directories, which may exceed the Unix socket limit.
 sockets=tempfile.TemporaryDirectory(prefix='ncp-',dir=os.environ.get('RUWAC_VERIFICATION_TMP','/tmp'))
 socket_root=Path(sockets.name)
-children=[];seq=0;outer=socket_root/'outer'/'c.sock';inner=socket_root/'inner'/'c.sock';seat_path=None;display=None
+children=[];seq=0;outer=socket_root/'outer'/'c.sock';inner=socket_root/'inner'/'c.sock';peer_socket=socket_root/'peer'/'c.sock';seat_path=None;display=None
 for q in [outer,inner]:q.parent.mkdir(mode=0o700)
 bus=Gio.bus_get_sync(Gio.BusType.SESSION,None);service='org.gnome.Mutter.RemoteDesktop'
 def seat(method,args=None):return bus.call_sync(service,seat_path,service+'.Session',method,args,None,Gio.DBusCallFlags.NONE,5000,None)
@@ -142,7 +142,13 @@ def locate(text, view=0):
 def pointer_to(col,row,view=0):
  info=command('inspect',view=view);assert info['active'];ox,oy=info['area_origin'];cw,ch=info['cell_metrics']
  seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(-10000.,-10000.)));time.sleep(.03)
- seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(ox+(col+.5)*cw,oy+(row+.5)*ch)));time.sleep(.08)
+ dx,dy=ox+(col+.5)*cw,oy+(row+.5)*ch
+ # Use the same small pointer motions as the native word-selection fixture.
+ steps=12 if a.cross_ssh_primary else 1
+ for _ in range(steps):
+  seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(dx/steps,dy/steps)))
+  time.sleep(.015)
+ time.sleep(.08)
  return cw
 def drag(text,shift=False,view=0):
  row,col=locate(text,view=view);cw=pointer_to(col,row,view=view)
@@ -221,6 +227,16 @@ try:
       'argv': [sys.executable, str(receiver), str(received_local)]})
   for target in (nested_view, local):
    tabs.extend(['--session', target['session']])
+  # The second SSH host models its own engine, PTY and Screen clipboard buffer.
+  peer_socket.parent.mkdir(mode=0o700)
+  start([inner_binary, '--socket', peer_socket, 'serve'], 'peer-daemon')
+  eventually(peer_socket.exists)
+  received_peer = r / 'peer-primary-receiver.bin'
+  peer_receiver = rpc(peer_socket, 'session.create', {'name': 'Peer nested PRIMARY receiver',
+      'argv': [sys.executable, str(receiver), str(received_peer)]})
+  peer_argv = [*receiver_route[:-1], shlex.join([str(a.binary), '--socket', str(peer_socket), '-r', peer_receiver['session']])]
+  peer_view = rpc(outer, 'session.create', {'name': 'Peer SSH nested receiver', 'argv': peer_argv})
+  tabs.extend(['--session', peer_view['session']])
  app=start([a.gui,'--new-instance','--socket',outer,*tabs,'--fixture-dir',r],'GUI')
  eventually(lambda:command('inspect')['tabs']==len(tabs)//2,15)
  if a.cross_ssh_primary:
@@ -304,25 +320,32 @@ try:
   case = 'NATIVE-PRIMARY-CROSS-SSH'
   cases.append({'id': case, 'status': 'PASS' if passed else 'FAIL', 'observations': observations})
   check(case, passed, observations)
+  shell_panes = {2: shell_targets[0][1], 3: shell_targets[1][1]}
+  nested_receivers = {4: (inner, nested['session']), 6: (peer_socket, peer_receiver['session'])}
   def transfer_primary(route, source_view, target_view, target, receiver_file):
-   _, source_pane, _ = shell_targets[source_view - 2]
+   if source_view == 0:
+    source_socket, source_pane, visible_pane = inner, inner_ids['pane'], outer_ids['pane']
+   else:
+    source_socket = outer
+    source_pane = visible_pane = shell_panes[source_view]
    marker = 'PRIMARY_' + route.lower().replace('-', '_')
    listed = generated / route
    listed.mkdir(mode=0o700)
    (listed / marker).touch()
-   select_view(source_view, source_pane)
-   rpc(outer, 'pane.sendText', {'pane': source_pane,
+   select_view(source_view, visible_pane)
+   rpc(source_socket, 'pane.sendText', {'pane': source_pane,
        'text': 'clear; ls -1 -- ' + shlex.quote(str(listed)) + '\r'})
    drag(marker, view=source_view)
    desktop_text = clipboard_text(primary=True, view=source_view)
-   source_before = rpc(outer, 'pane.capture', {'pane': source_pane})['text']
+   source_before = rpc(source_socket, 'pane.capture', {'pane': source_pane})['text']
    select_view(target_view, target['pane'])
    rpc(outer, 'buffer.set', {'session': target['session'], 'text': 'Obsolete outer selection'})
-   if target_view == 4:
-    rpc(inner, 'buffer.set', {'session': nested['session'], 'text': 'Obsolete nested selection'})
+   if target_view in nested_receivers:
+    nested_socket, nested_session = nested_receivers[target_view]
+    rpc(nested_socket, 'buffer.set', {'session': nested_session, 'text': 'Obsolete nested selection'})
    row, col = locate('RUWAC_RECEIVER_READY', view=target_view)
    pointer_to(col, row, view=target_view)
-   receivers = (received_ssh, received_nested, received_local)
+   receivers = (received_ssh, received_nested, received_local, received_peer)
    before = {path: path.read_bytes() for path in receivers}
    seat('NotifyPointerButton', GLib.Variant('(ib)', (274, True)))
    time.sleep(.08)
@@ -336,12 +359,12 @@ try:
    after = {path: path.read_bytes() for path in receivers}
    actual = after[receiver_file][len(before[receiver_file]):]
    wrong_bytes = sum(len(after[path]) - len(before[path]) for path in receivers if path != receiver_file)
-   source_unchanged = rpc(outer, 'pane.capture', {'pane': source_pane})['text'] == source_before
+   source_unchanged = rpc(source_socket, 'pane.capture', {'pane': source_pane})['text'] == source_before
    observations = {'selection_route': 'mutter-unmodified-drag', 'paste_route': 'mutter-middle-click',
        'desktop_primary_hex': (desktop_text or '').encode().hex(), 'received_hex': actual.hex(),
        'expected_hex': marker.encode().hex(), 'inactive_receiver_bytes': wrong_bytes,
        'source_unchanged': source_unchanged}
-   if target_view == 4:
+   if target_view in nested_receivers:
     observations['independent_ssh_endpoints'] = distinct
    case = 'NATIVE-PRIMARY-' + route
    passed = desktop_text == marker and actual == marker.encode() and wrong_bytes == 0 and source_unchanged
@@ -374,12 +397,13 @@ try:
    passed = independent_text == marker
    cases.append({'id': case, 'status': 'PASS' if passed else 'FAIL', 'observations': observations})
    check(case, passed, observations)
-  for path in (received_nested, received_local):
+  for path in (received_nested, received_local, received_peer):
    eventually(path.exists, 5)
   transfer_primary('LOCAL-TO-SSH', 2, 1, other, received_ssh)
   transfer_primary('SSH-TO-NESTED', 3, 4, nested_view, received_nested)
   transfer_primary('SSH-TO-LOCAL', 3, 5, local, received_local)
   transfer_primary('LOCAL-TO-LOCAL', 2, 5, local, received_local)
+  transfer_primary('NESTED-TO-NESTED', 0, 6, peer_view, received_peer)
  elif not a.delayed_primary_only:
   rpc(inner,'pane.sendText',{'pane':inner_ids['pane'],'text':'clear; echo NESTCOPY_alpha_beta; echo SHIFTCOPY_delta_eps\r'})
   locate('SHIFTCOPY_delta_eps')
@@ -521,7 +545,7 @@ finally:
  if seat_path:
   try:seat('Stop')
   except Exception:pass
- for sock in [outer,inner]:
+ for sock in (outer, inner, peer_socket):
   if sock.exists():
    try:rpc(sock,'daemon.stop')
    except Exception:pass

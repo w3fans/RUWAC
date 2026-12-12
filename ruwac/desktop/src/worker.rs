@@ -476,6 +476,7 @@ pub enum Command {
     GuardedPaste {
         pane: String,
         text: String,
+        keyboard: bool,
         allowed: Arc<AtomicBool>,
         done: SyncSender<Result<(), String>>,
     },
@@ -952,17 +953,32 @@ impl Worker {
                             Command::GuardedPaste {
                                 pane,
                                 text,
+                                keyboard,
                                 allowed,
                                 done,
                             } => {
-                                let result = paste(
-                                    &mut rpc,
-                                    &pane,
-                                    &text,
-                                    capabilities["atomic_paste"] == true,
-                                    &halt,
-                                    Some(&allowed),
-                                );
+                                let result = if keyboard {
+                                    if halt.load(Ordering::Acquire)
+                                        || !allowed.load(Ordering::Acquire)
+                                    {
+                                        Err(io::Error::other("Image delivery cancelled"))
+                                    } else {
+                                        rpc.call(
+                                            "client.input",
+                                            json!({"pane":pane,"kind":"keyboard","text":text}),
+                                        )
+                                        .map(|_| ())
+                                    }
+                                } else {
+                                    paste(
+                                        &mut rpc,
+                                        &pane,
+                                        &text,
+                                        capabilities["atomic_paste"] == true,
+                                        &halt,
+                                        Some(&allowed),
+                                    )
+                                };
                                 let _ = done.try_send(
                                     result.as_ref().map(|_| ()).map_err(|e| e.to_string()),
                                 );
