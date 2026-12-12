@@ -16,6 +16,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod provider;
+
 pub const MAX_MESSAGE: usize = 4096;
 pub const LEASE: Duration = Duration::from_secs(3);
 
@@ -31,17 +33,35 @@ impl Process {
     }
 
     pub fn read(pid: u32) -> io::Result<Self> {
+        Self::read_with_parent(pid).map(|(process, _)| process)
+    }
+
+    fn read_with_parent(pid: u32) -> io::Result<(Self, u32)> {
         let root = PathBuf::from(format!("/proc/{pid}"));
         if pid == 0 || fs::metadata(&root)?.uid() != unsafe { libc::geteuid() } {
             return Err(io::Error::other("PNG handoff process owner rejected"));
         }
         let stat = fs::read_to_string(root.join("stat"))?;
-        let start = stat
-            .rsplit_once(") ")
-            .and_then(|(_, fields)| fields.split_whitespace().nth(19))
-            .and_then(|s| s.parse().ok())
-            .ok_or_else(|| io::Error::other("PNG handoff process identity unavailable"))?;
-        Ok(Self { pid, start })
+        let missing = || io::Error::other("PNG handoff process identity unavailable");
+        let (_, fields) = stat.rsplit_once(") ").ok_or_else(missing)?;
+        let mut fields = fields.split_whitespace();
+        let parent = fields
+            .nth(1)
+            .and_then(|v| v.parse().ok())
+            .ok_or_else(missing)?;
+        let start = fields
+            .nth(17)
+            .and_then(|v| v.parse().ok())
+            .ok_or_else(missing)?;
+        Ok((Self { pid, start }, parent))
+    }
+
+    fn parent(self) -> io::Result<Self> {
+        let (live, parent) = Self::read_with_parent(self.pid)?;
+        if live != self {
+            return Err(io::Error::other("PNG handoff process identity changed"));
+        }
+        Self::read(parent)
     }
 
     pub fn live(self) -> bool {
@@ -252,10 +272,27 @@ impl Offer {
     }
 
     pub fn accept(&self, allowed: impl Fn() -> bool) -> io::Result<Option<UnixStream>> {
+        self.accept_matching(allowed, |process| process == self.expected)
+    }
+
+    /// The provider's native clipboard utility is a separate subprocess.
+    /// Keep the usual TUI claim exact and only allow this relation for an
+    /// offer explicitly made to a provider's clipboard helper.
+    fn accept_provider_child(&self, allowed: impl Fn() -> bool) -> io::Result<Option<UnixStream>> {
+        self.accept_matching(allowed, |process| {
+            process.parent().is_ok_and(|parent| parent == self.expected)
+        })
+    }
+
+    fn accept_matching(
+        &self,
+        allowed: impl Fn() -> bool,
+        matches: impl Fn(Process) -> bool,
+    ) -> io::Result<Option<UnixStream>> {
         let mut refused = 0;
         while Instant::now() < self.until && allowed() && self.expected.live() {
             match self.listener.accept() {
-                Ok((stream, _)) if peer(&stream).is_ok_and(|p| p == self.expected) => {
+                Ok((stream, _)) if peer(&stream).is_ok_and(&matches) => {
                     let remaining = self.until.saturating_duration_since(Instant::now());
                     if remaining.is_zero() {
                         return Ok(None);
@@ -294,17 +331,31 @@ impl Drop for Cancel {
 }
 
 pub fn claim() -> io::Result<Option<(UnixStream, Cancel)>> {
+    claim_for(Process::current()?)
+}
+
+/// Claim only an offer addressed to the helper's actual parent process.
+fn claim_for_provider() -> io::Result<Option<(UnixStream, Cancel)>> {
+    claim_for(Process::current()?.parent()?)
+}
+
+fn claim_for(recipient: Process) -> io::Result<Option<(UnixStream, Cancel)>> {
     let root = match directory(false) {
         Ok(root) => root,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
-    claim_in(&root)
+    claim_recipient(&root, recipient)
 }
 
+#[cfg(test)]
 fn claim_in(root: &Path) -> io::Result<Option<(UnixStream, Cancel)>> {
+    claim_recipient(root, Process::current()?)
+}
+
+fn claim_recipient(root: &Path, recipient: Process) -> io::Result<Option<(UnixStream, Cancel)>> {
     private(root, 0o700, false)?;
-    let path = root.join(format!("{}.sock", stem(Process::current()?)));
+    let path = root.join(format!("{}.sock", stem(recipient)));
     match private(&path, 0o600, true) {
         Ok(_) => {}
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -334,9 +385,22 @@ pub fn consumer_live(stream: &UnixStream) -> bool {
 /// Small framed messages retain partial reads and revoke promptly on focus loss.
 /// Only worker threads wait here; a frame can never allocate more than 4 KiB.
 pub fn receive(stream: &mut UnixStream, allowed: impl Fn() -> bool) -> io::Result<Vec<u8>> {
+    receive_until(
+        stream,
+        allowed,
+        MAX_MESSAGE,
+        Instant::now() + Duration::from_secs(8),
+    )
+}
+
+fn receive_until(
+    stream: &mut UnixStream,
+    allowed: impl Fn() -> bool,
+    max_message: usize,
+    end: Instant,
+) -> io::Result<Vec<u8>> {
     use std::io::Read;
     stream.set_read_timeout(Some(Duration::from_millis(16)))?;
-    let end = Instant::now() + Duration::from_secs(8);
     let mut header = [0; 4];
     let mut offset = 0;
     let mut body = Vec::new();
@@ -371,7 +435,7 @@ pub fn receive(stream: &mut UnixStream, allowed: impl Fn() -> bool) -> io::Resul
         }
         if offset == 4 && body.is_empty() {
             let length = u32::from_be_bytes(header) as usize;
-            if length == 0 || length > MAX_MESSAGE {
+            if length == 0 || length > max_message {
                 return Err(io::Error::other("PNG handoff message size rejected"));
             }
             body.resize(length, 0);
@@ -487,6 +551,91 @@ mod tests {
         offer.until = Instant::now() + Duration::from_millis(50);
         let _unrelated = connect(&offer.path).unwrap();
         assert!(offer.accept(|| true).unwrap().is_none());
+    }
+
+    #[test]
+    fn provider_offer_accepts_only_an_actual_child() {
+        use std::{io::Read, process::Command};
+
+        let root = Root::new();
+        let offer = Offer::in_directory(&root.0, Process::current().unwrap()).unwrap();
+        // The parent process itself can still connect to the Unix socket, but
+        // this clipboard offer requires the kernel peer to be its child.
+        let _parent = connect(&offer.path).unwrap();
+        let child = ChildGuard(
+            Command::new("/usr/bin/python3")
+                .args([
+                    "-c",
+                    "import socket, sys; s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall(b'child'); s.recv(1)",
+                ])
+                .arg(&offer.path)
+                .spawn()
+                .unwrap(),
+        );
+        let mut stream = offer.accept_provider_child(|| true).unwrap().unwrap();
+        assert_eq!(peer(&stream).unwrap().pid, child.0.id());
+        let mut marker = [0; 5];
+        stream.read_exact(&mut marker).unwrap();
+        assert_eq!(&marker, b"child");
+    }
+
+    #[test]
+    fn provider_clipboard_reader_process() {
+        let Some(expected) = std::env::var_os("RUWAC_TEST_PROVIDER_CLIPBOARD") else {
+            return;
+        };
+        let expected = expected.to_str().unwrap();
+        let args = if expected == "types" {
+            vec!["--list-types".into()]
+        } else {
+            vec!["--type".into(), "image/png".into(), "--no-newline".into()]
+        };
+        let reply = provider::read(&args).unwrap();
+        match expected {
+            "types" => assert_eq!(reply.as_deref(), Some(&b"image/png\n"[..])),
+            "image" => assert_eq!(reply.as_deref(), Some(&b"\x89PNG\r\n\x1a\nfixture"[..])),
+            "spent" => assert!(reply.is_none()),
+            unexpected => panic!("Unhandled clipboard check {unexpected}"),
+        }
+    }
+
+    #[test]
+    fn provider_clipboard_probes_do_not_consume_the_one_shot_png() {
+        use std::process::Command;
+
+        let runtime = Root::new();
+        let directory = runtime.0.join("ruwac-image-offers");
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&directory)
+            .unwrap();
+        let offer = Offer::in_directory(&directory, Process::current().unwrap()).unwrap();
+        let worker = std::thread::spawn(move || {
+            provider::serve(offer, b"\x89PNG\r\n\x1a\nfixture", || true)
+        });
+        let run = |check| {
+            let child = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "image_offer::tests::provider_clipboard_reader_process",
+                ])
+                .env("XDG_RUNTIME_DIR", &runtime.0)
+                .env("RUWAC_TEST_PROVIDER_CLIPBOARD", check)
+                .output()
+                .unwrap();
+            assert!(
+                child.status.success(),
+                "{check}: {} {}",
+                String::from_utf8_lossy(&child.stdout),
+                String::from_utf8_lossy(&child.stderr)
+            );
+        };
+        run("types");
+        run("types");
+        run("image");
+        assert!(worker.join().unwrap().unwrap());
+        run("spent");
+        assert_eq!(fs::read_dir(directory).unwrap().count(), 0);
     }
 
     #[test]

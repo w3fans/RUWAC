@@ -112,7 +112,7 @@ fn kimi_node_entry(proc_dir: &str, script: &Path) -> bool {
     fs::canonicalize(script_path).is_ok_and(|path| path.ends_with(entry))
 }
 
-fn agent_in_group(pid: u32, group: i32, depth: usize, budget: &mut usize) -> Option<Agent> {
+fn agent_in_group(pid: u32, group: i32, depth: usize, budget: &mut usize) -> Option<(Agent, u32)> {
     if depth > 4 || *budget == 0 {
         return None;
     }
@@ -128,7 +128,7 @@ fn agent_in_group(pid: u32, group: i32, depth: usize, budget: &mut usize) -> Opt
         return None;
     }
     if let Some(agent) = agent_of(&root) {
-        return Some(agent);
+        return Some((agent, pid));
     }
     fs::read_to_string(format!("{root}/task/{pid}/children"))
         .unwrap_or_default()
@@ -137,11 +137,16 @@ fn agent_in_group(pid: u32, group: i32, depth: usize, budget: &mut usize) -> Opt
         .filter_map(|s| s.parse().ok())
         .find_map(|child| agent_in_group(child, group, depth + 1, budget))
 }
-/// The coding agent in this foreground process group, if any.
-pub fn foreground_provider(foreground: u32) -> Option<Agent> {
+/// The coding agent and its process ID within this foreground group.
+pub fn foreground_provider_process(foreground: u32) -> Option<(Agent, u32)> {
     (foreground != 0)
         .then(|| agent_in_group(foreground, foreground as i32, 0, &mut 64))
         .flatten()
+}
+
+/// The coding agent in this foreground process group, if any.
+pub fn foreground_provider(foreground: u32) -> Option<Agent> {
+    foreground_provider_process(foreground).map(|(agent, _)| agent)
 }
 
 /// The foreground agent that supports the existing literal PNG-path adapter.
@@ -369,13 +374,14 @@ mod tests {
                 spawn_test_command(std::process::Command::new(&exe).arg("5").process_group(0))
                     .unwrap();
             std::thread::sleep(std::time::Duration::from_millis(50));
-            let found = foreground_provider(child.id());
-            if found == Some(Agent::Kimi) {
-                assert!(foreground_agent(child.id()).is_none());
+            let pid = child.id();
+            let found = foreground_provider_process(pid);
+            if found.is_some_and(|(agent, _)| agent == Agent::Kimi) {
+                assert!(foreground_agent(pid).is_none());
             }
             child.kill().unwrap();
             child.wait().unwrap();
-            assert_eq!(found, expected, "{relative}");
+            assert_eq!(found, expected.map(|agent| (agent, pid)), "{relative}");
         }
         fs::remove_dir_all(dir).unwrap();
     }
