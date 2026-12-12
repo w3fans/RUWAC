@@ -2350,6 +2350,12 @@ pub fn attach_with_role(
                                     drag = Some((pane.clone(), x, y));
                                 }
                             }
+                            // GTK can emit a held-button motion in the same cell.
+                            // Keep the original agent press available for its click release.
+                            32 if selecting
+                                && drag.as_ref().is_some_and(|(start, sx, sy)| {
+                                    start == &pane && (*sx, *sy) == (x, y)
+                                }) => {}
                             32 => {
                                 if let Some((start_pane, sx, sy)) = drag.take() {
                                     if start_pane == pane {

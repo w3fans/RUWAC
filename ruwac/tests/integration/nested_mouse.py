@@ -234,6 +234,15 @@ try:
     assert kimi_log.read_bytes() == ordinary_input, kimi_log.read_bytes()
     checks.extend(['kimi-drag-publishes-primary-and-session-selection',
                    'kimi-plain-click-and-wheel-still-reach-the-agent'])
+    ordinary_click = b'\x1b[<0;4;6M\x1b[<0;4;6m'
+    prior_input = len(kimi_log.read_bytes())
+    os.write(fd, b'\x1b[<0;4;6M\x1b[<32;4;6M\x1b[<0;4;6m')
+    for _ in range(100):
+        if kimi_log.read_bytes()[prior_input:] == ordinary_click:
+            break
+        time.sleep(.05)
+    assert kimi_log.read_bytes()[prior_input:] == ordinary_click, kimi_log.read_bytes()[prior_input:]
+    checks.append('same-cell-held-motion-keeps-the-application-click')
 
     (a.evidence / 'nested-mouse.json').write_text(json.dumps({'status': 'PASS', 'checks': checks}, indent=2))
     print(f'Nested mouse PASS {len(checks)} checks')
