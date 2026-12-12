@@ -242,12 +242,12 @@ Startup, memory, idle work and typing stay within measured release tolerances.
 
 ## RW-016 Local agent screenshot attachment
 
-In a ready local Codex or Claude Code pane, Ctrl+V with a PNG-only desktop clipboard attaches that exact PNG in the selected draft through the guarded local or nested RUWAC route. Delivery never submits the draft.
+In a ready local Codex or Claude Code pane, Ctrl+V with a PNG-only desktop clipboard attaches that exact PNG in the selected draft through the guarded local or nested RUWAC route. Delivery never submits the draft. The Controls PNG action uses the same guarded attachment route in a direct or nested local Codex or Claude Code pane.
 
 - **Platforms** — Fedora Linux GTK, GNOME Wayland
 - **Source components** — ruwac/desktop/src/image_attach.rs, ruwac/crates/ruwac-tui/src/local_image.rs
 - **Current verification** — native-paste
-- **Required testcases** — LOCAL-PNG-CODEX-DIRECT, LOCAL-PNG-CLAUDE-DIRECT, LOCAL-PNG-CODEX-NESTED, LOCAL-PNG-CLAUDE-NESTED, LOCAL-PNG-FOREGROUND-REPLACEMENT
+- **Required testcases** — LOCAL-PNG-CODEX-DIRECT, LOCAL-PNG-CLAUDE-DIRECT, LOCAL-PNG-CODEX-NESTED, LOCAL-PNG-CLAUDE-NESTED, LOCAL-PNG-FOREGROUND-REPLACEMENT, CONTROLS-PNG-CODEX-DIRECT, CONTROLS-PNG-CLAUDE-DIRECT, CONTROLS-PNG-CODEX-NESTED, CONTROLS-PNG-CLAUDE-NESTED
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/local_image_native.py, ruwac/tests/integration/desktop_local_image_key.py, ruwac/tests/fixtures/delayed_png_offer.c, ruwac/tests/integration/run_native_clipboard.py, ruwac/tests/integration/native_local_ctrl_v.py
 - **Historical evidence** — v0.4.84 source predates the v0.4.85 removal in 53be3a0209c830f8ada6ec1e76cebcd9fd2b8b98. Signed Fedora v0.6.13 fails the native Ctrl+V assertion. Signed Fedora v0.6.14 passes direct and nested generated receiver coverage for Codex and Claude.
@@ -258,12 +258,12 @@ In a ready local Codex or Claude Code pane, Ctrl+V with a PNG-only desktop clipb
 
 ## RW-017 Saved SSH screenshot delivery
 
-In a saved SSH terminal with a PNG-only clipboard, Ctrl+V uploads the exact PNG through the original authenticated connection and inserts one correctly quoted path into the selected pane.
+In a saved SSH terminal with a PNG-only clipboard, Ctrl+V uploads the exact PNG through the original authenticated connection and inserts one correctly quoted path into the selected pane. The Controls PNG action uses the original saved SSH upload route and can select PNG from a mixed-format clipboard.
 
 - **Platforms** — Fedora Linux GTK, GNOME Wayland
 - **Source components** — ruwac/desktop/src/remote_paste.rs, ruwac/desktop/src/remote_paste_upload.rs, ruwac/desktop/src/launches.rs
 - **Current verification** — native-paste
-- **Required testcases** — SSH-PNG-ORIGINAL-PANE, SSH-PNG-UNICODE-SPACE-PATH, SSH-PNG-FOCUS-CHANGE, SSH-PNG-TAB-SWITCH, SSH-PNG-PANE-CLOSURE, SSH-PNG-TRANSPORT-LOSS, SSH-PNG-OFFER-REPLACEMENT
+- **Required testcases** — SSH-PNG-ORIGINAL-PANE, SSH-PNG-UNICODE-SPACE-PATH, SSH-PNG-FOCUS-CHANGE, SSH-PNG-TAB-SWITCH, SSH-PNG-PANE-CLOSURE, SSH-PNG-TRANSPORT-LOSS, SSH-PNG-OFFER-REPLACEMENT, CONTROLS-PNG-SAVED-SSH
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/ssh_image_paste.py, ruwac/tests/integration/run_native_clipboard.py
 - **Historical evidence** — v0.4.84 source predates the v0.4.85 removal. The signed Fedora v0.6.13 desktop passes native Ctrl+Shift+V and fails the required Ctrl+V upload, forwarding the literal control byte. Signed Fedora v0.6.14 passes both over authenticated OpenSSH with the exact PNG digest and quoted Unicode and space-containing path.
@@ -303,3 +303,19 @@ Ctrl+Shift+V, or the owner-configured binding, invokes desktop paste in a focuse
 - **Qualification** — partial-native
 - **Known limitations** — PRIMARY and RDP clipboard acceptance retain their existing separate contracts.
 - **Approved decisions** — Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56.
+
+## RW-020 Terminal Controls clipboard staging and acknowledgment
+
+In the gear menu, Stage clipboard PNG stores a validated desktop PNG privately, displays its dimensions and byte count, and offers Copy file path. Clear message visibly acknowledges delivery warnings in the selected terminal tab without clearing terminal history.
+
+- **Platforms** — Fedora Linux GTK, GNOME Wayland
+- **Source components** — ruwac/desktop/src/main.rs, ruwac/desktop/src/chrome.rs, ruwac/desktop/src/staging.rs
+- **Current verification** — native-paste
+- **Required testcases** — CONTROLS-STAGE-PNG, CONTROLS-CLEAR-MESSAGE
+- **Related feature contracts** — RW-005, RW-016, RW-017
+- **Evidence and contracts** — ruwac/tests/integration/native_local_ctrl_v.py, ruwac/tests/integration/native_rust.py
+- **Historical evidence** — Clear message and Stage clipboard PNG existed in the Controls menu before v0.6.16. The restored Controls attachment path is also compared against the signed v0.6.16 build.
+- **Failure and cancellation** — Display a message when no eligible terminal is selected or PNG staging fails. Acknowledgment preserves terminal history.
+- **Qualification** — partial-native
+- **Known limitations** — The native fixtures use independent generated clipboard owners and compositor events. Physical touchpad input requires its own qualification.
+- **Approved decisions** — Pending reconciliation

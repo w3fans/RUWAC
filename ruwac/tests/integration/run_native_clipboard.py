@@ -22,18 +22,19 @@ def run_fixtures(args, evidence, env):
         'kernel': platform.release(),
         'compositor': subprocess.check_output(['mutter', '--version'], env=env, text=True).strip(),
         'gtk': subprocess.check_output(['pkg-config', '--modversion', 'gtk4'], env=env, text=True).strip(),
-        'input': 'Mutter RemoteDesktop keyboard injection on an isolated Wayland socket',
+        'input': 'Mutter RemoteDesktop keyboard and pointer events on an isolated Wayland socket',
     }
     (evidence / 'native-environment.json').write_text(json.dumps(runtime, indent=2) + '\n')
     fixtures = Path(__file__).parent
     identities = [
-        ('ssh', 'ssh_image_paste.py', ['--driver', str(args.driver), '--launch-context', 'ssh']),
+        ('ssh', 'ssh_image_paste.py', ['--driver', str(args.driver), '--launch-context', 'ssh', '--controls-attach']),
         ('control-keys', 'native_control_keys.py', []),
         ('nested-primary', 'native_nested_clipboard.py', ['--delayed-primary-only']),
     ]
     identities.extend(
         (f'{agent}-{mode}', 'native_local_ctrl_v.py',
          ['--engine', str(args.binary), '--agent', agent, '--mode', mode]
+         + ['--controls-attach']
          + (['--configured-paste'] if (agent, mode) == ('claude', 'direct') else [])
          + (['--replace-foreground'] if (agent, mode) == ('codex', 'direct') else []))
         for agent in ('codex', 'claude') for mode in ('direct', 'nested')
@@ -59,7 +60,7 @@ def run_fixtures(args, evidence, env):
             # ordinary terminal and explicit text contract evidence.
             if (
                 name in ('ssh', 'control-keys', 'nested-primary', 'codex-direct')
-                or case['id'].startswith('LOCAL-PNG-')
+                or case['id'].startswith(('LOCAL-PNG-', 'CONTROLS-PNG-'))
                 or case['id'] == 'NATIVE-CONFIGURED-PASTE'
             ):
                 cases.append(case)
