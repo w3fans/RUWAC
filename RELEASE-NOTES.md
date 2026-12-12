@@ -1,4 +1,5 @@
-RUWAC v0.6.16
+RUWAC v0.6.17
 
-- Corrected stale text on middle-click in nested RUWAC when the Wayland PRIMARY owner is slow. An outer RUWAC terminal that acknowledges the clipboard request now lets the nested client wait for the current selection. If that read fails or times out, the client sends no text.
-- Linux release acceptance now checks the delayed case through a real Wayland middle-click with exact byte verification and an independent inactive terminal.
+- Clear message acknowledges a delivery warning while keeping terminal history. Stage clipboard PNG shows the image dimensions and size and gives you a Copy file path action.
+- Attach clipboard PNG shares the Ctrl+V path for supported Codex and Claude sessions and uses the original saved SSH connection for remote delivery. Attachment leaves the draft unsubmitted.
+- Release acceptance now checks seven Controls interactions by name using real GNOME Wayland keyboard and pointer events.

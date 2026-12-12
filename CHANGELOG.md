@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.6.17 — 2026-12-12 — Stable source release
+
+- Restored the Controls menu actions for the selected terminal. Clear message acknowledges delivery warnings without clearing history, Stage clipboard PNG reports the staged image and offers its path, and Attach clipboard PNG uses the same guarded routes as Ctrl+V.
+- Added seven required native Wayland checks for the Controls menu, including direct and nested Codex and Claude tabs and delivery through the original saved SSH terminal.
+
 ## v0.6.16 — 2026-12-12 — Stable source release
 
 - Corrected nested middle-click paste when the current Wayland PRIMARY owner responds slowly. An acknowledged request waits for the current selection and delivers no text if the read fails.
