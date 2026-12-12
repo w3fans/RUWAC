@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.6.15 — 2026-12-11 — Stable source release
+
+- Fix text selection in nested RUWAC terminals running Kimi. Mouse clicks and wheel input still reach the agent.
+- Protect native clipboard and persistent terminal behavior with individual release checks.
+
 ## v0.6.14 — 2026-12-11 — Stable source release
 
 - Restore Ctrl+V clipboard image attachment for supported local Codex and Claude terminals and saved SSH sessions.
