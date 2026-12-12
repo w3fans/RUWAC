@@ -1,4 +1,4 @@
-/* Independent GTK owner for a small generated PNG with a controlled read delay. */
+/* Independent GTK clipboard owner with a controlled read delay. */
 #include <gtk/gtk.h>
 #include <glib/gstdio.h>
 
@@ -6,6 +6,7 @@ struct png_offer {
     GdkContentProvider parent;
     GBytes *bytes;
     char *directory;
+    gboolean primary;
 };
 
 typedef struct png_offer PngOffer;
@@ -76,7 +77,7 @@ static void write_png(GdkContentProvider *provider, const char *mime,
     write->stream = g_object_ref(stream);
     write->deadline = g_get_monotonic_time() + 8 * G_TIME_SPAN_SECOND;
     g_task_set_task_data(task, write, free_write);
-    g_assert_cmpstr(mime, ==, "image/png");
+    g_assert_cmpstr(mime, ==, offer->primary ? "text/plain;charset=utf-8" : "image/png");
     mark(offer->directory, "png-read-started");
     g_timeout_add_full(priority, 20, release_png, task, g_object_unref);
 }
@@ -89,8 +90,8 @@ static gboolean finish_png(GdkContentProvider *provider, GAsyncResult *result, G
 
 static GdkContentFormats *png_formats(GdkContentProvider *provider)
 {
-    const char *mime[] = {"image/png"};
-    (void)provider;
+    PngOffer *offer = (PngOffer *)provider;
+    const char *mime[] = {offer->primary ? "text/plain;charset=utf-8" : "image/png"};
     return gdk_content_formats_new(mime, G_N_ELEMENTS(mime));
 }
 
@@ -124,7 +125,8 @@ static gboolean offer_on_key(GtkEventControllerKey *keys, guint keyval, guint co
     if (keyval != GDK_KEY_F24)
         return FALSE;
     GtkWidget *window = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(keys));
-    GdkClipboard *clipboard = gtk_widget_get_clipboard(window);
+    GdkClipboard *clipboard = offer->primary ? gtk_widget_get_primary_clipboard(window)
+                                              : gtk_widget_get_clipboard(window);
     g_assert(gdk_clipboard_set_content(clipboard, GDK_CONTENT_PROVIDER(offer)));
     mark(offer->directory, "delayed-png-offered");
     return TRUE;
@@ -132,20 +134,22 @@ static gboolean offer_on_key(GtkEventControllerKey *keys, guint keyval, guint co
 
 int main(int argc, char **argv)
 {
-    g_assert_cmpint(argc, ==, 2);
+    g_assert(argc == 2 || (argc == 3 && g_str_equal(argv[2], "--primary")));
+    gboolean primary = argc == 3;
     g_assert_cmpstr(g_getenv("RUWAC_TEST_MUTTER_INPUT"), ==, "1");
-    g_autofree char *png = path_for(argv[1], "generated.png");
+    g_autofree char *payload = path_for(argv[1], primary ? "generated.txt" : "generated.png");
     gchar *content;
     gsize length;
-    g_assert(g_file_get_contents(png, &content, &length, NULL));
+    g_assert(g_file_get_contents(payload, &content, &length, NULL));
     g_assert(length > 0 && length <= 4096);
     gtk_init();
     g_assert_cmpstr(G_OBJECT_TYPE_NAME(gdk_display_get_default()), ==, "GdkWaylandDisplay");
     PngOffer *offer = g_object_new(png_offer_get_type(), NULL);
     offer->directory = g_strdup(argv[1]);
+    offer->primary = primary;
     offer->bytes = g_bytes_new_take(content, length);
     GtkWidget *window = gtk_window_new();
-    gtk_window_set_title(GTK_WINDOW(window), "Delayed PNG fixture");
+    gtk_window_set_title(GTK_WINDOW(window), primary ? "Delayed PRIMARY fixture" : "Delayed PNG fixture");
     gtk_window_set_default_size(GTK_WINDOW(window), 240, 100);
     GtkEventController *keys = gtk_event_controller_key_new();
     g_signal_connect(keys, "key-pressed", G_CALLBACK(offer_on_key), offer);

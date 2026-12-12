@@ -1392,10 +1392,18 @@ impl State {
                     .panes
                     .get_mut(&id)
                     .ok_or_else(|| Error::new("STALE_ID", "pane does not exist"))?;
-                let reply = p
-                    .term
-                    .selection_reply(serial, &t)
-                    .ok_or_else(|| Error::new("STALE_ID", "selection request replaced"))?;
+                let reply = if v["pending"] == true {
+                    if !t.is_empty() {
+                        return Err(Error::new(
+                            "INVALID_PARAMS",
+                            "pending selection replies have no text",
+                        ));
+                    }
+                    p.term.selection_pending(serial).map(str::to_owned)
+                } else {
+                    p.term.selection_reply(serial, &t)
+                }
+                .ok_or_else(|| Error::new("STALE_ID", "selection request replaced"))?;
                 p.live_pty()?
                     .send(reply.into_bytes())
                     .map_err(|e| Error::new("BACKPRESSURE", e))?;
@@ -1527,7 +1535,7 @@ impl State {
                 }) {
                     return Ok(json!({"revision":self.revision,"unchanged":true}));
                 }
-                let panes=rects.iter().filter_map(|(id,r)|self.panes.get(id).map(|p|{ let mut grid = p.term.render_snapshot(compact); if links { let ranges = p.term.visible_links(); if !ranges.is_empty() { grid["links"] = json!(ranges); } } json!({"id":p.id,"grid":grid,"selection_offer":p.term.selection_serials().0,"selection_request":p.term.selection_serials().1,"clipboard_offer":p.term.clipboard_serial(),"ended":p.ended,"restored":p.pty.is_none(),"exit_code":p.exit_code.or_else(||p.pty.as_ref().and_then(Pty::exit_code)),"rect":{"x":r.x,"y":r.y,"rows":r.rows,"cols":r.cols}})})).collect::<Vec<_>>();
+                let panes=rects.iter().filter_map(|(id,r)|self.panes.get(id).map(|p|{ let mut grid = p.term.render_snapshot(compact); if links { let ranges = p.term.visible_links(); if !ranges.is_empty() { grid["links"] = json!(ranges); } } json!({"id":p.id,"grid":grid,"selection_offer":p.term.selection_serials().0,"selection_request":p.term.selection_serials().1,"selection_can_wait":p.term.selection_serials().1.is_some_and(|serial|p.term.selection_accepts_pending(serial)),"clipboard_offer":p.term.clipboard_serial(),"ended":p.ended,"restored":p.pty.is_none(),"exit_code":p.exit_code.or_else(||p.pty.as_ref().and_then(Pty::exit_code)),"rect":{"x":r.x,"y":r.y,"rows":r.rows,"cols":r.cols}})})).collect::<Vec<_>>();
                 let frame = json!({"revision":self.revision,"session":s.id,"session_name":s.name,"window":w.id,"window_index":s.windows.iter().position(|id|id==&w.id),"windows":s.windows.iter().filter_map(|id|self.windows.get(id)).enumerate().map(|(index,w)|json!({"id":w.id,"index":index,"name":w.name})).collect::<Vec<_>>(),"name":w.name,"rows":s.rows,"cols":s.cols,"active_pane":active,"layout":w.layout.json(),"zoom":zoom,"size_role":if c.non_sizing {"viewer"} else if s.size_policy.is_legacy() {"legacy"} else {"size_controller"},"size_policy":s.size_policy,"sizing":self.size_status(&s.id)?,"viewport":{"rows":c.rows,"cols":c.cols},"panes":panes});
                 self.clients.get_mut(client).unwrap().render_stamp = Some((self.revision, stamp));
                 Ok(frame)

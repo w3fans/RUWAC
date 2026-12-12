@@ -2395,12 +2395,13 @@ impl View {
                             p["selection_offer"].as_u64().unwrap_or(0),
                             p["selection_request"].as_u64().unwrap_or(0),
                             p["clipboard_offer"].as_u64().unwrap_or(0),
+                            p["selection_can_wait"] == true,
                         )
                     })
             };
             *self.frame.borrow_mut() = Some(frame);
-            if let Some((offer, request, clipboard)) = serials {
-                self.program_selection((offer, request));
+            if let Some((offer, request, clipboard, can_wait)) = serials {
+                self.program_selection((offer, request), can_wait);
                 self.program_clipboard(clipboard);
             }
             if !self.navigation.get() && !self.target.borrow().is_empty() {
@@ -3286,7 +3287,7 @@ impl View {
     /// OSC 52 PRIMARY. Its selection reaches the desktop, and the desktop
     /// selection reaches it, only right after the user's own mouse gesture
     /// in this pane; otherwise the program keeps its internal fallback.
-    fn program_selection(self: &Rc<Self>, (offer, request): (u64, u64)) {
+    fn program_selection(self: &Rc<Self>, (offer, request): (u64, u64), can_wait: bool) {
         let (seen_offer, seen_request) = self.selection_serials.get();
         if (offer, request) == (seen_offer, seen_request) {
             return;
@@ -3312,6 +3313,14 @@ impl View {
             let weak = Rc::downgrade(self);
             let display = self.area.display();
             let epoch = self.broker.borrow().epoch();
+            if can_wait {
+                self.command(
+                    "pane.selectionReply",
+                    json!({
+                        "pane":pane,"serial":request,"text":"","pending":true
+                    }),
+                );
+            }
             clipboard::read_text(
                 &display.primary_clipboard(),
                 self.broker.clone(),
@@ -3319,13 +3328,27 @@ impl View {
                 ruwac_clipboard::ClipScope::Primary,
                 std::time::Duration::ZERO,
                 move |result| {
-                    if let (Some(v), Ok(text)) = (weak.upgrade(), result) {
-                        if *v.target.borrow() == pane && text.len() <= 128 * 1024 {
+                    let Some(v) = weak.upgrade() else { return };
+                    if *v.target.borrow() != pane
+                        || v.broker.borrow().epoch() != epoch
+                        || !v.area.has_focus()
+                    {
+                        return;
+                    }
+                    match result {
+                        Ok(text) if text.len() <= 128 * 1024 => {
                             v.command(
                                 "pane.selectionReply",
                                 json!({"pane":pane,"serial":request,"text":text}),
                             );
                         }
+                        _ if can_wait => {
+                            v.command(
+                                "pane.selectionReply",
+                                json!({"pane":pane,"serial":request,"text":""}),
+                            );
+                        }
+                        _ => {}
                     }
                 },
             );

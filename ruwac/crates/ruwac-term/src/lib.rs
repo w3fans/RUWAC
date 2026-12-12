@@ -394,6 +394,20 @@ impl Terminal {
             .filter(|(n, _)| *n == serial)
             .map(|(_, t)| t.as_str())
     }
+    pub fn selection_accepts_pending(&self, serial: u64) -> bool {
+        self.selection_request
+            .as_ref()
+            .is_some_and(|(current, format)| {
+                *current == serial && format("").starts_with("\x1b]52;r;")
+            })
+    }
+
+    /// Inform a RUWAC client that an authorized PRIMARY read is in progress.
+    pub fn selection_pending(&self, serial: u64) -> Option<&'static str> {
+        self.selection_accepts_pending(serial)
+            .then_some("\x1b]52;r;!\x07")
+    }
+
     /// The program's OSC 52 answer for one outstanding read request.
     pub fn selection_reply(&mut self, serial: u64, text: &str) -> Option<String> {
         if self
@@ -1788,6 +1802,26 @@ mod tests {
         );
         assert_eq!(t.selection_reply(request, "hi"), None);
     }
+
+    #[test]
+    fn private_primary_can_acknowledge_without_consuming_the_read() {
+        let mut t = Terminal::new(4, 20);
+        t.feed(b"\x1b]52;p;?\x07");
+        let legacy = t.selection_serials().1.unwrap();
+        assert_eq!(t.selection_pending(legacy), None);
+        t.feed(b"\x1b]52;r;QUJD\x07");
+        assert_eq!(t.selection_serials(), (None, Some(legacy)));
+        assert!(t.feed(b"\x1b]52;r;?\x07").is_empty());
+        let request = t.selection_serials().1.unwrap();
+        assert_eq!(t.selection_pending(legacy), None);
+        assert_eq!(t.selection_pending(request), Some("\x1b]52;r;!\x07"));
+        assert_eq!(
+            t.selection_reply(request, "hi").as_deref(),
+            Some("\x1b]52;r;aGk=\x07")
+        );
+        assert_eq!(t.selection_pending(request), None);
+    }
+
     #[test]
     fn compact_live_render_matches_plain_with_color_unicode_modes_and_restore() {
         let mut t = Terminal::new(12, 60);
