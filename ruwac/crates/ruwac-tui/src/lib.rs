@@ -31,6 +31,8 @@ pub enum Input {
     Paste(Vec<u8>),
     /// The outer terminal's OSC 52 answer with the desktop mouse selection.
     Selection(String),
+    PrimaryPending,
+    PrimaryReply(String),
     Rejected(&'static str),
 }
 #[derive(Default)]
@@ -174,16 +176,26 @@ impl Decoder {
                 let b: Vec<_> = self.buf.drain(..n).collect();
                 let cap = (b.starts_with(b"\x1b]10;rgb:") || b.starts_with(b"\x1b]11;rgb:"))
                     && b.iter().all(|x| x.is_ascii());
-                if let Some(data) = b.strip_prefix(b"\x1b]52;p;") {
+                let private_primary = b.starts_with(b"\x1b]52;r;");
+                if let Some(data) = b
+                    .strip_prefix(b"\x1b]52;p;")
+                    .or_else(|| b.strip_prefix(b"\x1b]52;r;"))
+                {
                     let data = data
                         .strip_suffix(b"\x07")
                         .or_else(|| data.strip_suffix(b"\x1b\\"))
                         .unwrap_or(data);
-                    if let Some(text) = base64_decode(data)
+                    if private_primary && data == b"!" {
+                        out.push(Input::PrimaryPending);
+                    } else if let Some(text) = base64_decode(data)
                         .and_then(|t| String::from_utf8(t).ok())
-                        .filter(|t| t.len() <= SELECTION_LIMIT)
+                        .filter(|t| t.len() <= SELECTION_LIMIT && !t.contains('\0'))
                     {
-                        out.push(Input::Selection(text));
+                        out.push(if private_primary {
+                            Input::PrimaryReply(text)
+                        } else {
+                            Input::Selection(text)
+                        });
                     }
                 } else if !cap {
                     out.push(Input::Keyboard(b))
@@ -241,6 +253,29 @@ fn base64_decode(data: &[u8]) -> Option<Vec<u8>> {
     }
     Some(out)
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PrimaryPhase {
+    Negotiating,
+    WaitingForDesktop,
+    Legacy,
+}
+
+struct PendingPrimary {
+    pane: String,
+    phase: PrimaryPhase,
+    deadline: Instant,
+}
+
+fn request_primary(legacy: bool) -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(if legacy {
+        b"\x1b]52;p;?\x07"
+    } else {
+        b"\x1b]52;r;?\x07"
+    })?;
+    stdout.flush()
+}
+
 /// Offer a mouse selection to the outer terminal's desktop PRIMARY (OSC 52);
 /// terminals without OSC 52 ignore it and the session buffer still has it.
 fn offer_selection(text: &str) {
@@ -1972,8 +2007,7 @@ pub fn attach_with_role(
     // on release.
     let mut agent_press: Option<(String, Value)> = None;
     let mut clicks = double_click::Clicks::default();
-    // Middle-click awaiting the outer terminal's selection: (pane, asked at).
-    let mut primary_paste: Option<(String, Instant)> = None;
+    let mut primary_paste: Option<PendingPrimary> = None;
     let mut size = dimensions(limits);
     call(
         &mut s,
@@ -2057,29 +2091,44 @@ pub fn attach_with_role(
             Err(mpsc::RecvTimeoutError::Timeout) => expired_input(&mut decoder, input_at.elapsed()),
         };
         let mut dirty = !events.is_empty();
-        if primary_paste
-            .as_ref()
-            .is_some_and(|(_, at)| at.elapsed() > Duration::from_millis(400))
-        {
-            let (pane, _) = primary_paste.take().unwrap();
-            if let Err(e) = call(&mut s, "buffer.paste", json!({"pane":pane})) {
-                status = e.to_string();
-            }
-            dirty = true;
-        }
         for event in events {
             if !matches!(&event, Input::Mouse(_)) {
                 clicks.clear();
             }
             // Any subsequent user action revokes an unfinished image paste.
             local_image = None;
+            if matches!(
+                &event,
+                Input::Keyboard(_) | Input::Paste(_) | Input::Rejected(_)
+            ) || matches!(&event, Input::Mouse(bytes) if sgr_mouse(bytes)
+                    .is_some_and(|(button, _, _, release)| !release && button != 1 && button & 32 == 0))
+            {
+                primary_paste = None;
+            }
             match event {
-                Input::Selection(text) => {
-                    if let Some((pane, _)) = primary_paste.take() {
-                        if let Err(e) = call(
+                Input::PrimaryPending => {
+                    if let Some(request) = primary_paste.as_mut() {
+                        request.phase = PrimaryPhase::WaitingForDesktop;
+                        request.deadline = Instant::now() + Duration::from_secs(6);
+                    }
+                }
+                event @ (Input::Selection(_) | Input::PrimaryReply(_)) => {
+                    let legacy = matches!(event, Input::Selection(_));
+                    if primary_paste.as_ref().is_some_and(|request| {
+                        (!legacy || request.phase == PrimaryPhase::Legacy)
+                            && snapshot["active_pane"].as_str() == Some(request.pane.as_str())
+                    }) {
+                        let request = primary_paste.take().unwrap();
+                        let text = match event {
+                            Input::Selection(text) | Input::PrimaryReply(text) => text,
+                            _ => unreachable!(),
+                        };
+                        if text.is_empty() {
+                            status = "Desktop PRIMARY has no text".into();
+                        } else if let Err(e) = call(
                             &mut s,
                             "client.input",
-                            json!({"pane":pane,"kind":"paste","text":text}),
+                            json!({"pane":request.pane,"kind":"paste","text":text}),
                         ) {
                             status = e.to_string();
                         }
@@ -2340,14 +2389,13 @@ pub fn attach_with_role(
                                     }
                                 }
                             }
-                            // Middle-click pastes the desktop mouse selection
-                            // when the outer terminal answers OSC 52 promptly,
-                            // otherwise the session buffer.
                             1 if !release => {
-                                let mut stdout = io::stdout().lock();
-                                stdout.write_all(b"\x1b]52;p;?\x07")?;
-                                stdout.flush()?;
-                                primary_paste = Some((pane.clone(), Instant::now()));
+                                request_primary(false)?;
+                                primary_paste = Some(PendingPrimary {
+                                    pane: pane.clone(),
+                                    phase: PrimaryPhase::Negotiating,
+                                    deadline: Instant::now() + Duration::from_millis(400),
+                                });
                             }
                             _ => {
                                 if release {
@@ -2854,6 +2902,36 @@ pub fn attach_with_role(
             )?;
             dirty = true;
         }
+        if primary_paste
+            .as_ref()
+            .is_some_and(|request| snapshot["active_pane"].as_str() != Some(request.pane.as_str()))
+        {
+            primary_paste = None;
+        }
+        if primary_paste
+            .as_ref()
+            .is_some_and(|request| Instant::now() >= request.deadline)
+        {
+            let mut request = primary_paste.take().unwrap();
+            match request.phase {
+                PrimaryPhase::Negotiating => {
+                    request_primary(true)?;
+                    request.phase = PrimaryPhase::Legacy;
+                    request.deadline = Instant::now() + Duration::from_millis(400);
+                    primary_paste = Some(request);
+                }
+                PrimaryPhase::WaitingForDesktop => {
+                    status = "Desktop PRIMARY read timed out".into();
+                    dirty = true;
+                }
+                PrimaryPhase::Legacy => {
+                    if let Err(e) = call(&mut s, "buffer.paste", json!({"pane":request.pane})) {
+                        status = e.to_string();
+                    }
+                    dirty = true;
+                }
+            }
+        }
         if output_ready || rendered.elapsed() >= refresh::interval(input_at.elapsed()) {
             if matches!(mode, Mode::Live) {
                 // Navigation can already have replaced the frame with an idle
@@ -3093,6 +3171,16 @@ mod tests {
         assert!(d.feed(head).is_empty());
         assert_eq!(d.feed(tail), vec![Input::Selection(text)]);
         assert!(d.feed(b"\x1b]52;p;!!\x07").is_empty());
+        assert!(d.feed(b"\x1b]52;r;").is_empty());
+        assert_eq!(
+            d.feed(b"!\x07\x1b]52;r;aGk=\x07\x1b]52;r;\x07"),
+            vec![
+                Input::PrimaryPending,
+                Input::PrimaryReply("hi".into()),
+                Input::PrimaryReply(String::new()),
+            ]
+        );
+        assert!(d.feed(b"\x1b]52;r;AA==\x07").is_empty());
     }
     #[test]
     fn unrelated_revision_is_acknowledged_without_repeated_full_frames() {
