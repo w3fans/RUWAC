@@ -505,6 +505,11 @@ mod tests {
             }
         }
     }
+    fn fixture_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+        let mut command = std::process::Command::new(program);
+        command.env_remove("RUWAC_TEST_PROVIDER_CLIPBOARD");
+        command
+    }
     struct ChildGuard(Child);
     impl Drop for ChildGuard {
         fn drop(&mut self) {
@@ -541,12 +546,7 @@ mod tests {
     #[test]
     fn another_live_process_cannot_claim_the_offer() {
         let root = Root::new();
-        let child = ChildGuard(
-            std::process::Command::new("/usr/bin/sleep")
-                .arg("5")
-                .spawn()
-                .unwrap(),
-        );
+        let child = ChildGuard(fixture_command("/usr/bin/sleep").arg("5").spawn().unwrap());
         let mut offer = Offer::in_directory(&root.0, Process::read(child.0.id()).unwrap()).unwrap();
         offer.until = Instant::now() + Duration::from_millis(50);
         let _unrelated = connect(&offer.path).unwrap();
@@ -563,7 +563,7 @@ mod tests {
         // this clipboard offer requires the kernel peer to be its child.
         let _parent = connect(&offer.path).unwrap();
         let child = ChildGuard(
-            Command::new("/usr/bin/python3")
+            fixture_command("/usr/bin/python3")
                 .args([
                     "-c",
                     "import socket, sys; s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall(b'child'); s.recv(1)",
@@ -601,8 +601,6 @@ mod tests {
 
     #[test]
     fn provider_clipboard_probes_do_not_consume_the_one_shot_png() {
-        use std::process::Command;
-
         let runtime = Root::new();
         let directory = runtime.0.join("ruwac-image-offers");
         fs::DirBuilder::new()
@@ -614,7 +612,7 @@ mod tests {
             provider::serve(offer, b"\x89PNG\r\n\x1a\nfixture", || true)
         });
         let run = |check| {
-            let child = Command::new(std::env::current_exe().unwrap())
+            let child = fixture_command(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
                     "image_offer::tests::provider_clipboard_reader_process",
