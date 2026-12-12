@@ -7,13 +7,7 @@ use std::{
 
 /// Quick host menus remain available even while keys are mapped to a remote.
 pub fn host_menu(key: gdk::Key, mods: gdk::ModifierType) -> Option<bool> {
-    if (mods - gdk::ModifierType::LOCK_MASK) != gdk::ModifierType::ALT_MASK {
-        return None;
-    }
-    match key.to_unicode()?.to_ascii_lowercase() {
-        'm' => Some(false),
-        _ => None,
-    }
+    crate::sidebar_shell::search_shortcut(key, mods).then_some(false)
 }
 
 pub fn altgr(key: gdk::Key) -> bool {
