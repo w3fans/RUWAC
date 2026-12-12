@@ -90,6 +90,8 @@ def paste_middle_at(x,y):
 def paste_in_desktop_entry():
  reader=Gtk.Window()
  field=Gtk.Entry()
+ # This independent test application explicitly opts into GTK PRIMARY paste.
+ reader.get_settings().set_property('gtk-enable-primary-paste',True)
  reader.set_child(field)
  reader.present()
  reader.maximize()
@@ -237,8 +239,24 @@ try:
       'ctrl_shift_c_sha256':digest(shifted_copy),'ctrl_c_sha256':digest(plain_copy),
       'automatic_primary_sha256':digest(auto_primary),'automatic_clipboard_sha256':digest(auto_clipboard),
       'no_application_input':True}})
+  assert command('copy-state',view=0)['selection']==auto_primary
+  key(16,True);key(16,False)  # Ordinary q clears the on-screen selection.
+  input_log=producer.with_suffix('.input')
+  eventually(lambda: input_log.stat().st_size>len(input_before),8)
+  input_after_typing=input_log.read_bytes()
+  assert input_after_typing==input_before+b'q'
+  cleared_selection=command('copy-state',view=0)['selection']
+  assert cleared_selection==''
   desktop_received=paste_in_desktop_entry()
   assert desktop_received==auto_primary
+  retained_primary=clipboard_text(primary=True)
+  retained_clipboard=clipboard_text()
+  assert retained_primary==retained_clipboard==auto_primary
+  named.append({'id':'NATIVE-PRIMARY-CLIPBOARD-AFTER-HIGHLIGHT-CLEARS','status':'PASS','observations':{
+      'highlight_cleared':cleared_selection=='',
+      'pty_input_hex':input_after_typing[len(input_before):].hex(),
+      'desktop_primary_sha256':digest(retained_primary),
+      'desktop_clipboard_sha256':digest(retained_clipboard)}})
   external_primary='independent middle click žółć'
   owner=set_desktop_clipboard(external_primary,primary=True)
   try:
@@ -249,7 +267,7 @@ try:
    expected=external_primary.encode()
    def received():
     while GLib.MainContext.default().pending(): GLib.MainContext.default().iteration(False)
-    data=producer.with_suffix('.input').read_bytes()[len(input_before):]
+    data=input_log.read_bytes()[len(input_after_typing):]
     return data if len(data)>=len(expected) else None
    terminal_received=eventually(received,8)
    assert terminal_received==expected

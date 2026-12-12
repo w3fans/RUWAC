@@ -1,4 +1,5 @@
-RUWAC v0.6.19
+RUWAC v0.6.21
 
-- Alt+M opens Machines search from the workspace or a clean machine editor. Search terms leave saved endpoints unchanged.
-- If a machine editor has unsaved changes, Alt+M preserves the draft and prompts you to save or cancel it before searching.
+- In a supported saved SSH session, Ctrl+V attaches a clipboard image to the selected managed Kimi Code draft without submitting it. The remote engine and terminal must support image offers.
+- The Controls menu remains available for explicit attachment. If the destination changes during an upload, RUWAC cancels delivery.
+- Native verification exercises official Kimi Code 2.10.0 with an isolated image-capable model over authenticated SSH, including the clipboard shortcut, cancellation on a tab switch, and explicit attachment.
