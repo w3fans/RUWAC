@@ -77,7 +77,7 @@ fn agent_of(root: &str) -> Option<Agent> {
                 return Some(Agent::Kimi);
             }
         } else {
-            if kimi_node_title(root, &cmdline)
+            if kimi_node_title(&cmdline, || fs::read_to_string(format!("{root}/comm")))
                 || args
                     .clone()
                     .nth(1)
@@ -94,11 +94,10 @@ fn agent_of(root: &str) -> Option<Agent> {
     None
 }
 
-fn kimi_node_title(proc_dir: &str, cmdline: &[u8]) -> bool {
+fn kimi_node_title(cmdline: &[u8], task_name: impl FnOnce() -> io::Result<String>) -> bool {
     // Kimi Code's Node entry point rewrites argv and the task name at startup.
     cmdline.starts_with(b"kimi-code\0\0")
-        && fs::read_to_string(format!("{proc_dir}/comm"))
-            .is_ok_and(|comm| comm.trim_end() == "kimi-code")
+        && task_name().is_ok_and(|comm| comm.trim_end() == "kimi-code")
 }
 
 fn kimi_node_entry(proc_dir: &str, script: &Path) -> bool {
@@ -399,17 +398,18 @@ mod tests {
 
     #[test]
     fn rewritten_kimi_node_title_requires_matching_task_name_and_blank_arguments() {
-        let dir = std::env::temp_dir().join(format!("ruwac-kimi-title-{}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
-        let proc_dir = dir.to_str().unwrap();
-        let comm = dir.join("comm");
-        fs::write(&comm, "node\n").unwrap();
-        assert!(!kimi_node_title(proc_dir, b"kimi-code\0\0"));
-        fs::write(comm, "kimi-code\n").unwrap();
-        assert!(kimi_node_title(proc_dir, b"kimi-code\0\0\0"));
-        assert!(!kimi_node_title(proc_dir, b"kimi-code\0worker.mjs\0"));
-        assert!(!kimi_node_title(proc_dir, b"other-kimi-code\0\0"));
-        fs::remove_dir_all(dir).unwrap();
+        assert!(!kimi_node_title(b"kimi-code\0\0", || Ok("node\n".into())));
+        assert!(kimi_node_title(b"kimi-code\0\0\0", || Ok(
+            "kimi-code\n".into()
+        )));
+        assert!(!kimi_node_title(
+            b"kimi-code\0worker.mjs\0",
+            || unreachable!()
+        ));
+        assert!(!kimi_node_title(b"other-kimi-code\0\0", || unreachable!()));
+        assert!(!kimi_node_title(b"kimi-code\0\0", || Err(
+            io::Error::other("Gone")
+        )));
     }
 
     #[test]
