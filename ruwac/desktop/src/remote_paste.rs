@@ -216,7 +216,8 @@ fn try_ssh_paste(view: &Rc<View>, explicit_png: bool) -> bool {
         std::thread::spawn(move || {
             let _permit = permit;
             let response = crate::remote_paste_upload::attach_original(
-                &target,
+                &target.binary,
+                &target.socket,
                 pending,
                 &allowed,
                 &token,

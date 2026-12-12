@@ -1206,6 +1206,7 @@ impl View {
         let w = Rc::downgrade(&v);
         wheel.connect_scroll(move |g, dx, dy| {
             if let Some(v) = w.upgrade() {
+                v.cancel_kimi_image_for_input();
                 if !v.selection_dragging.get()
                     && v.mouse_enabled()
                     && !g
@@ -2763,7 +2764,6 @@ impl View {
         self.grid_flag("mouse")
     }
     pub fn mouse(&self, button: u32, x: f64, y: f64, release: bool) {
-        self.cancel_kimi_image_for_input();
         self.mouse_with_mods(button, x, y, release, gdk::ModifierType::empty());
     }
     pub fn mouse_with_mods(
@@ -2841,6 +2841,7 @@ impl View {
             }
         }
         if !release {
+            self.cancel_kimi_image_for_input();
             self.focus_at(x, y);
         }
         if button == 2 {

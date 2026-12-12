@@ -43,7 +43,8 @@ fn ssh_command(argv: &[String]) -> Command {
 
 /// Attach a previously staged PNG through the same authenticated SSH master.
 pub fn attach_original(
-    target: &crate::launches::KimiImageEndpoint,
+    binary: &str,
+    socket: &str,
     uploaded: std::sync::mpsc::Receiver<Vec<u8>>,
     allowed: &AtomicBool,
     transport: &str,
@@ -52,9 +53,9 @@ pub fn attach_original(
 ) -> Result<(), String> {
     let argv = crate::ssh_transport::client(transport, pid).map_err(|e| e.to_string())?;
     let quote = crate::ssh_transport::quote;
-    let mut remote = quote(&target.binary);
-    if !target.socket.is_empty() {
-        remote.push_str(&format!(" --socket {}", quote(&target.socket)));
+    let mut remote = quote(binary);
+    if !socket.is_empty() {
+        remote.push_str(&format!(" --socket {}", quote(socket)));
     }
     remote.push_str(" --internal-ssh-image-offer");
     let out = bounded_process::exchange_ready(
