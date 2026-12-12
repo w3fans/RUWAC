@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.6.18 — 2026-12-12 — Stable source release
+
+- Restored ordinary mouse selection in nested terminals running the official Kimi Code CLI. When held mouse motion stays in the same terminal cell, the original application click is preserved.
+- Added native checks for shell selection, desktop PRIMARY paste, copy-on-select, word selection, wheel history and exact remote Control-key sequences.
+
 ## v0.6.17 — 2026-12-12 — Stable source release
 
 - Restored the Controls menu actions for the selected terminal. Clear message acknowledges delivery warnings without clearing history, Stage clipboard PNG reports the staged image and offers its path, and Attach clipboard PNG uses the same guarded routes as Ctrl+V.

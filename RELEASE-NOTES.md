@@ -1,5 +1,6 @@
-RUWAC v0.6.17
+RUWAC v0.6.18
 
-- Clear message acknowledges a delivery warning while keeping terminal history. Stage clipboard PNG shows the image dimensions and size and gives you a Copy file path action.
-- Attach clipboard PNG shares the Ctrl+V path for supported Codex and Claude sessions and uses the original saved SSH connection for remote delivery. Attachment leaves the draft unsubmitted.
-- Release acceptance now checks seven Controls interactions by name using real GNOME Wayland keyboard and pointer events.
+- Dragging over official Kimi Code output in nested RUWAC now copies the selected text to PRIMARY. Normal clicks and wheel input still reach the application. This fix covers Kimi's Node process title after startup.
+- A mouse report that stays in the same terminal cell while the button is held now preserves the application click on release.
+- Release acceptance checks the desktop clipboard and remote keyboard workflows listed in the owner checklist, including bidirectional desktop PRIMARY paste and real direct and nested SSH control bytes.
+- Kimi screenshot attachment on headless SSH remains pending. Ordinary local Kimi Ctrl+V uses its desktop clipboard support.
