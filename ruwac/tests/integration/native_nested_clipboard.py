@@ -13,7 +13,7 @@ from contextlib import ExitStack
 from pathlib import Path
 import gi
 gi.require_version('Gdk','4.0');gi.require_version('Gtk','4.0')
-from gi.repository import Gdk,Gio,GLib,Gtk
+from gi.repository import Gdk,Gio,GLib,GObject,Gtk
 Gtk.init()
 from spike import Client,eventually
 from remote_audio_forward import start_fixture_sshd
@@ -68,7 +68,10 @@ def start(argv,name):
 def rpc(sock,method,args=None):
  with Client(sock)as c:return c.call(method,args)
 def pump():
- while GLib.MainContext.default().pending():GLib.MainContext.default().iteration(False)
+ context=GLib.MainContext.default()
+ for _ in range(64):
+  if not context.pending():break
+  context.iteration(False)
 def command(action,**kw):
  global seq
  seq+=1;tmp=r/'request.tmp';tmp.write_text(json.dumps(dict(seq=seq,action=action,**kw)));tmp.replace(r/'gui-request.json')
@@ -85,19 +88,34 @@ def chord(code,shift=False):
  if shift:key(42,False)
  key(29,False);time.sleep(.3)
 def clipboard_text(primary=False, view=0):
- """The desktop selection as another native client reads it."""
- results=[];reader=Gtk.Window();reader.set_default_size(200,100);reader.present()
- def focused():
-  pump();return reader.is_active()
- eventually(focused,8)
- clip=display.get_primary_clipboard()if primary else display.get_clipboard()
+ """Read the compositor offer with this independent native client."""
+ results=[]
+ reader=Gtk.Window()
+ reader.set_default_size(200,100)
+ reader.present()
+ clip=display.get_primary_clipboard() if primary else display.get_clipboard()
+ selection='PRIMARY' if primary else 'CLIPBOARD'
+ def offered_text():
+  pump()
+  return reader.is_active() and clip.get_formats().contain_gtype(GObject.TYPE_STRING)
  def done(obj,result):
   try:results.append(obj.read_text_finish(result))
-  except GLib.Error:results.append(None)
- clip.read_text_async(None,done)
+  except GLib.Error as error:results.append(error)
  def value():
-  pump();return results if results else None
- try:eventually(value,8);return results[0]
+  pump()
+  return results if results else None
+ try:
+  # On Wayland, a new window can become active before the compositor
+  # announces the selection and GDK advertises its text representation.
+  try:eventually(offered_text,8)
+  except AssertionError as error:
+   raise AssertionError({'selection':selection,'reader_active':reader.is_active(),
+                         'offered_formats':list(clip.get_formats().get_mime_types())}) from error
+  clip.read_text_async(None,done)
+  eventually(value,8)
+  if isinstance(results[0],GLib.Error):
+   raise AssertionError(f'Could not read independent Wayland {selection}: {results[0]}')
+  return results[0]
  finally:
   reader.close();pump()
   eventually(lambda:command('inspect',view=view)['active'],8);command('focus-view',view=view);time.sleep(.2)
