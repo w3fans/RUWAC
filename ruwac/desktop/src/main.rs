@@ -639,6 +639,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
   remote_paste::configure(stage.clone(),image_profile.clone());
   let paste_views=all.clone();window.connect_is_active_notify(move|w|{if !w.is_active(){for v in paste_views.borrow().iter(){v.cancel_image_paste();}}});
   let machine_shell=Rc::new(sidebar_shell::Shell::new(&sidebar,&tabs,&choices,show_machines));workspace_overlay.set_child(Some(&machine_shell.view));chrome.actions.append(&machine_shell.button);tabs.set_hexpand(true);let (t,m,f)=(tabs.clone(),focus_memory.clone(),focus_view.clone());machine_shell.view.connect_show_sidebar_notify(move|v|{if !v.shows_sidebar(){tiles::focus_selected(&t,&m,&f);let(v,t,m,f)=(v.downgrade(),t.clone(),m.clone(),f.clone());glib::timeout_add_local_once(Duration::from_millis(250),move||{if v.upgrade().is_some_and(|v|!v.shows_sidebar()&&v.root().and_downcast::<gtk::Window>().is_some_and(|w|w.is_active())){tiles::focus_selected(&t,&m,&f);}});}});
+  let search_machines = gtk::gio::SimpleAction::new("search-machines", None);
+  let (overlay, query) = (machine_shell.view.downgrade(), search.downgrade());
+  search_machines.connect_activate(move |_, _| {
+      if let Some((overlay, query)) = overlay.upgrade().zip(query.upgrade()) {
+          overlay.set_show_sidebar(true);
+          query.grab_focus();
+          query.select_region(0, -1);
+      }
+  });
+  window.add_action(&search_machines);
   // RDP focus sends system shortcuts to the remote; AltGr returns the next one to this desktop.
   let grab=system_shortcuts::Grab::new(&window,{let rv=rdp_views.clone();move|f|rv.borrow().iter().any(|r|r.owns_focus(f))});
   let g=grab.clone();window.connect_focus_widget_notify(move|_|g.update());let g=grab.clone();window.connect_is_active_notify(move|_|g.update());let key_grab=grab.clone();
@@ -660,7 +670,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let epoch=menu_epoch.clone();let slot=Rc::new(RefCell::new(None));let pending=slot.clone();
         let handler=agent_menu.connect_map(move|menu|{if let Some(id)=pending.borrow_mut().take(){menu.disconnect(id);}if epoch.get()==ticket&&menu.root().and_downcast::<gtk::Window>().is_some_and(|w|w.is_active()){menu.popup();}});*slot.borrow_mut()=Some(handler);
       }}
-      else{shell.view.set_show_sidebar(true);search.grab_focus();}
+      else{search_machines.activate(None);}
       return glib::Propagation::Stop;
     }
     if let Some(selection)=numbered {if let Some(index)=selection {shortcuts::select_tab(&tab_switch,index);}return glib::Propagation::Stop;}
