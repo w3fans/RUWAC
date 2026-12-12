@@ -1,5 +1,5 @@
-RUWAC v0.6.21
+RUWAC v0.6.22
 
-- In a supported saved SSH session, Ctrl+V attaches a clipboard image to the selected managed Kimi Code draft without submitting it. The remote engine and terminal must support image offers.
-- The Controls menu remains available for explicit attachment. If the destination changes during an upload, RUWAC cancels delivery.
-- Native verification exercises official Kimi Code 2.10.0 with an isolated image-capable model over authenticated SSH, including the clipboard shortcut, cancellation on a tab switch, and explicit attachment.
+- You can select and scroll through Claude Code classic output even when its prompt contains a nonbreaking space. The correction also preserves that character in live terminal history.
+- Verified on genuine Claude Code 2.1.334 running with a generated model in direct and nested terminals under Wayland.
+- Release checks now verify that PRIMARY and CLIPBOARD survive a cleared highlight and that middle-click paste reaches the selected nested SSH terminal.
