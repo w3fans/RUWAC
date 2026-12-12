@@ -566,6 +566,20 @@ impl Chrome {
         content: &impl IsA<gtk::Widget>,
         q: &serde_json::Value,
     ) -> serde_json::Value {
+        if let Some(name) = q["widget_bounds"].as_str() {
+            let bounds = RefCell::new(None);
+            walk(window.upcast_ref(), &|widget| {
+                let label_matches = widget
+                    .downcast_ref::<gtk::Button>()
+                    .is_some_and(|button| button.label().as_deref() == Some(name));
+                if widget.is_mapped() && (widget.widget_name() == name || label_matches) {
+                    *bounds.borrow_mut() = widget
+                        .compute_bounds(window)
+                        .map(|r| [r.x(), r.y(), r.width(), r.height()]);
+                }
+            });
+            return serde_json::json!({"bounds": bounds.into_inner()});
+        }
         if let (Some(w), Some(h)) = (q["width"].as_i64(), q["height"].as_i64()) {
             window.set_default_size(w.clamp(500, 3200) as i32, h.clamp(400, 2000) as i32);
         }

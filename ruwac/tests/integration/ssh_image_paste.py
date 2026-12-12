@@ -9,6 +9,7 @@ import subprocess, sys, tempfile, time, uuid
 from pathlib import Path
 from PIL import Image
 from spike import Client, eventually
+from native_controls_actions import controls_click
 
 p=argparse.ArgumentParser()
 for flag in ['binary','gui','driver']:p.add_argument('--'+flag,required=True)
@@ -190,14 +191,13 @@ try:
   ])
   baseline=received(0)
   if a.controls_attach:
-   command('gui', 'chrome', open=True)
-   command('gui', 'chrome', press='attach-terminal-png')
+   controls_click(command, notify, 'attach-terminal-png')
    added = eventually(uploaded_path, 12)
    eventually(lambda:not command('gui','ssh-image-paste')['pending'])
    assert received(0)==baseline+added and received(1)==received('decoy')==b''
    menu_path=Path(shlex.split(added.decode())[0])
    cases.append({'id':'CONTROLS-PNG-SAVED-SSH','status':'PASS','observations':{
-    'path_count':1,'submitted':False,'decoy_bytes':0,
+    'path_count':1,'submitted':False,'decoy_bytes':0,'input_route':'mutter-controls-click',
     'source_png_sha256':digest(image),'uploaded_png_sha256':digest(menu_path)}})
    record('Controls attachment uses the original saved SSH terminal and exact PNG')
    baseline=received(0)

@@ -77,6 +77,9 @@ use std::{
     time::{Duration, Instant},
 };
 use view::View;
+
+const ATTACH_PNG_LABEL: &str = "Attach PNG to Codex or Claude Code";
+
 fn main() {
     if let Some(status) = ssh_transport::run_forward_worker_if_requested() {
         std::process::exit(status);
@@ -241,7 +244,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--help" => {
                 println!("Short options: {}", flags::help(flags::DESKTOP));
                 println!(
-                    "ruwac-desktop --socket PRIVATE_SOCKET [--session SESSION]... [--staging-dir PRIVATE_DIRECTORY]\nOptional --new-instance opens a separate desktop process while preserving existing windows. --window-id window_HEX uses an independent saved workspace; the New window button supplies it.\nOptional --allow-workspace-control authorizes workspace lifecycle and focus operations; --allow-rdp-control separately authorizes RDP lifecycle control.\nAlt+1…9/0 selects workspace tabs; AltGr tap toggles Map keys. Alt+M machines; other Alt letters go to applications; --theme dark|light|system (default dark).\nCtrl+Alt+A GUI controls; Ctrl+A goes to applications; Ctrl+Shift+C/V desktop selection; Shift+drag overrides application mouse.\nMachines overlays the workspace and hides after selection; pin and width controls are in Preferences. Optional --show-machines opens it at startup.\nOptional independent GTK client; daemon owns PTYs. Attach PNG to Codex targets the selected local Codex draft; no automatic submission."
+                    "ruwac-desktop --socket PRIVATE_SOCKET [--session SESSION]... [--staging-dir PRIVATE_DIRECTORY]\nOptional --new-instance opens a separate desktop process while preserving existing windows. --window-id window_HEX uses an independent saved workspace; the New window button supplies it.\nOptional --allow-workspace-control authorizes workspace lifecycle and focus operations; --allow-rdp-control separately authorizes RDP lifecycle control.\nAlt+1…9/0 selects workspace tabs; AltGr tap toggles Map keys. Alt+M machines; other Alt letters go to applications; --theme dark|light|system (default dark).\nCtrl+Alt+A GUI controls; Ctrl+A goes to applications; Ctrl+Shift+C/V desktop selection; Shift+drag overrides application mouse.\nMachines overlays the workspace and hides after selection; pin and width controls are in Preferences. Optional --show-machines opens it at startup.\nOptional independent GTK client; daemon owns PTYs. Controls can stage clipboard PNGs and route them to a selected Codex or Claude Code terminal locally or through saved SSH without submitting the prompt."
                 );
                 return Ok(());
             }
@@ -415,8 +418,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
   let owned_images:Rc<RefCell<Vec<PathBuf>>>=Rc::new(RefCell::new(Vec::new()));
   let toasts = adw::ToastOverlay::new();
   toasts.set_child(Some(&box_));
+  let finish_control = {
+    let (toasts, chrome) = (toasts.downgrade(), Rc::downgrade(&chrome));
+    Rc::new(move |notice: Option<&str>| {
+      if let Some(chrome) = chrome.upgrade() {
+        chrome.dismiss_controls();
+      }
+      if let Some((notice, toasts)) = notice.zip(toasts.upgrade()) {
+        toasts.add_toast(adw::Toast::new(notice));
+      }
+    })
+  };
   let control_target = {
-    let (tabs, views, memory, toasts, chrome) = (tabs.clone(), all.clone(), focus_memory.clone(), toasts.downgrade(), Rc::downgrade(&chrome));
+    let (tabs, views, memory, finish) = (tabs.clone(), all.clone(), focus_memory.clone(), finish_control.clone());
     Rc::new(move || {
       let target = tabs.selected_page().and_then(|page| {
         let id = tiles::focused_id(&tabs, &memory).or_else(|| {
@@ -426,31 +440,31 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         })?;
         views.borrow().iter().find(|view| view.root.widget_name().as_str() == id).cloned()
       });
-      if let Some(chrome) = chrome.upgrade() {
-        chrome.dismiss_controls();
-      }
-      if target.is_none() {
-        if let Some(toasts) = toasts.upgrade() {
-          toasts.add_toast(adw::Toast::new("Select a terminal pane to use this control"));
-        }
-      }
+      finish(target.is_none().then_some("Select a terminal pane to use this control"));
       target
     })
   };
   let clear = gtk::Button::with_label("Clear message");
   clear.set_widget_name("clear-terminal-message");
   tools.append(&clear);
-  let (target, messages) = (control_target.clone(), toasts.downgrade());
+  let (clear_tabs, clear_views) = (tabs.clone(), all.clone());
   clear.connect_clicked(move |_| {
-    if let Some(view) = target() {
-      view.warning.borrow_mut().take();
-      view.status.set_text("Delivery warning acknowledged");
-      if let Some(messages) = messages.upgrade() {
-        messages.add_toast(adw::Toast::new("Delivery warning acknowledged"));
+    let mut acknowledged = false;
+    if let Some(page) = clear_tabs.selected_page() {
+      for view in clear_views.borrow().iter().filter(|v| tiles::contains(&page.child(), &v.root)) {
+        view.warning.borrow_mut().take();
+        view.status.set_text("Delivery warning acknowledged");
+        acknowledged = true;
       }
     }
+    finish_control(Some(if acknowledged {
+      "Delivery warning acknowledged"
+    } else {
+      "Select a terminal pane to use this control"
+    }));
   });
   let image_button = gtk::Button::with_label("Stage clipboard PNG");
+  image_button.set_widget_name("stage-terminal-png");
   tools.append(&image_button);
   let (target, directory, owned, messages) = (control_target.clone(), stage.clone(), owned_images.clone(), toasts.downgrade());
   image_button.connect_clicked(move |_| {
@@ -508,7 +522,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
       });
   });
-  let attach_button = gtk::Button::with_label("Attach PNG to Codex or Claude Code");
+  let attach_button = gtk::Button::with_label(ATTACH_PNG_LABEL);
   attach_button.set_widget_name("attach-terminal-png");
   attach_button.set_tooltip_text(Some("Attach the desktop clipboard PNG to the selected agent draft without submitting it"));
   tools.append(&attach_button);
@@ -861,7 +875,7 @@ v.set_display(q["mode"].as_str().unwrap_or("fit"),q["zoom"].as_f64().unwrap_or(1
     "copy"=>{v.select_fixture();v.copy_clipboard(q["primary"]==true);reply(json!({"offered":true}));},
     "paste"=>{v.paste_clipboard(q["primary"]==true);reply(json!({"async":true}));},
     "read-text"=>{let epoch=v.broker.borrow().epoch();let primary=q["primary"]==true;let display=v.area.display();let buffer=if primary{display.primary_clipboard()}else{display.clipboard()};let scope=if primary{ruwac_clipboard::ClipScope::Primary}else{ruwac_clipboard::ClipScope::Clipboard};clipboard::read_text(&buffer,v.broker.clone(),epoch,scope,Duration::from_millis(q["delay_ms"].as_u64().unwrap_or(0).min(100)),move|r|{use sha2::{Digest,Sha256};reply(match r{Ok(t)=>json!({"bytes":t.len(),"sha256":format!("{:x}",Sha256::digest(t.as_bytes()))}),Err(e)=>json!({"error":e})});});},
-    "attach-image-button"=>reply(json!({"clicked":sessions::fixture(&window,"Attach PNG to Codex")})),
+    "attach-image-button"=>reply(json!({"clicked":sessions::fixture(&window,ATTACH_PNG_LABEL)})),
     "attach-image"=>{if let Some(stage)=staging.clone(){let(t,root)=(tabs.downgrade(),v.root.downgrade());let selected:Rc<dyn Fn()->bool>=Rc::new(move||t.upgrade().zip(root.upgrade()).is_some_and(|(t,r)|t.selected_page().is_some_and(|p|tiles::contains(&p.child(),&r))));image_attach::clipboard(&v,stage,selected,Duration::from_millis(q["delay_ms"].as_u64().unwrap_or(0).min(100)),move|result|reply(match result{Ok(v)=>v,Err(error)=>json!({"error":error})}));}else{reply(json!({"error":"Private stage required"}));}},
     "read-image"=>{if let Some(stage)=staging.clone(){let epoch=v.broker.borrow().epoch();let owned=owned.clone();clipboard::ingest_png(&v.area.display().clipboard(),stage,v.broker.clone(),epoch,q["limit"].as_u64().unwrap_or(ruwac_clipboard::MAX_IMAGE_BYTES as u64)as usize,Duration::from_millis(q["delay_ms"].as_u64().unwrap_or(0).min(100)),move|r|reply(match r{Ok(r)=>{owned.borrow_mut().push(r.path.clone());json!({"path":r.path,"sha256":r.sha256,"bytes":r.bytes,"width":r.width,"height":r.height})},Err(e)=>json!({"error":e})}));}else{reply(json!({"error":"staging directory required"}));}},
     "click"=>{v.click(q["x"].as_f64().unwrap_or(1.0),q["y"].as_f64().unwrap_or(1.0),q["button"].as_u64().unwrap_or(1)as u32,gdk::ModifierType::from_bits_truncate(q["mods"].as_u64().unwrap_or(0)as u32),q["release"]==true);reply(json!({"handler":"synthetic GTK click dispatch"}));},
