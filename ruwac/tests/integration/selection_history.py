@@ -241,9 +241,13 @@ try:
  bottom=command(root,'history-viewport')['offset']
  assert bottom<middle,'Visible bottom edge did not scroll toward newer history'
  if a.external_unicode_primary:
+  # Having verified the bottom edge, move off it so its scroll timer cannot
+  # undo the earlier-history wheel motion before the viewport is observed.
+  move(ox+15*cw,oy+3*ch)
+  wheel_start=command(root,'history-viewport')['offset']
   control('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,-90.,0)))
   control('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,-90.,1)))
-  eventually(lambda:command(root,'history-viewport')['offset']>bottom)
+  eventually(lambda:command(root,'history-viewport')['offset']>wheel_start)
  control('NotifyPointerButton',GLib.Variant('(ib)',(272,False)));key(42,False)
  released=command(root,'history-viewport')['offset'];time.sleep(.2)
  assert command(root,'history-viewport')['offset']==released,'Released selection kept scrolling'
