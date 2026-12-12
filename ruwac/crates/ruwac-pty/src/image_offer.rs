@@ -629,20 +629,21 @@ mod tests {
         let worker = std::thread::spawn(move || {
             provider::serve(offer, b"\x89PNG\r\n\x1a\nfixture", || true)
         });
+        // This fixture is also compiled as a module in the GTK test binary.
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let reader = format!("{module}::provider_clipboard_reader_process");
         let run = |check| {
             let child = fixture_command(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "image_offer::tests::provider_clipboard_reader_process",
-                ])
+                .args(["--exact", &reader])
                 .env("XDG_RUNTIME_DIR", &runtime.0)
                 .env("RUWAC_TEST_PROVIDER_CLIPBOARD", check)
                 .output()
                 .unwrap();
+            let stdout = String::from_utf8_lossy(&child.stdout);
             assert!(
-                child.status.success(),
+                child.status.success() && stdout.contains("running 1 test"),
                 "{check}: {} {}",
-                String::from_utf8_lossy(&child.stdout),
+                stdout,
                 String::from_utf8_lossy(&child.stderr)
             );
         };
