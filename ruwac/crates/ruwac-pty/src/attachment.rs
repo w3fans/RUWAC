@@ -77,11 +77,12 @@ fn agent_of(root: &str) -> Option<Agent> {
                 return Some(Agent::Kimi);
             }
         } else {
-            if args
-                .clone()
-                .nth(1)
-                .and_then(|arg| std::str::from_utf8(arg).ok())
-                .is_some_and(|script| kimi_node_entry(root, Path::new(script)))
+            if kimi_node_title(root, &cmdline)
+                || args
+                    .clone()
+                    .nth(1)
+                    .and_then(|arg| std::str::from_utf8(arg).ok())
+                    .is_some_and(|script| kimi_node_entry(root, Path::new(script)))
             {
                 return Some(Agent::Kimi);
             }
@@ -91,6 +92,13 @@ fn agent_of(root: &str) -> Option<Agent> {
         }
     }
     None
+}
+
+fn kimi_node_title(proc_dir: &str, cmdline: &[u8]) -> bool {
+    // Kimi Code's Node entry point rewrites argv and the task name at startup.
+    cmdline.starts_with(b"kimi-code\0\0")
+        && fs::read_to_string(format!("{proc_dir}/comm"))
+            .is_ok_and(|comm| comm.trim_end() == "kimi-code")
 }
 
 fn kimi_node_entry(proc_dir: &str, script: &Path) -> bool {
@@ -387,6 +395,21 @@ mod tests {
             proc_dir,
             Path::new("/usr/lib/node_modules/@moonshot-ai/kimi-code/dist/main.mjs.bak")
         ));
+    }
+
+    #[test]
+    fn rewritten_kimi_node_title_requires_matching_task_name_and_blank_arguments() {
+        let dir = std::env::temp_dir().join(format!("ruwac-kimi-title-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let proc_dir = dir.to_str().unwrap();
+        let comm = dir.join("comm");
+        fs::write(&comm, "node\n").unwrap();
+        assert!(!kimi_node_title(proc_dir, b"kimi-code\0\0"));
+        fs::write(comm, "kimi-code\n").unwrap();
+        assert!(kimi_node_title(proc_dir, b"kimi-code\0\0\0"));
+        assert!(!kimi_node_title(proc_dir, b"kimi-code\0worker.mjs\0"));
+        assert!(!kimi_node_title(proc_dir, b"other-kimi-code\0\0"));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
