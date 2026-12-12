@@ -8,12 +8,17 @@ from spike import eventually
 def click_widget(command, notify, widget):
     window = command('gui', 'chrome')
     previous = None
+    last_change = time.monotonic()
 
     def settled_bounds():
-        nonlocal previous
+        nonlocal previous, last_change
         bounds = command('gui', 'chrome', widget_bounds=widget)['bounds']
+        now = time.monotonic()
         if bounds is None or bounds != previous:
             previous = bounds
+            last_change = now
+            return None
+        if now - last_change < .25:
             return None
         x, y, width, height = bounds
         if (width > 0 and height > 0 and 0 <= x and 0 <= y
