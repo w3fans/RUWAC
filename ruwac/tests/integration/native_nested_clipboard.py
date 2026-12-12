@@ -8,7 +8,7 @@ by another Wayland client, and that an unsolicited OSC 52 write does not.
 --inner-binary/--outer-binary run the inner/outer engine from another (e.g. preserved older)
 release; its OSC 52 CLIPBOARD result is then recorded, not asserted.
 """
-import argparse,json,os,shlex,subprocess,sys,tempfile,time
+import argparse,json,os,re,shlex,subprocess,sys,tempfile,time
 from contextlib import ExitStack
 from pathlib import Path
 import gi
@@ -25,10 +25,12 @@ p.add_argument('--delayed-primary-only', action='store_true',
                help='Run only the delayed desktop PRIMARY regression')
 p.add_argument('--cross-ssh-primary', action='store_true',
                help='Select shell output in an SSH-attached RUWAC and paste PRIMARY into an independent SSH terminal')
+p.add_argument('--kimi-node-selection', action='store_true',
+               help='Verify nested selection and application mouse routing for the Kimi Code Node process title')
 p.add_argument('--inner-binary',type=Path);p.add_argument('--outer-binary',type=Path);p.add_argument('--baseline',action='store_true')
 a=p.parse_args();assert os.environ.get('WAYLAND_DISPLAY')=='ruwac-test'
-if a.cross_ssh_primary and (a.delayed_primary or a.delayed_primary_only or a.baseline):
- p.error('--cross-ssh-primary is a separate acceptance scenario')
+if (a.cross_ssh_primary or a.kimi_node_selection) and (a.delayed_primary or a.delayed_primary_only or a.baseline or (a.cross_ssh_primary and a.kimi_node_selection)):
+ p.error('Choose an individual native clipboard acceptance scenario')
 inner_binary=a.inner_binary or a.binary;outer_binary=a.outer_binary or a.binary;legacy_inner=a.inner_binary is not None
 r=Path(tempfile.mkdtemp(prefix='nested-clipboard-',dir=a.evidence));r.chmod(0o700)
 env={**os.environ,'GTK_A11Y':'none','GSETTINGS_BACKEND':'memory','SHELL':'/bin/bash','TERM':'xterm-256color'}
@@ -153,7 +155,16 @@ cleanup=ExitStack()
 try:
  seat_path=bus.call_sync(service,'/org/gnome/Mutter/RemoteDesktop',service,'CreateSession',None,None,Gio.DBusCallFlags.NONE,5000,None).unpack()[0];seat('Start');seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(1.,1.)));key(194,True);key(194,False)
  start([inner_binary,'--socket',inner,'serve'],'inner-daemon');eventually(inner.exists)
- inner_ids=rpc(inner,'session.create',{'name':'inner','argv':['/bin/bash','--rcfile',str(r/'rc'),'-i']})
+ if a.kimi_node_selection:
+  fixture = Path(__file__).resolve().parents[1] / 'fixtures' / 'kimi_node_title.c'
+  node = r / 'node'
+  kimi_log = r / 'fixture-mouse.input'
+  subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-o', str(node), str(fixture)], check=True)
+  inner_argv = ['/bin/bash', '-c', 'export RUWAC_KIMI_FIXTURE_LOG="$2"; exec -a kimi-code "$1" ""',
+                'generated-kimi-node', str(node), str(kimi_log)]
+ else:
+  inner_argv = ['/bin/bash','--rcfile',str(r/'rc'),'-i']
+ inner_ids=rpc(inner,'session.create',{'name':'inner','argv':inner_argv})
  start([outer_binary,'--socket',outer,'serve'],'outer-daemon');eventually(outer.exists)
  inner_client = [str(a.binary), '--socket', str(inner), '-r', 'inner']
  if a.cross_ssh_primary:
@@ -193,7 +204,36 @@ try:
  command('focus-view', view=0)
  display=Gdk.Display.get_default();assert display is not None
  observed['inner_engine']=subprocess.run([str(inner_binary),'--version'],capture_output=True,text=True).stdout.strip()
- if a.cross_ssh_primary:
+ if a.kimi_node_selection:
+  def click_agent():
+   row,col=locate('KIMI_NODE_READY')
+   pointer_to(col+3,row)
+   start=len(kimi_log.read_bytes())
+   seat('NotifyPointerButton', GLib.Variant('(ib)', (272, True)))
+   time.sleep(.15)
+   seat('NotifyPointerButton', GLib.Variant('(ib)', (272, False)))
+   return eventually(lambda: re.search(rb'\x1b\[<0;\d+;\d+m', kimi_log.read_bytes()[start:]) is not None,5)
+  received_click = click_agent()
+  seat('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,-30.,0)))
+  seat('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,-30.,1)))
+  received_wheel = eventually(lambda: b'\x1b[<64;' in kimi_log.read_bytes(),5)
+  prior_mouse = len(kimi_log.read_bytes())
+  expected = 'Generated Kimi selection'
+  drag(expected)
+  independent_text = clipboard_text(primary=True)
+  drag_log = kimi_log.read_bytes()[prior_mouse:]
+  drag_bytes = sum(len(event) for event in re.findall(rb'\x1b\[<(?:0|32);\d+;\d+[Mm]', drag_log))
+  click_after_selection = click_agent()
+  probe=rpc(inner,'agent.probe',{'pane':inner_ids['pane']})
+  observations={'input_route':'mutter', 'provider_detected':probe['process_detected'] and probe['adapter']=='kimi',
+                'external_primary_hex':(independent_text or '').encode().hex(), 'drag_bytes':drag_bytes,
+                'normal_click_reached_application':bool(received_click and click_after_selection),
+                'wheel_reached_application':bool(received_wheel)}
+  passed = observations['provider_detected'] and independent_text==expected and drag_bytes==0 and received_click and click_after_selection and received_wheel
+  case='NATIVE-KIMI-NODE-MOUSE-SELECTION'
+  cases.append({'id':case,'status':'PASS' if passed else 'FAIL','observations':observations})
+  check(case,passed,observations)
+ elif a.cross_ssh_primary:
   expected_text = 'PRIMARY_cross_endpoint_ls_output'
   generated = r / 'listed-directory'
   generated.mkdir(mode=0o700)
@@ -206,12 +246,24 @@ try:
   rpc(outer, 'buffer.set', {'session': other['session'], 'text': 'Stale independent Screen buffer'})
   command('tab-select', tab=1)
   command('focus-view', view=1)
-  eventually(lambda: command('inspect', view=1)['target'] == other['pane'])
-  pointer_to(2, 2, view=1)
+  def receiver_ready():
+   info = command('inspect', view=1)
+   return (info['active'] and info['target'] == other['pane'] and info['selected_tab'] == 1
+       and info['clipboard_owner'] == other['session']
+       and command('history-viewport', view=1)['focus'])
+  eventually(receiver_ready, 5)
+  assert independent_text == expected_text, {'desktop_primary': independent_text}
+  row, col = locate('RUWAC_RECEIVER_READY', view=1)
+  pointer_to(col, row, view=1)
   seat('NotifyPointerButton', GLib.Variant('(ib)', (274, True)))
   time.sleep(.08)
   seat('NotifyPointerButton', GLib.Variant('(ib)', (274, False)))
-  eventually(lambda: received_ssh.stat().st_size, 5)
+  try:
+   eventually(lambda: received_ssh.stat().st_size, 5)
+  except AssertionError as error:
+   raise AssertionError({'selected_view': command('inspect', view=1),
+                         'desktop_primary': independent_text,
+                         'receiver_bytes': received_ssh.read_bytes().hex()}) from error
   time.sleep(.15)
   actual = received_ssh.read_bytes()
   expected = expected_text.encode()

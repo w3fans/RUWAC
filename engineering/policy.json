@@ -311,7 +311,7 @@
         "--evidence",
         "{evidence}"
       ],
-      "seconds": 195,
+      "seconds": 210,
       "release_gate": "png-attachment",
       "case_evidence": "native-cases.json",
       "required_cases": {
@@ -659,6 +659,62 @@
             "desktop_primary_hex": "5052494d4152595f6469726563745f7373685f6c735f6f7574707574"
           }
         },
+        "NATIVE-DOUBLE-CLICK-WORD-SELECTION": {
+          "observations": {
+            "input_route": "mutter-double-click",
+            "primary_sha256_by_mode": {
+              "A": "fc4dcd4e9db99d9bb4d800c232de6289cc2c38c635891ca89919aff8c9a59e22",
+              "U": "1c14573a2947de5b8bc41d59aa4b6445f8687b1475e3ad6c169acdad93f2cb53",
+              "C": "e89b8e5fa2ab010e2bf4d9245b9e0fc2dbd5213500605240ec8a768cbdbd96f2",
+              "E": "427274538f1f24ef137872891551ffb4263f6edd90c80c533534578e8a5a9893",
+              "W": "9c56cc51b374c3ba189210d5b6d4bf57790d351c96c47c02190ecf1e430635ab",
+              "H": "27042f4e6eca7d0b2a7ee4026df2ecfa51d3339e6d122aa099118ecd8563bad9"
+            },
+            "normal_click_reached_application": true,
+            "shift_override_preserved_application_input": true
+          }
+        },
+        "NATIVE-PRIMARY-COPY-PREFERENCES": {
+          "observations": {
+            "clipboard_preserved_when_disabled_sha256": "240d458c186113d74aa99bc29c3e729557bf94c682996e97c0bbeb1b2f0577e6",
+            "ctrl_shift_c_sha256": "1c14573a2947de5b8bc41d59aa4b6445f8687b1475e3ad6c169acdad93f2cb53",
+            "ctrl_c_sha256": "fc4dcd4e9db99d9bb4d800c232de6289cc2c38c635891ca89919aff8c9a59e22",
+            "automatic_primary_sha256": "427274538f1f24ef137872891551ffb4263f6edd90c80c533534578e8a5a9893",
+            "automatic_clipboard_sha256": "427274538f1f24ef137872891551ffb4263f6edd90c80c533534578e8a5a9893",
+            "no_application_input": true
+          }
+        },
+        "NATIVE-WHEEL-DRAG-UNICODE-PRIMARY": {
+          "observations": {
+            "input_route": "mutter-drag-wheel-and-edge-release",
+            "wrapped_and_multiline": true,
+            "unicode_sample": "\u017e\u00f3\u0142\u0107\ud83e\uddea",
+            "edge_release_stops_scrolling": true
+          },
+          "matching_observations": [
+            [
+              "source_selected_sha256",
+              "external_primary_sha256"
+            ]
+          ]
+        },
+        "NATIVE-PRIMARY-DESKTOP-BIDIRECTIONAL": {
+          "observations": {
+            "input_route": "mutter-middle-click",
+            "ruwac_to_desktop_sha256": "427274538f1f24ef137872891551ffb4263f6edd90c80c533534578e8a5a9893",
+            "desktop_to_ruwac_sha256": "52565133184c50eab58f7160b2c3e2ced1a0617827c9336b8654cb1a4c37716e"
+          }
+        },
+        "NATIVE-KIMI-NODE-MOUSE-SELECTION": {
+          "observations": {
+            "input_route": "mutter",
+            "provider_detected": true,
+            "external_primary_hex": "47656e657261746564204b696d692073656c656374696f6e",
+            "drag_bytes": 0,
+            "normal_click_reached_application": true,
+            "wheel_reached_application": true
+          }
+        },
         "NATIVE-ORDINARY-CTRL-LETTERS": {
           "observations": {
             "keyboard_route": "mutter",
@@ -893,7 +949,9 @@
         "NATIVE-NESTED-PRIMARY-DELAYED",
         "NATIVE-PRIMARY-CROSS-SSH",
         "NATIVE-LOCAL-SHELL-PRIMARY-SELECTION",
-        "NATIVE-DIRECT-SSH-SHELL-PRIMARY-SELECTION"
+        "NATIVE-DIRECT-SSH-SHELL-PRIMARY-SELECTION",
+        "NATIVE-PRIMARY-COPY-PREFERENCES",
+        "NATIVE-PRIMARY-DESKTOP-BIDIRECTIONAL"
       ],
       "references": [
         "ruwac/tests/integration/terminal_clipboard.py",
@@ -902,7 +960,7 @@
         "ruwac/tests/integration/primary_wayland.py"
       ],
       "status": "partial",
-      "limitations": "The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. Older outer terminals retain the legacy Screen buffer fallback. Other PRIMARY and OSC 52 ownership cases and RDP interoperability still need individually named gates. The named cross-SSH case verifies a nested unmodified drag, an independent desktop PRIMARY read, and a native middle-click into a different strictly authenticated direct SSH endpoint. Local and direct SSH shell cases also verify unmodified selection of ordinary ls output. Remaining middle-click directions need focused qualification. Physical three-finger tap remains owner acceptance.",
+      "limitations": "The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. Older outer terminals retain the legacy Screen buffer fallback. Other PRIMARY and OSC 52 ownership cases and RDP interoperability still need individually named gates. The named cross-SSH case verifies a nested unmodified drag, an independent desktop PRIMARY read, and a native middle-click into a different strictly authenticated direct SSH endpoint. Local and direct SSH shell cases also verify unmodified selection of ordinary ls output. Native middle-click also moves exact PRIMARY between an independent desktop entry and RUWAC in both directions. Remaining local-to-local and local-to-remote matrix cases still need named proof. Physical three-finger tap remains owner acceptance.",
       "related_features": ["RW-016", "RW-017", "RW-018", "RW-019"],
       "name": "Clipboard selection and transfer ownership",
       "components": [
@@ -922,7 +980,13 @@
       ],
       "checks": [
         "mouse",
-        "styles"
+        "styles",
+        "native-paste"
+      ],
+      "required_testcases": [
+        "NATIVE-DOUBLE-CLICK-WORD-SELECTION",
+        "NATIVE-WHEEL-DRAG-UNICODE-PRIMARY",
+        "NATIVE-KIMI-NODE-MOUSE-SELECTION"
       ],
       "references": [
         "ruwac/tests/integration/nested_mouse.py",
@@ -931,10 +995,11 @@
         "ruwac/tests/integration/native_word_selection.py",
         "ruwac/tests/integration/native_nested_clipboard.py",
         "ruwac/tests/integration/native_program_selection.py",
-        "ruwac/tests/integration/native_wrapped_link_copy.py"
+        "ruwac/tests/integration/native_wrapped_link_copy.py",
+        "ruwac/tests/integration/selection_history.py"
       ],
       "status": "fixture",
-      "limitations": "Physical edge drag and touchpad pending. Existing native word selection, nested drag and history fixtures cover generated input. Actual agent selection in all provider and SSH combinations and wheel selection spanning wrapped Unicode output need focused qualification.",
+      "limitations": "Physical edge drag and touchpad pending. Existing native word selection, nested drag and history fixtures cover generated input. The native wheel case verifies wrapped multiline Unicode and an independent Wayland PRIMARY read after release at the edge. A native generated Kimi process title fixture verifies selection while retaining application clicks and wheel input. Actual agent selection in all provider and SSH combinations remains open.",
       "name": "Mouse reporting, selection and scrollback",
       "components": [
         "ruwac/desktop/src/view.rs",
@@ -1190,7 +1255,7 @@
         "CONTROLS-PNG-CODEX-NESTED",
         "CONTROLS-PNG-CLAUDE-NESTED"
       ],
-      "historical_evidence": "v0.4.84 source predates the v0.4.85 removal in 53be3a0209c830f8ada6ec1e76cebcd9fd2b8b98. Signed Fedora v0.6.13 fails the native Ctrl+V assertion. Signed Fedora v0.6.14 passes direct and nested generated receiver coverage for Codex and Claude.",
+      "historical_evidence": "v0.4.84 source predates the v0.4.85 removal in 53be3a0209c830f8ada6ec1e76cebcd9fd2b8b98. Signed Fedora v0.6.13 fails the native Ctrl+V assertion. Signed Fedora v0.6.14 passes direct and nested generated receiver coverage for Codex and Claude. Signed Fedora v0.6.17 attached the exact PNG to actual Codex 0.177.1 and Claude Code 2.1.334 drafts in headless local PTYs with an isolated native desktop clipboard, without submitting.",
       "failure_behavior": "Reject malformed PNGs and changed focus, ownership or destination. Preserve the active process and avoid sending Enter.",
       "limitations": "Generated agents exercise transport and draft input. Signed-in provider and physical input require separate evidence. Official Kimi Code 2.10.0 consumed the exact image through native Ctrl+V in direct and nested local test sessions using an isolated image-capable model. Explicit Kimi Controls attachment and signed-in provider acceptance remain open.",
       "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56. [Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D07, D08, D12."
@@ -1225,9 +1290,9 @@
         "SSH-PNG-OFFER-REPLACEMENT",
         "CONTROLS-PNG-SAVED-SSH"
       ],
-      "historical_evidence": "v0.4.84 source predates the v0.4.85 removal. The signed Fedora v0.6.13 desktop passes native Ctrl+Shift+V and fails the required Ctrl+V upload, forwarding the literal control byte. Signed Fedora v0.6.14 passes both over authenticated OpenSSH with the exact PNG digest and quoted Unicode and space-containing path.",
+      "historical_evidence": "v0.4.84 source predates the v0.4.85 removal. The signed Fedora v0.6.13 desktop passes native Ctrl+Shift+V and fails the required Ctrl+V upload, forwarding the literal control byte. Signed Fedora v0.6.14 passes both over authenticated OpenSSH with the exact PNG digest and quoted Unicode and space-containing path. Signed Fedora v0.6.17 delivered the exact PNG into actual Codex and Claude Code drafts from native Ctrl+V and the Controls action over saved direct and nested authenticated SSH, with generated offline credentials and no submission.",
       "failure_behavior": "Cancel on focus, pane, endpoint, transport or clipboard changes. Send zero bytes to a decoy pane and never send Enter.",
-      "limitations": "Saved SSH connections require their original protected transport. Generated loopback proof does not qualify external hosts or signed-in agents. The native saved-SSH fixture verifies exact PNG transport, pane binding and cancellation. Actual remote provider draft consumption, including a supported headless Kimi native clipboard route, still needs qualification.",
+      "limitations": "Saved SSH connections require their original protected transport. Generated loopback proof does not qualify external hosts or signed-in agents. The native saved-SSH fixture verifies exact PNG transport, pane binding and cancellation. Headless Kimi clipboard attachment still needs a qualified native route. Signed-in provider and external host qualification remain separate.",
       "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56. [Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D07, D08, D12."
     },
     {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Native double-click word selection, Unicode/wrap and mouse ownership; private seat only."""
-import argparse,json,os,subprocess,sys,tempfile,time
+import argparse,hashlib,json,os,subprocess,sys,tempfile,time
 from pathlib import Path
 import gi
 gi.require_version('Gdk','4.0');gi.require_version('Gtk','4.0')
@@ -9,7 +9,10 @@ Gtk.init()
 from spike import Client,eventually
 p=argparse.ArgumentParser()
 for name in ['binary','gui','evidence']:p.add_argument('--'+name,type=Path,required=True)
-p.add_argument('--baseline',action='store_true');a=p.parse_args();assert os.environ.get('WAYLAND_DISPLAY')=='ruwac-test'
+options=p.add_mutually_exclusive_group()
+options.add_argument('--baseline',action='store_true')
+options.add_argument('--clipboard-preferences',action='store_true')
+a=p.parse_args();assert os.environ.get('WAYLAND_DISPLAY')=='ruwac-test'
 r=Path(tempfile.mkdtemp(prefix='wrapped-link-',dir=a.evidence));r.chmod(0o700)
 env={**os.environ,'GTK_A11Y':'none','GSETTINGS_BACKEND':'memory','SHELL':'/bin/bash'}
 for name in ['HOME','XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_CACHE_HOME']:
@@ -48,19 +51,96 @@ def clipboard_text(primary=False):
   reader.close()
   while GLib.MainContext.default().pending():GLib.MainContext.default().iteration(False)
   eventually(lambda:command('inspect')['active'],8)
-checks=[]
+def set_desktop_clipboard(text, primary=False):
+ reader=Gtk.Window()
+ reader.set_default_size(200,100)
+ reader.present()
+ def focused():
+  while GLib.MainContext.default().pending(): GLib.MainContext.default().iteration(False)
+  return reader.is_active()
+ eventually(focused,8)
+ key(194,True);key(194,False)
+ clipboard=display.get_primary_clipboard() if primary else display.get_clipboard()
+ clipboard.set_content(Gdk.ContentProvider.new_for_value(text))
+ for _ in range(10):
+  focused()
+  time.sleep(.02)
+ if primary:
+  # Keep the independent Wayland PRIMARY owner mapped during the paste.
+  key(56,True);key(15,True);key(15,False);key(56,False)
+ else:
+  reader.close()
+ focused()
+ eventually(lambda:command('inspect')['active'],8)
+ command('focus-view',view=0)
+ return reader
+
+
+def paste_middle_at(x,y):
+ seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(-10000.,-10000.)))
+ time.sleep(.04)
+ for _ in range(16):
+  seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(x/16,y/16)))
+  time.sleep(.015)
+ seat('NotifyPointerButton',GLib.Variant('(ib)',(274,True)))
+ time.sleep(.06)
+ seat('NotifyPointerButton',GLib.Variant('(ib)',(274,False)))
+
+
+def paste_in_desktop_entry():
+ reader=Gtk.Window()
+ field=Gtk.Entry()
+ reader.set_child(field)
+ reader.present()
+ reader.maximize()
+ def pump():
+  while GLib.MainContext.default().pending(): GLib.MainContext.default().iteration(False)
+ def ready():
+  pump()
+  ok,bounds=field.compute_bounds(reader)
+  return bounds if ok and reader.is_active() and reader.is_maximized() and field.get_width()>100 else None
+ try:
+  area=eventually(ready,8)
+  paste_middle_at(area.get_x()+area.get_width()/2,area.get_y()+area.get_height()/2)
+  def entry_text():
+   pump()
+   return field.get_text()
+  return eventually(entry_text,8)
+ finally:
+  reader.close()
+  pump()
+  eventually(lambda:command('inspect')['active'],8)
+  command('focus-view',view=0)
+
+
+def digest(text):
+ return hashlib.sha256(text.encode()).hexdigest()
+
+
+checks=[];named=[]
 try:
  seat_path=bus.call_sync(service,'/org/gnome/Mutter/RemoteDesktop',service,'CreateSession',None,None,Gio.DBusCallFlags.NONE,5000,None).unpack()[0];seat('Start');seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(1.,1.)));key(194,True);key(194,False)
  start([a.binary,'--socket',sock,'serve'],'daemon');eventually(sock.exists)
  row_id=rpc('session.create',{'name':'Generated wrapped link','argv':[sys.executable,str(producer)]})
  app=start([a.gui,'--new-instance','--socket',sock,'--session',row_id['session'],'--fixture-dir',r],'GUI')
  eventually(lambda:command('inspect')['tabs']==1,15);command('focus-view',view=0)
- key(29,True);key(56,True);key(28,True);key(28,False);key(56,False);key(29,False);time.sleep(.3)
+ if a.clipboard_preferences:
+  command('chrome',maximized=True)
+  eventually(lambda:command('chrome')['maximized'],8)
+  command('focus-view',view=0)
+  time.sleep(.3)
+ else:
+  key(29,True);key(56,True);key(28,True);key(28,False);key(56,False);key(29,False);time.sleep(.3)
  display=Gdk.Display.get_default();assert display is not None
  def double_at(col,row=0,shift=False):
   info=command('inspect',view=0);assert info['active'];ox,oy=info['area_origin'];cw,ch=info['cell_metrics']
   seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(-10000.,-10000.)));time.sleep(.03)
-  seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(ox+(col+.5)*cw,oy+(row+.5)*ch)));time.sleep(.08)
+  dx,dy=ox+(col+.5)*cw,oy+(row+.5)*ch
+  steps=12 if a.clipboard_preferences else 1
+  for _ in range(steps):
+   seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(dx/steps,dy/steps)))
+   time.sleep(.015)
+  time.sleep(.08)
   if shift:key(42,True)
   for _ in range(2):
    seat('NotifyPointerButton',GLib.Variant('(ib)',(272,True)));time.sleep(.04)
@@ -68,6 +148,7 @@ try:
   if shift:key(42,False)
   time.sleep(.2)
   return command('copy-state',view=0)['selection']
+ selected_primary={}
  cases=[('A',10,0,'alpha_beta'),('U',10,0,'čebe\u0301la'),('C',8,0,'界'),('E',8,0,'👩‍💻'),('W',1,1,'abcdefgh'),('H',2,1,'right')]
  for mode,col,row,expected in cases:
   time.sleep(.6)
@@ -85,7 +166,9 @@ try:
    checks.append('published baseline selects a single cell instead of word')
    break
   assert actual==expected,{'mode':mode,'expected':expected,'actual':actual,'copy':command('copy-state',view=0)}
-  assert clipboard_text(primary=True)==expected
+  primary=clipboard_text(primary=True)
+  assert primary==expected
+  selected_primary[mode]=digest(primary)
   checks.append('Unicode/soft-wrap word '+mode)
  if not a.baseline:
   time.sleep(.6);rpc('pane.sendText',{'pane':row_id['pane'],'text':'M'})
@@ -97,14 +180,88 @@ try:
   before=producer.with_suffix('.input').read_bytes()
   local=double_at(10)
   after=eventually(lambda:producer.with_suffix('.input').read_bytes()or None,5)
-  assert after!=before and b'\x1b[<' in after and local!='alpha_beta'
+  mouse_delivered=b'\x1b[<' in after[len(before):]
+  assert mouse_delivered and local!='alpha_beta'
   checks.append('application owns normal double-click mouse events')
   time.sleep(.6);before=producer.with_suffix('.input').read_bytes()
   assert double_at(10,shift=True)=='alpha_beta'
   assert producer.with_suffix('.input').read_bytes()==before
   checks.append('Shift double click overrides application without injecting mouse')
+  named.append({'id':'NATIVE-DOUBLE-CLICK-WORD-SELECTION','status':'PASS','observations':{
+      'input_route':'mutter-double-click','primary_sha256_by_mode':selected_primary,
+      'normal_click_reached_application':mouse_delivered,
+      'shift_override_preserved_application_input':producer.with_suffix('.input').read_bytes()==before}})
+ if a.clipboard_preferences:
+  def choose(mode,col,expected):
+   time.sleep(.55)
+   rpc('pane.sendText',{'pane':row_id['pane'],'text':mode})
+   eventually(lambda:expected in ''.join(cell[0] for cell in command('history-viewport',view=0)['cells'][0] if cell[1]!=True),8)
+   assert double_at(col)==expected
+   actual=clipboard_text(primary=True)
+   assert actual==expected
+   return actual
+
+  def copy_chord(shift):
+   key(29,True)
+   if shift: key(42,True)
+   key(46,True);key(46,False)
+   if shift: key(42,False)
+   key(29,False)
+
+  input_before=producer.with_suffix('.input').read_bytes()
+  sentinel='Independent clipboard selection ž'
+  command('chrome', copy_selection_to_clipboard=False, terminal_shortcuts='traditional')
+  set_desktop_clipboard(sentinel)
+  assert clipboard_text()==sentinel
+  traditional=choose('U',10,'čebe\u0301la')
+  clipboard_before_copy=clipboard_text()
+  assert clipboard_before_copy==sentinel
+  copy_chord(shift=True)
+  shifted_copy=clipboard_text()
+  assert shifted_copy==traditional
+
+  command('chrome', terminal_shortcuts='desktop')
+  desktop=choose('A',10,'alpha_beta')
+  assert clipboard_text()==shifted_copy
+  copy_chord(shift=False)
+  plain_copy=clipboard_text()
+  assert plain_copy==desktop
+
+  command('chrome', copy_selection_to_clipboard=True)
+  auto_primary=choose('E',8,'👩‍💻')
+  auto_clipboard=clipboard_text()
+  assert auto_clipboard==auto_primary
+  assert producer.with_suffix('.input').read_bytes()==input_before
+  named.append({'id':'NATIVE-PRIMARY-COPY-PREFERENCES','status':'PASS','observations':{
+      'clipboard_preserved_when_disabled_sha256':digest(clipboard_before_copy),
+      'ctrl_shift_c_sha256':digest(shifted_copy),'ctrl_c_sha256':digest(plain_copy),
+      'automatic_primary_sha256':digest(auto_primary),'automatic_clipboard_sha256':digest(auto_clipboard),
+      'no_application_input':True}})
+  desktop_received=paste_in_desktop_entry()
+  assert desktop_received==auto_primary
+  external_primary='independent middle click žółć'
+  owner=set_desktop_clipboard(external_primary,primary=True)
+  try:
+   assert owner.get_mapped()
+   info=command('inspect',view=0)
+   ox,oy=info['area_origin'];cw,ch=info['cell_metrics']
+   paste_middle_at(ox+15*cw,oy+4.5*ch)
+   expected=external_primary.encode()
+   def received():
+    while GLib.MainContext.default().pending(): GLib.MainContext.default().iteration(False)
+    data=producer.with_suffix('.input').read_bytes()[len(input_before):]
+    return data if len(data)>=len(expected) else None
+   terminal_received=eventually(received,8)
+   assert terminal_received==expected
+  finally:
+   owner.destroy()
+   del owner
+   while GLib.MainContext.default().pending(): GLib.MainContext.default().iteration(False)
+  named.append({'id':'NATIVE-PRIMARY-DESKTOP-BIDIRECTIONAL','status':'PASS','observations':{
+      'input_route':'mutter-middle-click','ruwac_to_desktop_sha256':digest(desktop_received),
+      'desktop_to_ruwac_sha256':hashlib.sha256(terminal_received).hexdigest()}})
  command('workspace-close');app.wait(timeout=8)
- (a.evidence/'acceptance.json').write_text(json.dumps(dict(PASS=True,checks=checks,PRIMARY=True,real_PTY_and_native_input=True,physical_input=False,owner_desktop_used=False),indent=2)+'\n')
+ (a.evidence/'acceptance.json').write_text(json.dumps(dict(PASS=True,checks=checks,cases=named,PRIMARY=True,real_PTY_and_native_input=True,physical_input=False,owner_desktop_used=False),indent=2)+'\n')
 finally:
  if display:display.close()
  if seat_path:
