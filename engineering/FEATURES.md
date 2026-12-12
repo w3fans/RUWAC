@@ -66,18 +66,18 @@ Keyboard and paste deliver literal input and respect application input modes.
 
 ## RW-005 Clipboard selection and transfer ownership
 
-Clipboard text, selection and image attachment use bounded, explicitly authorized transfers.
+Clipboard text, selection and image attachment use bounded, explicitly authorized transfers. A nested middle-click waits for the current desktop PRIMARY when the outer RUWAC terminal acknowledges the request, even when the owner responds slowly.
 
 - **Platforms** — Linux engine, Fedora desktop
 - **Source components** — ruwac/desktop/src/clipboard.rs, ruwac/desktop/src/terminal_primary.rs
-- **Current verification** — paste
-- **Required testcases** — Pending reconciliation
+- **Current verification** — paste, native-paste
+- **Required testcases** — NATIVE-NESTED-PRIMARY-DELAYED
 - **Related feature contracts** — RW-016, RW-017, RW-018, RW-019
 - **Evidence and contracts** — ruwac/tests/integration/terminal_clipboard.py, ruwac/tests/integration/terminal_desktop_clipboard.py, ruwac/tests/integration/native_nested_clipboard.py, ruwac/tests/integration/primary_wayland.py
 - **Historical evidence** — v0.6.12 published reconciliation records nested selection, PRIMARY and image staging. v0.6.14 terminal-clipboard, primary-bridge and png-attachment gates passed.
-- **Failure and cancellation** — Revoke clipboard reads on owner or focus changes. Keep PRIMARY and explicit desktop clipboard paste as distinct actions.
+- **Failure and cancellation** — Revoke clipboard reads on owner or focus changes. Keep PRIMARY and explicit desktop clipboard paste as distinct actions. An acknowledged PRIMARY request that times out sends no bytes.
 - **Qualification** — partial
-- **Known limitations** — The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. PRIMARY, OSC 52, nested clipboard ownership and cross-endpoint RDP evidence still require individually named contract gates.
+- **Known limitations** — The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. Older outer terminals retain the legacy Screen buffer fallback. Other PRIMARY and OSC 52 ownership cases and RDP interoperability still need individually named gates.
 - **Approved decisions** — Pending reconciliation
 
 ## RW-006 Mouse reporting, selection and scrollback

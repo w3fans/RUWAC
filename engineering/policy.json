@@ -497,6 +497,20 @@
             ]
           ]
         },
+        "NATIVE-NESTED-PRIMARY-DELAYED": {
+          "observations": {
+            "input_route": "mutter-middle-click",
+            "early_hex": "",
+            "expected_hex": "43757272656e74206465736b746f70205052494d41525920c5bec3b3c582c487",
+            "decoy_bytes": 0
+          },
+          "matching_observations": [
+            [
+              "receiver_hex",
+              "expected_hex"
+            ]
+          ]
+        },
         "NATIVE-ORDINARY-CTRL-LETTERS": {
           "observations": {
             "keyboard_route": "mutter",
@@ -718,14 +732,16 @@
     },
     {
       "id": "RW-005",
-      "behavior": "Clipboard text, selection and image attachment use bounded, explicitly authorized transfers.",
+      "behavior": "Clipboard text, selection and image attachment use bounded, explicitly authorized transfers. A nested middle-click waits for the current desktop PRIMARY when the outer RUWAC terminal acknowledges the request, even when the owner responds slowly.",
       "platforms": [
         "Linux engine",
         "Fedora desktop"
       ],
       "checks": [
-        "paste"
+        "paste",
+        "native-paste"
       ],
+      "required_testcases": ["NATIVE-NESTED-PRIMARY-DELAYED"],
       "references": [
         "ruwac/tests/integration/terminal_clipboard.py",
         "ruwac/tests/integration/terminal_desktop_clipboard.py",
@@ -733,14 +749,14 @@
         "ruwac/tests/integration/primary_wayland.py"
       ],
       "status": "partial",
-      "limitations": "The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. PRIMARY, OSC 52, nested clipboard ownership and cross-endpoint RDP evidence still require individually named contract gates.",
+      "limitations": "The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. Older outer terminals retain the legacy Screen buffer fallback. Other PRIMARY and OSC 52 ownership cases and RDP interoperability still need individually named gates.",
       "related_features": ["RW-016", "RW-017", "RW-018", "RW-019"],
       "name": "Clipboard selection and transfer ownership",
       "components": [
         "ruwac/desktop/src/clipboard.rs",
         "ruwac/desktop/src/terminal_primary.rs"
       ],
-      "failure_behavior": "Revoke clipboard reads on owner or focus changes. Keep PRIMARY and explicit desktop clipboard paste as distinct actions.",
+      "failure_behavior": "Revoke clipboard reads on owner or focus changes. Keep PRIMARY and explicit desktop clipboard paste as distinct actions. An acknowledged PRIMARY request that times out sends no bytes.",
       "historical_evidence": "v0.6.12 published reconciliation records nested selection, PRIMARY and image staging. v0.6.14 terminal-clipboard, primary-bridge and png-attachment gates passed."
     },
     {
