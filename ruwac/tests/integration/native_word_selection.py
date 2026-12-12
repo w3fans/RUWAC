@@ -90,6 +90,8 @@ def paste_middle_at(x,y):
 def paste_in_desktop_entry():
  reader=Gtk.Window()
  field=Gtk.Entry()
+ # This independent test application explicitly opts into GTK PRIMARY paste.
+ reader.get_settings().set_property('gtk-enable-primary-paste',True)
  reader.set_child(field)
  reader.present()
  reader.maximize()
