@@ -8,6 +8,14 @@ use std::{
     path::PathBuf,
 };
 
+pub fn search_shortcut(key: gtk::gdk::Key, mods: gtk::gdk::ModifierType) -> bool {
+    use gtk::gdk::ModifierType;
+    (mods - ModifierType::LOCK_MASK) == ModifierType::ALT_MASK
+        && key
+            .to_unicode()
+            .is_some_and(|key| key.eq_ignore_ascii_case(&'m'))
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {

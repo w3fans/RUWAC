@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Mapped sidebar capability filters; generated inventory, no connections."""
-import argparse,json,os,subprocess,tempfile
+import argparse,json,os,subprocess,tempfile,time
 from pathlib import Path
-from spike import eventually
+from gi.repository import Gio, GLib
+from spike import Client, eventually
 p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--gui',required=True);p.add_argument('--evidence',type=Path,required=True);a=p.parse_args()
 assert os.environ.get('WAYLAND_DISPLAY','').startswith('ruwac-')
 root=Path(tempfile.mkdtemp(prefix='machine-filters-',dir=a.evidence));root.chmod(0o700)
@@ -13,8 +14,11 @@ profile=Path(env['XDG_CONFIG_HOME'])/'RUWAC/machines.json';profile.parent.mkdir(
 def item(i,machine,protocol,codex='',claude='',favorite=False,recent=0):
  return dict(id='endpoint_demo'+str(i),machine_id='machine_demo'+str(machine),name='Generated '+str(machine),group='Generated',protocol=protocol,server='127.0.0.1',username='',secret_reference='',favorite=favorite,last_used=recent,tags=[],preferences=dict(codex_command=codex,claude_command=claude))
 items=[item(0,0,'RDP',favorite=True),item(1,1,'SSH',recent=20),item(2,2,'RDP'),item(3,2,'SSH',codex='codex resume --all'),item(4,3,'SSH',claude='claude --resume'),item(5,4,'SSH',codex='codex resume --all',claude='claude --resume')]
+items[1].update(name='Generated sourcebox',server='fixture-primary')
+items[3]['server']='st-secondary'
 profile.write_text(json.dumps(dict(schema=1,items=items,groups=[])));profile.chmod(0o600)
 sock=root/'control.sock';fixture=root/'fixture';fixture.mkdir(mode=0o700);children=[];seq=0
+seat=None
 
 def start(args,name):
  log=(root/(name+'.log')).open('w');child=subprocess.Popen(args,env=env,stdout=log,stderr=log);children.append((child,log))
@@ -28,7 +32,10 @@ def command(action,**kw):
  return eventually(read,12)
 try:
  start([a.binary,'--socket',str(sock),'serve'],'daemon');eventually(sock.exists)
- start([a.gui,'--new-instance','--socket',str(sock),'--show-machines','--fixture-dir',str(fixture)],'gui')
+ with Client(sock) as daemon:
+  terminal=daemon.call('session.create',{'name':'Generated machine search seat','argv':['/usr/bin/sleep','300']})
+ start([a.gui,'--new-instance','--socket',str(sock),'--session',terminal['session'],
+        '--show-machines','--fixture-dir',str(fixture)],'gui')
  eventually(lambda:command('inspect').get('target'),20)
  command('chrome',width=1100,height=800,collapse=False)
  baseline=profile.read_bytes();checks=[]
@@ -42,9 +49,64 @@ try:
  assert eventually(lambda:(q if(q:=command('profiles',search='Generated 0'))['rows']==0 else None))
  assert eventually(lambda:(q if(q:=command('profiles',search=''))['rows']==2 else None))
  assert profile.read_bytes()==baseline,'Filtering must not write inventory'
- (a.evidence/'acceptance.json').write_text(json.dumps(dict(PASS=True,cases=checks,search_intersections=3,inventory_unchanged=True,owner_sessions_used=False),indent=2)+'\n')
- print('Native machine filters PASS: eight mode transitions, three search intersections')
+ # Submit actual Mutter input to the editor and search field. Only setup and
+ # the deliberate Save use the existing private fixture interface.
+ bus=Gio.bus_get_sync(Gio.BusType.SESSION,None)
+ service='org.gnome.Mutter.RemoteDesktop'
+ seat=bus.call_sync(service,'/org/gnome/Mutter/RemoteDesktop',service,'CreateSession',None,None,
+                   Gio.DBusCallFlags.NONE,5000,None).unpack()[0]
+ def input_event(method,params=None):
+  bus.call_sync(service,seat,service+'.Session',method,params,None,Gio.DBusCallFlags.NONE,5000,None)
+ def key(code,down):
+  input_event('NotifyKeyboardKeycode',GLib.Variant('(ub)',(code,down)))
+  time.sleep(.04)
+ def tap(code):
+  key(code,True);key(code,False)
+ def chord(modifier,code):
+  key(modifier,True);tap(code);key(modifier,False)
+ input_event('Start');tap(194)
+ command('chrome',maximized=True);eventually(lambda:command('chrome')['maximized'])
+ command('sidebar-shell',shown=False);command('focus-view')
+ input_event('NotifyPointerMotionRelative',GLib.Variant('(dd)',(-10000.,-10000.)))
+ input_event('NotifyPointerMotionRelative',GLib.Variant('(dd)',(350.,240.)))
+ input_event('NotifyPointerButton',GLib.Variant('(ib)',(272,True)))
+ input_event('NotifyPointerButton',GLib.Variant('(ib)',(272,False)))
+ eventually(lambda:command('inspect')['active'])
+ command('host-shortcuts',fields={'machine-sidebar-filter':0})
+ shortcut_cases=[]
+ chord(56,50);eventually(lambda:command('sidebar-shell')['shown'])
+ tap(31);tap(20)
+ eventually(lambda:command('profiles')['rows']==1)
+ assert 'st-secondary' in command('profiles')['labels'][0]
+ assert profile.read_bytes()==baseline,'Alt+M search wrote the saved inventory'
+ shortcut_cases.append('ALT-M-SEARCH-PRESERVES-SAVED-HOST')
+ assert command('profiles',search='sourcebox')['rows']==1
+ command('profile-editor',operation='edit',response='keep')
+ eventually(lambda:command('profile-editor',operation='layout')['dialogs'])
+ tap(15);chord(29,30)  # Focus Host and select its text without changing the draft.
+ chord(56,50);tap(31);tap(20)
+ eventually(lambda:not command('profile-editor',operation='layout')['dialogs'])
+ eventually(lambda:command('profiles')['rows']==1 and 'st-secondary' in command('profiles')['labels'][0])
+ assert profile.read_bytes()==baseline,'Search redirected from the editor saved a hostname'
+ shortcut_cases.append('ALT-M-FROM-CLEAN-EDITOR-SEARCHES-WITHOUT-RETARGETING')
+ assert command('profiles',search='sourcebox')['rows']==1
+ editor=command('profile-editor',operation='edit',response='keep',fields={'0':'Draft alias'})
+ assert editor['applied']
+ eventually(lambda:command('profile-editor',operation='layout')['dialogs'])
+ tap(15);chord(29,30)
+ chord(56,50);tap(31);tap(20);tap(57);tap(28)  # Space and Enter must not activate a dialog action.
+ assert command('profile-editor',operation='layout')['dialogs'],'Pending edits were dismissed'
+ assert profile.read_bytes()==baseline,'Pending edits were saved without Save'
+ command('profile-editor',operation='update',response='save')
+ saved=next(row for row in json.loads(profile.read_text())['items'] if row['id']==items[1]['id'])
+ assert saved['name']=='Draft alias' and saved['server']=='fixture-primary',saved
+ shortcut_cases.append('ALT-M-FROM-DIRTY-EDITOR-PROTECTS-HOST-AND-KEEPS-DRAFT')
+ (a.evidence/'acceptance.json').write_text(json.dumps(dict(PASS=True,cases=checks,search_intersections=3,inventory_unchanged=True,shortcut_cases=shortcut_cases,owner_sessions_used=False),indent=2)+'\n')
+ print('Native machine filters PASS: eight mode transitions, three search intersections, '+
+       ', '.join(shortcut_cases))
 finally:
+ if seat is not None:
+  input_event('Stop')
  for child,log in reversed(children):
   if child.poll()is None:child.terminate()
   try:child.wait(timeout=8)
