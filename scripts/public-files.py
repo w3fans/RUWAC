@@ -62,7 +62,7 @@ def files(root):
   elif r.parts[0]=='architecture' and len(r.parts)==2 and r.name in ARCH_FILES:out.append(r)
   elif r.as_posix() in GITHUB_FILES:out.append(r)
   elif r.as_posix() in FEDORA_FILES:out.append(r)
-  elif r.as_posix() in {'ruwac/tests/fixtures/web_loopback.c', 'ruwac/tests/fixtures/delayed_png_offer.c'}:out.append(r)
+  elif r.as_posix() in {'ruwac/tests/fixtures/web_loopback.c', 'ruwac/tests/fixtures/delayed_png_offer.c', 'ruwac/tests/fixtures/kimi_node_title.c'}:out.append(r)
   elif r.parts[0]=='scripts' and len(r.parts)==2 and r.name in SCRIPT_FILES:out.append(r)
   elif r.parts[0]=='ruwac' and ((r.name in {'Cargo.toml','Cargo.lock'} and len(r.parts)<=4) or (r.suffix=='.rs' and 'src' in r.parts) or (r.suffix=='.py' and r.parts[1]=='tests')):out.append(r)
  return sorted(out)
