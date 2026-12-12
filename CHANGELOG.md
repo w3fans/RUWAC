@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.19 — 2026-12-12 — Stable source release
+
+- Keep Alt+M machine searches out of saved connection addresses.
+
 ## v0.6.18 — 2026-12-12 — Stable source release
 
 - Restored ordinary mouse selection in nested terminals running the official Kimi Code CLI. When held mouse motion stays in the same terminal cell, the original application click is preserved.
