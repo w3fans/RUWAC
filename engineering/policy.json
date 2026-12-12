@@ -375,6 +375,97 @@
             ]
           ]
         },
+        "CONTROLS-STAGE-PNG": {
+          "observations": {
+            "input_route": "mutter-controls-click",
+            "dimensions_visible": true,
+            "byte_count_visible": true,
+            "staged_path_copied": true
+          },
+          "matching_observations": [
+            [
+              "staged_png_sha256",
+              "source_png_sha256"
+            ]
+          ]
+        },
+        "CONTROLS-CLEAR-MESSAGE": {
+          "observations": {
+            "input_route": "mutter-controls-click",
+            "acknowledgment_visible": true,
+            "history_preserved": true
+          }
+        },
+        "CONTROLS-PNG-CODEX-DIRECT": {
+          "observations": {
+            "input_route": "mutter-controls-click",
+            "path_count": 1,
+            "submitted": false,
+            "decoy_bytes": 0
+          },
+          "matching_observations": [
+            [
+              "staged_png_sha256",
+              "source_png_sha256"
+            ]
+          ]
+        },
+        "CONTROLS-PNG-CLAUDE-DIRECT": {
+          "observations": {
+            "input_route": "mutter-controls-click",
+            "path_count": 1,
+            "submitted": false,
+            "decoy_bytes": 0
+          },
+          "matching_observations": [
+            [
+              "staged_png_sha256",
+              "source_png_sha256"
+            ]
+          ]
+        },
+        "CONTROLS-PNG-CODEX-NESTED": {
+          "observations": {
+            "input_route": "mutter-controls-click",
+            "path_count": 1,
+            "submitted": false,
+            "decoy_bytes": 0
+          },
+          "matching_observations": [
+            [
+              "staged_png_sha256",
+              "source_png_sha256"
+            ]
+          ]
+        },
+        "CONTROLS-PNG-CLAUDE-NESTED": {
+          "observations": {
+            "input_route": "mutter-controls-click",
+            "path_count": 1,
+            "submitted": false,
+            "decoy_bytes": 0
+          },
+          "matching_observations": [
+            [
+              "staged_png_sha256",
+              "source_png_sha256"
+            ]
+          ]
+        },
+        "CONTROLS-PNG-SAVED-SSH": {
+          "observations": {
+            "input_route": "mutter-controls-click",
+            "path_count": 1,
+            "submitted": false,
+            "decoy_bytes": 0
+          },
+          "matching_observations": [
+            [
+              "uploaded_png_sha256",
+              "source_png_sha256"
+            ]
+          ]
+        },
         "NATIVE-ORDINARY-CTRL-V-PNG": {
           "observations": {
             "keyboard_route": "mutter",
@@ -1001,7 +1092,7 @@
     {
       "id": "RW-016",
       "name": "Local agent screenshot attachment",
-      "behavior": "In a ready local Codex or Claude Code pane, Ctrl+V with a PNG-only desktop clipboard attaches that exact PNG in the selected draft through the guarded local or nested RUWAC route. Delivery never submits the draft.",
+      "behavior": "In a ready local Codex or Claude Code pane, Ctrl+V with a PNG-only desktop clipboard attaches that exact PNG in the selected draft through the guarded local or nested RUWAC route. Delivery never submits the draft. The Controls PNG action uses the same guarded attachment route in a direct or nested local Codex or Claude Code pane.",
       "platforms": [
         "Fedora Linux GTK, GNOME Wayland"
       ],
@@ -1025,7 +1116,11 @@
         "LOCAL-PNG-CLAUDE-DIRECT",
         "LOCAL-PNG-CODEX-NESTED",
         "LOCAL-PNG-CLAUDE-NESTED",
-        "LOCAL-PNG-FOREGROUND-REPLACEMENT"
+        "LOCAL-PNG-FOREGROUND-REPLACEMENT",
+        "CONTROLS-PNG-CODEX-DIRECT",
+        "CONTROLS-PNG-CLAUDE-DIRECT",
+        "CONTROLS-PNG-CODEX-NESTED",
+        "CONTROLS-PNG-CLAUDE-NESTED"
       ],
       "historical_evidence": "v0.4.84 source predates the v0.4.85 removal in 53be3a0209c830f8ada6ec1e76cebcd9fd2b8b98. Signed Fedora v0.6.13 fails the native Ctrl+V assertion. Signed Fedora v0.6.14 passes direct and nested generated receiver coverage for Codex and Claude.",
       "failure_behavior": "Reject malformed PNGs and changed focus, ownership or destination. Preserve the active process and avoid sending Enter.",
@@ -1035,7 +1130,7 @@
     {
       "id": "RW-017",
       "name": "Saved SSH screenshot delivery",
-      "behavior": "In a saved SSH terminal with a PNG-only clipboard, Ctrl+V uploads the exact PNG through the original authenticated connection and inserts one correctly quoted path into the selected pane.",
+      "behavior": "In a saved SSH terminal with a PNG-only clipboard, Ctrl+V uploads the exact PNG through the original authenticated connection and inserts one correctly quoted path into the selected pane. The Controls PNG action uses the original saved SSH upload route and can select PNG from a mixed-format clipboard.",
       "platforms": [
         "Fedora Linux GTK, GNOME Wayland"
       ],
@@ -1059,7 +1154,8 @@
         "SSH-PNG-TAB-SWITCH",
         "SSH-PNG-PANE-CLOSURE",
         "SSH-PNG-TRANSPORT-LOSS",
-        "SSH-PNG-OFFER-REPLACEMENT"
+        "SSH-PNG-OFFER-REPLACEMENT",
+        "CONTROLS-PNG-SAVED-SSH"
       ],
       "historical_evidence": "v0.4.84 source predates the v0.4.85 removal. The signed Fedora v0.6.13 desktop passes native Ctrl+Shift+V and fails the required Ctrl+V upload, forwarding the literal control byte. Signed Fedora v0.6.14 passes both over authenticated OpenSSH with the exact PNG digest and quoted Unicode and space-containing path.",
       "failure_behavior": "Cancel on focus, pane, endpoint, transport or clipboard changes. Send zero bytes to a decoy pane and never send Enter.",
@@ -1128,6 +1224,39 @@
       "failure_behavior": "Cancel a stale transfer and reject malformed images without inserting partial data.",
       "limitations": "PRIMARY and RDP clipboard acceptance retain their existing separate contracts.",
       "decision_reference": "Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56."
+    },
+    {
+      "id": "RW-020",
+      "name": "Terminal Controls clipboard staging and acknowledgment",
+      "behavior": "In the gear menu, Stage clipboard PNG stores a validated desktop PNG privately, displays its dimensions and byte count, and offers Copy file path. Clear message visibly acknowledges delivery warnings in the selected terminal tab without clearing terminal history.",
+      "platforms": [
+        "Fedora Linux GTK, GNOME Wayland"
+      ],
+      "checks": [
+        "native-paste"
+      ],
+      "required_testcases": [
+        "CONTROLS-STAGE-PNG",
+        "CONTROLS-CLEAR-MESSAGE"
+      ],
+      "references": [
+        "ruwac/tests/integration/native_local_ctrl_v.py",
+        "ruwac/tests/integration/native_rust.py"
+      ],
+      "status": "partial-native",
+      "limitations": "The native fixtures use independent generated clipboard owners and compositor events. Physical touchpad input requires its own qualification.",
+      "related_features": [
+        "RW-005",
+        "RW-016",
+        "RW-017"
+      ],
+      "components": [
+        "ruwac/desktop/src/main.rs",
+        "ruwac/desktop/src/chrome.rs",
+        "ruwac/desktop/src/staging.rs"
+      ],
+      "historical_evidence": "Clear message and Stage clipboard PNG existed in the Controls menu before v0.6.16. The restored Controls attachment path is also compared against the signed v0.6.16 build.",
+      "failure_behavior": "Display a message when no eligible terminal is selected or PNG staging fails. Acknowledgment preserves terminal history."
     }
   ],
   "performance": {
