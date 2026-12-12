@@ -94,7 +94,7 @@ try:
  assert editor['applied']
  eventually(lambda:command('profile-editor',operation='layout')['dialogs'])
  tap(15);chord(29,30)
- chord(56,50);tap(31);tap(20)
+ chord(56,50);tap(31);tap(20);tap(57);tap(28)  # Space and Enter must not activate a dialog action.
  assert command('profile-editor',operation='layout')['dialogs'],'Pending edits were dismissed'
  assert profile.read_bytes()==baseline,'Pending edits were saved without Save'
  command('profile-editor',operation='update',response='save')

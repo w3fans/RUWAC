@@ -4574,28 +4574,43 @@ fn editor_seed(
     {
         let dirty = Rc::new(Cell::new(false));
         track_editor_changes(dialog.content_area().upcast_ref(), &dirty);
+        let ignore_query = Rc::new(Cell::new(false));
+        let clicks = gtk::GestureClick::new();
+        clicks.set_propagation_phase(gtk::PropagationPhase::Capture);
+        clicks.set_button(0);
+        let resume = ignore_query.clone();
+        clicks.connect_pressed(move |_, _, _, _| resume.set(false));
+        dialog.add_controller(clicks);
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let notice = info.clone();
         keys.connect_key_pressed(move |controller, key, _, mods| {
-            if !crate::sidebar_shell::search_shortcut(key, mods) {
-                return gtk::glib::Propagation::Proceed;
-            }
-            if let Some(dialog) = controller.widget().and_downcast::<gtk::Dialog>() {
-                if dirty.get() {
-                    notice.set_text(
-                        "Save or cancel the pending machine edits, then press Alt+M to search.",
-                    );
-                    if let Some(cancel) = dialog.widget_for_response(gtk::ResponseType::Cancel) {
-                        cancel.grab_focus();
+            use gtk::{gdk::Key, glib::Propagation};
+            if crate::sidebar_shell::search_shortcut(key, mods) {
+                if let Some(dialog) = controller.widget().and_downcast::<gtk::Dialog>() {
+                    if dirty.get() {
+                        ignore_query.set(true);
+                        notice.set_text(
+                            "Save or cancel the pending machine edits, then press Alt+M to search.",
+                        );
+                        notice.set_focusable(true);
+                        gtk::prelude::GtkWindowExt::set_focus(&dialog, Some(&notice));
+                    } else {
+                        dialog.response(gtk::ResponseType::Cancel);
+                        let search = search.clone();
+                        gtk::glib::idle_add_local_once(move || search.activate(None));
                     }
-                } else {
-                    dialog.response(gtk::ResponseType::Cancel);
-                    let search = search.clone();
-                    gtk::glib::idle_add_local_once(move || search.activate(None));
                 }
+                return Propagation::Stop;
             }
-            gtk::glib::Propagation::Stop
+            if matches!(key, Key::Tab | Key::ISO_Left_Tab | Key::Escape) {
+                ignore_query.set(false);
+            }
+            if ignore_query.get() {
+                Propagation::Stop
+            } else {
+                Propagation::Proceed
+            }
         });
         dialog.add_controller(keys);
     }
