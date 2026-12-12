@@ -1,4 +1,5 @@
-RUWAC v0.6.20
+RUWAC v0.6.21
 
-- Controls can attach PNG screenshots to managed headless Kimi sessions through the verified SSH endpoint. Choose the remote pane and confirm the attachment. Kimi keeps the image in the draft until you submit it.
-- The existing CLI image attachment command also supports managed headless Kimi.
+- In a supported saved SSH session, Ctrl+V attaches a clipboard image to the selected managed Kimi Code draft without submitting it. The remote engine and terminal must support image offers.
+- The Controls menu remains available for explicit attachment. If the destination changes during an upload, RUWAC cancels delivery.
+- Native verification exercises official Kimi Code 2.10.0 with an isolated image-capable model over authenticated SSH, including the clipboard shortcut, cancellation on a tab switch, and explicit attachment.
