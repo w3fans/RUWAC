@@ -686,7 +686,8 @@ impl Terminal {
                 .flags
                 .contains(Flags::WRAPLINE);
             if !wrap {
-                row.truncate(row.trim_end().len());
+                // Match the visible cells used to bind a native selection.
+                row.truncate(row.trim_end_matches(' ').len());
             }
             if row.len() + 1 > 128 * 1024 || bytes + row.len() + 1 > 8 * 1024 * 1024 {
                 break;
@@ -953,7 +954,11 @@ impl Terminal {
             let wrap = g[Point::new(Line(r), Column(self.cols as usize - 1))]
                 .flags
                 .contains(Flags::WRAPLINE);
-            let row = if wrap { row.as_str() } else { row.trim_end() };
+            let row = if wrap {
+                row.as_str()
+            } else {
+                row.trim_end_matches(' ')
+            };
             if text.len() + row.len() + 1 > 128 * 1024 {
                 break;
             }
@@ -1388,6 +1393,19 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn history_preserves_nonbreaking_space_at_end_of_a_row() {
+        let mut term = Terminal::new(4, 24);
+        let prompt = "❯\u{a0}";
+        term.feed(format!("response\r\n{prompt}").as_bytes());
+
+        assert_eq!(term.history_page(0, 4)["rows"][1]["text"], prompt);
+        assert_eq!(term.freeze_history().page(0, 4)["rows"][1]["text"], prompt);
+        assert_eq!(
+            term.freeze_styled_history(false).unwrap().page(0, 4)["rows"][1]["text"],
+            prompt
+        );
     }
     #[test]
     fn styled_history_preserves_scrolled_unicode_and_snapshot_identity() {
