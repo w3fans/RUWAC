@@ -335,6 +335,8 @@ unset __ruwac_clip_bin
         os.close(lock)
     print(f'{state} persistent {name} session: {sid}', flush=True)
     print('Closing this view detaches; the remote agent keeps running.', flush=True)
+    if name == 'kimi':
+        os.environ['RUWAC_SSH_IMAGE_VIEW'] = '1'
     os.execv(exe, cli + ['attach', '--session', sid] + (['--window', window] if window else []))
 
 
