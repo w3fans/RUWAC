@@ -4578,7 +4578,7 @@ fn editor_seed(
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let notice = info.clone();
         keys.connect_key_pressed(move |controller, key, _, mods| {
-            if crate::shortcuts::host_menu(key, mods) != Some(false) {
+            if !crate::sidebar_shell::search_shortcut(key, mods) {
                 return gtk::glib::Propagation::Proceed;
             }
             if let Some(dialog) = controller.widget().and_downcast::<gtk::Dialog>() {
