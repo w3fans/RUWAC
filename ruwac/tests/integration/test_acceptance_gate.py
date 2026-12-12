@@ -175,7 +175,7 @@ class PublicationGate(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'artifact differs for pty'):
             a.validate(self.root, self.receipt)
 
-    def test_named_headless_release_requires_both_checks_and_valid_observations(self):
+    def test_named_headless_release_requires_each_check_and_valid_observations(self):
         result, files = self.record_terminal_persistence()
         self.write_terminal_persistence(result, {'pty': files['pty']})
         with self.assertRaisesRegex(ValueError, 'Missing required release testcase evidence for recovery'):
@@ -191,6 +191,19 @@ class PublicationGate(unittest.TestCase):
                 self.write_terminal_persistence(result, files)
                 with self.assertRaisesRegex(ValueError, 'Required release testcases failed: DAEMON-SIGKILL-RECOVERY'):
                     a.validate(self.root, self.receipt)
+
+    def test_focus_gate_rejects_retargeting_with_valid_receipt_digests(self):
+        result, files = self.record_terminal_persistence()
+        observations = files['focus']['cases']
+        rows = json.loads(observations.read_text())
+        routed = next(row for row in rows if row['id'] == 'FOCUS-PANE-INPUT-AND-PROJECTIONS')
+        routed['observations']['pane_a_hex'], routed['observations']['pane_b_hex'] = (
+            routed['observations']['pane_b_hex'], routed['observations']['pane_a_hex'])
+        observations.write_text(json.dumps(rows))
+        result['checks']['focus']['cases_sha256'] = a.digest(observations)
+        self.write_terminal_persistence(result, files)
+        with self.assertRaisesRegex(ValueError, 'Required release testcases failed: FOCUS-PANE-INPUT-AND-PROJECTIONS'):
+            a.validate(self.root, self.receipt)
 
     def test_exact_artifacts_and_required_proofs_accept_optional_external_block(self):
         self.data['gates'].append(dict(name='physical-wayland-input',status='BLOCKED'))
