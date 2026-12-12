@@ -78,7 +78,7 @@ use std::{
 };
 use view::View;
 
-const ATTACH_PNG_LABEL: &str = "Attach PNG to Codex or Claude Code";
+const ATTACH_PNG_LABEL: &str = "Attach PNG to agent";
 
 fn main() {
     if let Some(status) = ssh_transport::run_forward_worker_if_requested() {
@@ -526,27 +526,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
   attach_button.set_widget_name("attach-terminal-png");
   attach_button.set_tooltip_text(Some("Attach the desktop clipboard PNG to the selected agent draft without submitting it"));
   tools.append(&attach_button);
-  let (target,image_tabs,image_stage)=(control_target,tabs.clone(),stage.clone());
-  attach_button.connect_clicked(move|button|{
-    let Some(view) = target() else { return; };
-    view.focus();
-    if remote_paste::try_attach_from_controls(&view) {
-      return;
-    }
-    let Some(directory)=image_stage.clone()else{view.warn("Private image staging is unavailable");return;};
-    let (tabs,root)=(image_tabs.downgrade(),view.root.downgrade());
-    let selected:Rc<dyn Fn()->bool>=Rc::new(move||tabs.upgrade().zip(root.upgrade()).is_some_and(|(tabs,root)|tabs.selected_page().is_some_and(|p|tiles::contains(&p.child(),&root))));
-    button.set_sensitive(false);view.warn("Reading clipboard PNG for the selected agent draft…");
-    let (button,weak)=(button.downgrade(),Rc::downgrade(&view));
-    image_attach::clipboard(&view,directory,selected,Duration::ZERO,move|result|{
-      if let Some(button)=button.upgrade(){button.set_sensitive(true);}
-      if let Some(view)=weak.upgrade(){match result{
-        Ok(receipt) if receipt["draft_attachment_observed"]==true&&receipt["focus_current"]==true=>view.warn("PNG attached to the agent draft; submit it when ready. File retained for 24 hours."),
-        Ok(_)=>view.warn("Image path queued; attachment not confirmed. Inspect the agent draft before retrying."),
-        Err(error)=>view.warn(&error),
-      }}
-    });
-  });
   for session in &sessions {
       let view = sessions::append(&tabs,&all,&socket,&broker,session,session_names.get(session).map(String::as_str).unwrap_or("Terminal"));
       if let Some((_, window, pane, pid)) = initial_agent.as_ref().filter(|agent| &agent.0 == session) {
@@ -603,7 +582,34 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
   }));
   let (agent_tabs,agent_views,agent_socket,agent_broker)=(tabs.clone(),all.clone(),socket.clone(),broker.clone());let agent_menu=host_shortcuts::install(&window,shortcut_menus,Rc::new(move||sessions::agent_sessions(agent_tabs.clone(),agent_views.clone(),agent_socket.clone(),agent_broker.clone())));chrome.actions.append(&agent_menu);host_shortcuts::attach_ssh_menu(&new_terminal);
   sidebar.append(&agent_launch::button(&window,host_inventory.clone(),image_profile.clone(),tabs.clone(),all.clone(),socket.clone(),broker.clone()));
-  tools.append(&remote_image::button(&window,all.clone(),tabs.clone(),stage.clone(),host_inventory.clone(),image_profile.clone()));
+  let remote_attach=remote_image::button(&window,control_target.clone(),tabs.clone(),stage.clone(),host_inventory.clone(),image_profile.clone());
+  tools.append(&remote_attach);
+  let (target,image_tabs,image_stage,remote_attachment)=(control_target,tabs.clone(),stage.clone(),remote_attach.clone());
+  attach_button.connect_clicked(move|button|{
+    let Some(view) = target() else { return; };
+    view.focus();
+    if remote_paste::kimi_image_endpoint(&view).is_some() {
+      remote_attachment.emit_clicked();
+      return;
+    }
+    if remote_paste::try_attach_from_controls(&view) {
+      return;
+    }
+    let Some(directory)=image_stage.clone()else{view.warn("Private image staging is unavailable");return;};
+    let (tabs,root)=(image_tabs.downgrade(),view.root.downgrade());
+    let selected:Rc<dyn Fn()->bool>=Rc::new(move||tabs.upgrade().zip(root.upgrade()).is_some_and(|(tabs,root)|tabs.selected_page().is_some_and(|p|tiles::contains(&p.child(),&root))));
+    button.set_sensitive(false);view.warn("Reading clipboard PNG for the selected agent draft…");
+    let (button,weak)=(button.downgrade(),Rc::downgrade(&view));
+    image_attach::clipboard(&view,directory,selected,Duration::ZERO,move|result|{
+      if let Some(button)=button.upgrade(){button.set_sensitive(true);}
+      if let Some(view)=weak.upgrade(){match result{
+        Ok(receipt) if receipt["draft_attachment_observed"]==true&&receipt["focus_current"]==true=>view.warn("PNG attached to the agent draft; submit it when ready. File retained for 24 hours."),
+        Ok(_)=>view.warn("Image path queued; attachment not confirmed. Inspect the agent draft before retrying."),
+        Err(error)=>view.warn(&error),
+      }}
+    });
+  });
+
   let known_sessions:Rc<RefCell<std::collections::HashSet<String>>>=Rc::new(RefCell::new(available.as_array().into_iter().flatten().filter_map(|s|s["id"].as_str().map(str::to_owned)).collect()));
   let create_saved_view={
   let (all,rdp_views,file_views,placeholders,broker,tabs,socket,restore_profile,known)=(all.clone(),rdp_views.clone(),file_views.clone(),placeholders.clone(),broker.clone(),tabs.clone(),socket.clone(),restore_profile.clone(),known_sessions.clone());

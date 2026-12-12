@@ -253,6 +253,22 @@ def main():
             raise LaunchError('Remote RUWAC request failed')
         return reply['result']
 
+    def launch_argv():
+        if voice_id:
+            return voice_agent_argv(command, voice_id)
+        if name != 'kimi' or rpc('capabilities', {}).get('kimi_headless_clipboard') is not True:
+            return ['bash', '-lic', command]
+        # An existing native display or a preserved older daemon keeps the
+        # agent's current clipboard route. Only this new command inherits PATH.
+        helper = shlex.join([exe, '--internal-kimi-clipboard-path'])
+        clipboard = f'''if [ -z "${{WAYLAND_DISPLAY:-}}${{DISPLAY:-}}" ] &&
+                  __ruwac_clip_bin=$({helper} 2>/dev/null); then
+    export PATH="$__ruwac_clip_bin:$PATH" XDG_SESSION_TYPE=wayland RUWAC_KIMI_CLIPBOARD=1
+fi
+unset __ruwac_clip_bin
+'''
+        return ['bash', '-lic', clipboard + command]
+
     if shared and rpc('capabilities', {}).get('independent_client_focus') is not True:
         raise LaunchError('Shared agent windows need an engine with independent client focus; keep separate sessions until the remote engine is updated')
     window = None
@@ -296,8 +312,7 @@ def main():
             sid = matches[0]['id']
             state = 'Reattaching to'
         else:
-            argv = voice_agent_argv(command, voice_id) if voice_id else ['bash', '-lic', command]
-            created = rpc('session.create', {'name': session_name, 'argv': argv})
+            created = rpc('session.create', {'name': session_name, 'argv': launch_argv()})
             sid = created['session']
             if shared:
                 window = created['window']
@@ -310,7 +325,7 @@ def main():
             if windows:
                 window = windows[0]['id']
             else:
-                window = rpc('window.create', {'session': sid, 'name': name, 'argv': ['bash', '-lic', command]})['window']
+                window = rpc('window.create', {'session': sid, 'name': name, 'argv': launch_argv()})['window']
         if window is not None and (not isinstance(window, str) or not window.startswith('window_')):
             raise LaunchError('Remote agent window identity rejected')
         if not isinstance(sid, str) or not sid.startswith('session_'):

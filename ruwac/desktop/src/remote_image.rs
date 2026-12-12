@@ -164,8 +164,8 @@ fn choices(rows: Vec<Value>) -> Vec<Choice> {
         .filter_map(|r| {
             let command = r["foreground"]["command"].as_str()?;
             if r["phase"] != "running"
-                || !(r["codex_foreground"] == true
-                    || (r.get("codex_foreground").is_none()
+                || !(r["image_attachment_foreground"] == true
+                    || (r.get("image_attachment_foreground").is_none()
                         && matches!(
                             Path::new(command).file_name().and_then(|n| n.to_str()),
                             Some("codex" | "codex-cli")
@@ -236,7 +236,7 @@ fn discover(profile: &Profile, socket: &str, ticket: &AtomicBool) -> Result<Vec<
         .is_some_and(|m| m.iter().any(|m| m == "agent.probe"))
     {
         for row in &mut rows {
-            row["codex_foreground"] = json!(false);
+            row["image_attachment_foreground"] = json!(false);
             if row["phase"] != "running" || row["foreground"]["pid"].as_u64().is_none() {
                 continue;
             }
@@ -248,9 +248,10 @@ fn discover(profile: &Profile, socket: &str, ticket: &AtomicBool) -> Result<Vec<
             {
                 return Err("Remote foreground changed; refresh discovery".into());
             }
-            row["codex_foreground"] = json!(
+            row["image_attachment_foreground"] = json!(
                 probe["process_detected"] == true
-                    && matches!(probe["adapter"].as_str(), Some("codex" | "claude"))
+                    && (matches!(probe["adapter"].as_str(), Some("codex" | "claude"))
+                        || (probe["adapter"] == "kimi" && probe["native_image_clipboard"] == true))
             );
         }
     }
@@ -258,7 +259,7 @@ fn discover(profile: &Profile, socket: &str, ticket: &AtomicBool) -> Result<Vec<
 }
 pub fn button(
     parent: &impl IsA<gtk::Window>,
-    views: Rc<RefCell<Vec<Rc<View>>>>,
+    target: Rc<dyn Fn() -> Option<Rc<View>>>,
     tabs: adw::TabView,
     stage: Option<PathBuf>,
     inventory: InventoryReader,
@@ -267,17 +268,21 @@ pub fn button(
     let b = gtk::Button::with_label("Attach PNG to remote agent…");
     let parent = parent.as_ref().downgrade();
     b.connect_clicked(move |_|{
- let Some(parent)=parent.upgrade()else{return;};let Some(page)=tabs.selected_page()else{return;};
- let Some(view)=views.borrow().iter().find(|v|crate::tiles::contains(&page.child(),&v.root)).cloned()else{return;};
+ let Some(parent)=parent.upgrade()else{return;};let Some(view)=target()else{return;};
+ let origin=view.target.borrow().clone();
  let Some(directory)=stage.clone()else{view.warn("Private image staging unavailable");return;};
  let rows=match inventory(){Ok(rows)=>rows.into_iter().filter(|r|r["protocol"]=="SSH"&&r["configuration_valid"]==true).collect::<Vec<_>>(),Err(e)=>{view.warn(&e.message);return;}};
- if rows.is_empty(){view.warn("Add an SSH machine profile before selecting a remote Codex target");return;}
+ if rows.is_empty(){view.warn("Add an SSH machine profile before selecting a remote agent");return;}
+ let preferred=crate::remote_paste::kimi_image_endpoint(&view)
+     .filter(|(id,_)|rows.iter().any(|row|row["id"]==id.as_str()));
  let names=rows.iter().map(|r|format!("{} / {} · {}",r["group"].as_str().unwrap_or(""),r["name"].as_str().unwrap_or("SSH"),r["id"].as_str().unwrap_or(""))).collect::<Vec<_>>();
  let choices=gtk::DropDown::from_strings(&names.iter().map(String::as_str).collect::<Vec<_>>());choices.set_widget_name("remote-image-profile");
+ if let Some((id,_))=preferred.as_ref(){if let Some(row)=rows.iter().position(|row|row["id"]==id.as_str()){choices.set_selected(row as u32);}}
  let dialog=gtk::Window::builder().title("Remote agent image destination").transient_for(&parent).modal(true).default_width(650).build();
  let body=gtk::Box::new(gtk::Orientation::Vertical,10);body.set_margin_start(16);body.set_margin_end(16);body.set_margin_top(16);body.set_margin_bottom(16);
- let text=gtk::Label::new(Some("Select the intended SSH endpoint and already-running remote Codex or Claude Code pane. This sends a PNG to that remote draft; it does not submit a turn or infer a destination from terminal text."));text.set_wrap(true);body.append(&text);body.append(&choices);
+ let text=gtk::Label::new(Some("Select the intended SSH endpoint and already-running remote Codex, Claude Code, or Kimi pane. This sends a PNG to that remote draft; it does not submit a turn or infer a destination from terminal text."));text.set_wrap(true);body.append(&text);body.append(&choices);
  let mut fields=Vec::new();for(name,label)in[("socket","Remote daemon socket (absolute path)"),("pane","Remote pane ID"),("directory","Existing remote private PNG directory (0700)")]{body.append(&gtk::Label::new(Some(label)));let e=gtk::Entry::builder().max_length(512).build();e.set_widget_name(&format!("remote-image-{name}"));body.append(&e);fields.push(e);}
+ if let Some((_,socket))=preferred.as_ref().filter(|(_, socket)|!socket.is_empty()){fields[0].set_text(socket);}
  let discovered:Rc<RefCell<Option<(String,u64)>>>=Rc::new(RefCell::new(None));
  let targets=gtk::Box::new(gtk::Orientation::Vertical,4);let scroll=gtk::ScrolledWindow::builder().child(&targets).min_content_height(40).max_content_height(200).propagate_natural_height(true).build();body.append(&scroll);
  let refresh_targets=gtk::Button::with_label("Find remote agent panes");refresh_targets.set_widget_name("remote-image-discover");body.append(&refresh_targets);
@@ -309,7 +314,7 @@ pub fn button(
     match rx.try_recv(){Ok(result)=>{
        ticket_monitor.store(false,Ordering::Release);if let Some(b)=button.upgrade(){b.set_sensitive(true);}
        match result{Err(e)=>status.set_text(&e),Ok(rows)=>{
-        status.set_text(if rows.is_empty(){"No live Codex or Claude Code foreground found. Start one in the chosen remote daemon."}else{"Choose a remote pane, then confirm the destination. Delivery rechecks the process identity."});
+        status.set_text(if rows.is_empty(){"No live image-capable agent found. Kimi requires a managed headless launch on a compatible remote daemon."}else{"Choose a remote pane, then confirm the destination. Delivery rechecks the process identity."});
         for row in rows{let b=gtk::Button::with_label(&row.title);b.set_widget_name(&format!("remote-image-choice-{}",row.pane));let(pane,confirm,discovered,reader,reviewed,socket_entry,expected,socket,status,id)=(fields[1].clone(),confirm.clone(),discovered.clone(),reader.clone(),reviewed.clone(),fields[0].clone(),expected.clone(),socket.clone(),status.clone(),profile.id.clone());b.connect_clicked(move|_|{
           if socket_entry.text().as_str()!=socket||reviewed.borrow().as_ref().and_then(|p|serde_json::to_value(p).ok())!=expected||!reader(&id).is_ok_and(|p|serde_json::to_value(p).ok()==expected){status.set_text("Discovered target is stale; refresh remote panes");confirm.set_active(false);return;}
           pane.set_text(&row.pane);*discovered.borrow_mut()=Some((row.pane.clone(),row.pid));confirm.set_active(false);
@@ -326,8 +331,8 @@ pub fn button(
  let Some(row)=rows.get(choices.selected()as usize)else{return;};let id=row["id"].as_str().unwrap_or("");let profile=match reader(id){Ok(p)=>p,Err(e)=>{status.set_text(&e);return;}};
  if reviewed.borrow().as_ref().and_then(|p|serde_json::to_value(p).ok())!=serde_json::to_value(&profile).ok(){review(choices.selected());status.set_text("SSH profile changed; review the endpoint and confirm again");return;}
  let target=Target{profile:profile.clone(),socket:fields[0].text().into(),pane:fields[1].text().into(),directory:fields[2].text().into(),foreground_pid:discovered.borrow().as_ref().filter(|(pane,_)|pane==fields[1].text().as_str()).map(|(_,pid)|*pid)};if let Err(e)=validate(&target){status.set_text(&e);return;}
- let(tabs,root,read,expected,id)=(tabs.clone(),view.root.downgrade(),reader.clone(),serde_json::to_value(&profile).unwrap_or(Value::Null),id.to_owned());
- let selected:Rc<dyn Fn()->bool>=Rc::new(move||tabs.upgrade().zip(root.upgrade()).is_some_and(|(t,r)|t.selected_page().is_some_and(|p|crate::tiles::contains(&p.child(),&r)))&&read(&id).is_ok_and(|p|serde_json::to_value(p).ok().as_ref()==Some(&expected)));
+ let(tabs,source,origin,read,expected,id)=(tabs.clone(),Rc::downgrade(&view),origin.clone(),reader.clone(),serde_json::to_value(&profile).unwrap_or(Value::Null),id.to_owned());
+ let selected:Rc<dyn Fn()->bool>=Rc::new(move||tabs.upgrade().zip(source.upgrade()).is_some_and(|(t,v)|*v.target.borrow()==origin&&t.selected_page().is_some_and(|p|crate::tiles::contains(&p.child(),&v.root)))&&read(&id).is_ok_and(|p|serde_json::to_value(p).ok().as_ref()==Some(&expected)));
  if !selected(){status.set_text("Terminal or endpoint changed; select the target again");return;}
  if let Some(w)=weak.upgrade(){w.close();}
  let(view,directory)=(view.clone(),directory.clone());
