@@ -62,6 +62,13 @@ def main():
                      "os.write(1,b'GPT-6.1-Sol\\r\\n> Ask Codex\\r\\n');"
                      "sys.argv=sys.argv[1:];runpy.run_path(sys.argv[0],run_name='__main__')")
         args.evidence.mkdir(mode=0o700, parents=True, exist_ok=True)
+        results = []
+        receipt_path = args.evidence / 'local-image-hover-cases.json'
+        receipt_path.write_text('[]\n')
+
+        def record(case_id, status, **details):
+            results.append({'id': case_id, 'status': status, **details})
+            receipt_path.write_text(json.dumps(results, indent=2) + '\n')
 
         def rpc(method, params=None):
             with Client(control) as client:
@@ -78,6 +85,9 @@ def main():
                     ('drag', b'\x1b[<32;2;2M', False),
                     ('wheel', b'\x1b[<64;2;2M', False),
                 ):
+                    case_id = f'LOCAL-IMAGE-{name.upper()}-' + (
+                        'PRESERVES-OFFER' if should_attach else 'CANCELS-OFFER'
+                    )
                     receipt = root / (name + '.bin')
                     session = rpc('session.create', {'name': name,
                                   'argv': [str(agent), '-c', bootstrap, str(receiver), str(receipt)]})
@@ -109,6 +119,7 @@ def main():
                                 terminal.send(mouse)
                                 # The original mouse event still reaches the foreground program.
                                 eventually(lambda: receipt.read_bytes() == setup + mouse)
+                                offer_cancelled = False
                                 if should_attach:
                                     frame(peer, {'version': 1, 'path': str(image)})
                                     result = read_frame(peer)
@@ -116,9 +127,20 @@ def main():
                                     expected = setup + mouse + b'\x1b[200~' + os.fsencode(image) + b'\x1b[201~'
                                     eventually(lambda: receipt.read_bytes() == expected)
                                 else:
-                                    assert peer.recv(1) == b''
+                                    offer_cancelled = peer.recv(1) == b''
+                                    assert offer_cancelled
                                     assert receipt.read_bytes() == setup + mouse
-                        print(name, 'PASS', flush=True)
+                        actual = receipt.read_bytes()
+                        record(case_id, 'PASS', observations={
+                            'mouse_hex': actual[len(setup):len(setup) + len(mouse)].hex(),
+                            'framed_paths': actual.count(b'\x1b[200~'),
+                            'submitted': b'\r' in actual or b'\n' in actual,
+                            'offer_cancelled': offer_cancelled,
+                        })
+                        print(case_id, 'PASS', flush=True)
+                    except Exception as error:
+                        record(case_id, 'FAIL', error=type(error).__name__)
+                        raise
                     finally:
                         saved = args.evidence / receipt.name
                         saved.write_bytes(receipt.read_bytes())
