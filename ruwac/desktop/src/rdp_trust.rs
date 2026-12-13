@@ -4,6 +4,13 @@ use std::time::SystemTime;
 use x509_cert::der::Decode;
 
 const PREFIX: &str = "pin-sha256:";
+
+/// A leaf certificate approval belongs to the source endpoint.
+pub(super) fn clear_copied_pin(value: &mut String) {
+    if value.starts_with(PREFIX) {
+        value.clear();
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Trust {
     System,
