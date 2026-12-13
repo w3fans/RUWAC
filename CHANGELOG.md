@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v0.6.25 — 2026-12-13 — Stable source release
+
+- Keep other tabs and sessions open when a new RDP connection worker cannot start.
+- Keep audio sharing off and allow a retry when the desktop cannot start the audio monitor.
+- Prevent the desktop from freezing when an SSH screenshot transfer and a clipboard read fail together.
+- Check clipboard, machine search and RDP behavior more closely during release testing and reject timed-out test results.
+
 ## v0.6.24 — 2026-12-13 — Stable source release
 
 - Keep nested screenshot attachment active during pointer hover after closing Controls.

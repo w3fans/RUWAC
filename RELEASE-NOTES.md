@@ -1,4 +1,5 @@
-RUWAC v0.6.24
+RUWAC v0.6.25
 
-- Screenshots attach to nested Kimi Code drafts even when closing the Controls menu produces a hover event. Deliberate terminal input and focus changes still cancel a pending attachment.
-- This fixes the intermittent broken-pipe warning seen in v0.6.23. The attachment is added to the selected draft without submitting the prompt.
+- If an RDP connection cannot start, the affected tab shows an error. You can reconnect without closing your other sessions.
+- If the audio monitor cannot start, the microphone stays off and you can retry from the same pane.
+- Pasting a screenshot into a remote Kimi Code draft keeps the desktop responsive even when the SSH connection closes during the paste.
