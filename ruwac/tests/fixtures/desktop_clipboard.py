@@ -27,7 +27,10 @@ def tick():
  elif q['action']=='inspect':reply({'window_active':window.is_active(),'formats':list(clip.get_formats().get_mime_types())})
  elif q['action'] in ('set-text','set-png'):
   payload=(root/q['file']).read_bytes();mime='image/png' if q['action']=='set-png' else 'text/plain;charset=utf-8'
-  provider=Gdk.ContentProvider.new_for_bytes(mime,GLib.Bytes.new(payload));clip.set_content(provider);reply({'offered_bytes':len(payload),'sha256':hashlib.sha256(payload).hexdigest(),'mime':mime})
+  provider=Gdk.ContentProvider.new_for_bytes(mime,GLib.Bytes.new(payload))
+  accepted=clip.set_content(provider)
+  reply({'offered_bytes':len(payload),'sha256':hashlib.sha256(payload).hexdigest(),'mime':mime,
+         'accepted':accepted})
  elif q['action']=='read-text':
   def read(c,result):
    try:

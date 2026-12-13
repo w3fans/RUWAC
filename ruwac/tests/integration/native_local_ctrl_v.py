@@ -168,21 +168,6 @@ try:
   expected_path = os.fsencode(file)
   assert copied.get('bytes') == len(expected_path)
   assert copied.get('sha256') == hashlib.sha256(expected_path).hexdigest()
-  command('peer', 'set-png', file='generated.png')
-  focus('gui')
-  history = rpc(inner, 'pane.capture', {'pane': session['pane']})['text']
-  controls_click(command, control, 'clear-terminal-message')
-  eventually(lambda: command('gui', 'inspect')['status'] == 'Delivery warning acknowledged')
-  assert rpc(inner, 'pane.capture', {'pane': session['pane']})['text'] == history
-  if a.agent == 'codex' and a.mode == 'direct':
-   controls_cases.extend([
-    {'id':'CONTROLS-STAGE-PNG', 'status':'PASS', 'observations':{
-     'input_route':'mutter-controls-click', 'source_png_sha256':digest,
-     'staged_png_sha256':hashlib.sha256(file.read_bytes()).hexdigest(),
-     'dimensions_visible':True, 'byte_count_visible':True, 'staged_path_copied':True}},
-    {'id':'CONTROLS-CLEAR-MESSAGE', 'status':'PASS', 'observations':{
-     'input_route':'mutter-controls-click', 'acknowledgment_visible':True, 'history_preserved':True}},
-   ])
   before = receipt.read_bytes()
   controls_case = f'CONTROLS-PNG-{a.agent.upper()}-{a.mode.upper()}'
   def controls_path():
@@ -192,8 +177,22 @@ try:
    assert added.startswith(b'\x1b[200~') and added.count(b'\x1b[200~') == added.count(b'\x1b[201~') == 1
    assert b'\r' not in added and b'\n' not in added
    return Path(added[6:-6].decode())
-  phase = 'activate-controls'
+  replacement_offer = command('peer', 'set-png', file='generated.png')
+  phase = 'replace-text-clipboard-with-png'
   try:
+   assert replacement_offer['accepted'] is True and replacement_offer['sha256'] == digest
+   # The peer still owns keyboard focus while publishing its replacement.
+   # Confirm the offer there and in the desktop before native Controls input.
+   eventually(lambda: 'image/png' in command('peer', 'inspect')['formats'], 5)
+   focus('gui')
+   eventually(lambda: command('gui', 'ssh-image-paste')['image_offer'], 5)
+   phase = 'acknowledge-delivery-warning'
+   history = rpc(inner, 'pane.capture', {'pane': session['pane']})['text']
+   controls_click(command, control, 'clear-terminal-message')
+   eventually(lambda: command('gui', 'inspect')['status'] == 'Delivery warning acknowledged')
+   assert rpc(inner, 'pane.capture', {'pane': session['pane']})['text'] == history
+   assert command('gui', 'ssh-image-paste')['image_offer'], 'Acknowledgment changed the image offer'
+   phase = 'activate-controls'
    controls_click(command, control, 'attach-terminal-png')
    phase = 'receive-attachment'
    attached_file = eventually(controls_path, 10)
@@ -202,6 +201,7 @@ try:
        'phase': phase, 'input_route': 'mutter-controls-click',
        'added_foreground_bytes': len(receipt.read_bytes()) - len(before),
        'decoy_bytes': other_file.stat().st_size,
+       'replacement_accepted': replacement_offer['accepted'],
        'staged_png_count': len(list((root / 'stage').rglob('*.png')))}}
    failure_path = root / 'acceptance.json'
    failure_path.write_text(json.dumps({'status': 'FAIL', 'cases': [failure]}, indent=2) + '\n')
@@ -214,6 +214,15 @@ try:
     pass
    print(json.dumps(failure), flush=True)
    raise
+  if a.agent == 'codex' and a.mode == 'direct':
+   controls_cases.extend([
+    {'id':'CONTROLS-STAGE-PNG', 'status':'PASS', 'observations':{
+     'input_route':'mutter-controls-click', 'source_png_sha256':digest,
+     'staged_png_sha256':hashlib.sha256(file.read_bytes()).hexdigest(),
+     'dimensions_visible':True, 'byte_count_visible':True, 'staged_path_copied':True}},
+    {'id':'CONTROLS-CLEAR-MESSAGE', 'status':'PASS', 'observations':{
+     'input_route':'mutter-controls-click', 'acknowledgment_visible':True, 'history_preserved':True}},
+   ])
   assert other_file.read_bytes() == b''
   attached_digest = hashlib.sha256(attached_file.read_bytes()).hexdigest()
   assert attached_digest == digest
