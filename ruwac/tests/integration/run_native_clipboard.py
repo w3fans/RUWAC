@@ -61,6 +61,8 @@ def run_fixtures(args, evidence, env):
             ('osc52-consent', 'native_nested_clipboard.py', ['--osc52-only']),
             ('application-selection', 'native_program_selection.py', []),
         ]
+    if args.machine_search:
+        identities = [('machine-search', 'native_machine_filters.py', [])]
     cases = []
     case_file = evidence / 'native-cases.json'
     case_file.write_text('[]\n')
@@ -80,11 +82,11 @@ def run_fixtures(args, evidence, env):
             process.check_returncode()
             raise RuntimeError(f'Expected one native receipt for {name}')
         receipt = json.loads(receipts[0].read_text())
-        for case in receipt['cases']:
+        for case in receipt['keyboard_cases' if args.machine_search else 'cases']:
             # Each agent run checks these, while one run supplies the
             # ordinary terminal and explicit text contract evidence.
             if (
-                args.nested_clipboard
+                args.nested_clipboard or args.machine_search
                 or name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'word-selection', 'selection-history', 'kimi-selection', 'rdp-copy-trust', 'nonbreaking-history', 'codex-direct')
                 or name.startswith('managed-kimi-')
                 or case['id'].startswith(('LOCAL-PNG-', 'CONTROLS-PNG-'))
@@ -100,7 +102,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('binary', 'gui', 'driver', 'evidence'):
         parser.add_argument('--' + name, type=Path, required=True)
-    parser.add_argument('--nested-clipboard', action='store_true')
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument('--nested-clipboard', action='store_true')
+    scope.add_argument('--machine-search', action='store_true')
     args = parser.parse_args()
 
     evidence = args.evidence.resolve(strict=True)

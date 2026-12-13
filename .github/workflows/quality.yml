@@ -155,13 +155,13 @@ jobs:
           install -d -m 700 -o generated-ssh-test -g generated-ssh-test "$evidence"
           result=0
           # Allow both bounded native checks and their shared qualification receipt.
-          timeout --kill-after=10s 350s runuser -u generated-ssh-test -- \
+          timeout --kill-after=10s 400s runuser -u generated-ssh-test -- \
             env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
             python3 -B engineering/verify.py run native-paste \
             --binary "$CARGO_TARGET_DIR/debug/ruwac" --desktop "$CARGO_TARGET_DIR/debug/ruwac-desktop" \
             --driver "$CARGO_TARGET_DIR/debug/examples/files-fixture" --evidence "$evidence/run" || result=$?
           if [ "$result" -ne 0 ]; then
-            for check in native-paste native-nested-clipboard; do
+            for check in native-paste native-nested-clipboard native-machine-search; do
               if [ -f "$evidence/run/$check.log" ]; then tail -n 120 "$evidence/run/$check.log"; fi
             done
           fi
@@ -170,7 +170,9 @@ jobs:
             for file in results.json native-paste.log fixtures/native-paste/native-cases.json \
                         fixtures/native-paste/native-environment.json fixtures/native-paste/mutter.log \
                         native-nested-clipboard.log fixtures/native-nested-clipboard/native-cases.json \
-                        fixtures/native-nested-clipboard/native-environment.json fixtures/native-nested-clipboard/mutter.log; do
+                        fixtures/native-nested-clipboard/native-environment.json fixtures/native-nested-clipboard/mutter.log \
+                        native-machine-search.log fixtures/native-machine-search/native-cases.json \
+                        fixtures/native-machine-search/native-environment.json fixtures/native-machine-search/mutter.log; do
               if [ -f "$evidence/run/$file" ]; then reports+=("$file"); fi
             done
             if [ "${#reports[@]}" -gt 0 ]; then

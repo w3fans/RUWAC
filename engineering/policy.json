@@ -1071,6 +1071,71 @@
         }
       }
     },
+    "native-machine-search": {
+      "argv": [
+        "{python}",
+        "-E",
+        "-B",
+        "ruwac/tests/integration/run_native_clipboard.py",
+        "--binary",
+        "{binary}",
+        "--gui",
+        "{desktop}",
+        "--driver",
+        "{driver}",
+        "--evidence",
+        "{evidence}",
+        "--machine-search"
+      ],
+      "seconds": 45,
+      "release_gate": "machine-inventory",
+      "case_evidence": "native-cases.json",
+      "required_cases": {
+        "ALT-M-SEARCH-PRESERVES-SAVED-HOST": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "query_reached_search": true
+          },
+          "matching_observations": [
+            [
+              "inventory_before_sha256",
+              "inventory_after_sha256"
+            ]
+          ]
+        },
+        "ALT-M-FROM-CLEAN-EDITOR-SEARCHES-WITHOUT-RETARGETING": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "editor_closed": true,
+            "query_reached_search": true
+          },
+          "matching_observations": [
+            [
+              "inventory_before_sha256",
+              "inventory_after_sha256"
+            ]
+          ]
+        },
+        "ALT-M-FROM-DIRTY-EDITOR-PROTECTS-HOST-AND-KEEPS-DRAFT": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "editor_remained_open": true,
+            "draft_alias": "Draft alias",
+            "expected_host": "fixture-primary"
+          },
+          "matching_observations": [
+            [
+              "inventory_before_sha256",
+              "inventory_after_sha256"
+            ],
+            [
+              "expected_host",
+              "saved_host"
+            ]
+          ]
+        }
+      }
+    },
     "native-nested-clipboard": {
       "argv": [
         "{python}",
@@ -1187,7 +1252,8 @@
     ],
     "native-paste": [
       "native-paste",
-      "native-nested-clipboard"
+      "native-nested-clipboard",
+      "native-machine-search"
     ],
     "terminal-persistence": [
       "pty",
@@ -1808,6 +1874,35 @@
       "historical_evidence": "Clear message and Stage clipboard PNG existed in the Controls menu before v0.6.16. The restored Controls attachment path is also compared against the signed v0.6.16 build.",
       "failure_behavior": "Display a message when no eligible terminal is selected or PNG staging fails. Acknowledgment preserves terminal history.",
       "decision_reference": "[Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D10, D11."
+    },
+    {
+      "id": "RW-021",
+      "name": "Machines search preserves saved endpoints",
+      "behavior": "Alt+M opens Machines search from the workspace. A clean Machine properties editor closes and hands input to search. An editor with unsaved edits keeps its draft and asks the user to save or cancel before searching.",
+      "platforms": [
+        "Fedora Linux GTK, GNOME Wayland"
+      ],
+      "checks": [
+        "native-machine-search"
+      ],
+      "references": [
+        "ruwac/tests/integration/native_machine_filters.py"
+      ],
+      "status": "partial-native",
+      "components": [
+        "ruwac/desktop/src/profiles.rs",
+        "ruwac/desktop/src/sidebar_shell.rs",
+        "ruwac/desktop/src/shortcuts.rs"
+      ],
+      "required_testcases": [
+        "ALT-M-SEARCH-PRESERVES-SAVED-HOST",
+        "ALT-M-FROM-CLEAN-EDITOR-SEARCHES-WITHOUT-RETARGETING",
+        "ALT-M-FROM-DIRTY-EDITOR-PROTECTS-HOST-AND-KEEPS-DRAFT"
+      ],
+      "historical_evidence": "PR #75 reproduced the address overwrite on signed v0.6.17 and restored isolated native search. Signed v0.6.19 passes the workspace, clean editor and unsaved editor cases.",
+      "limitations": "The native runner injects keyboard input through Mutter. The test uses generated saved endpoints and performs no network connection.",
+      "failure_behavior": "An attempted search from a dirty editor does not change the stored endpoint or the draft. It consumes the attempted query until the user deliberately resumes editing or leaves the editor.",
+      "decision_reference": "Owner s5 incident and accepted Alt+M fix in [PR #75](https://github.com/w3fans/RUWAC/pull/75)."
     },
     {
       "id": "RW-022",
