@@ -1068,6 +1068,42 @@
             "cached_images": 0,
             "uploaded_images": 0
           }
+        },
+        "NATIVE-APP-SELECTION-EXPLICIT-COPY": {
+          "observations": {
+            "primary_sha256": "29205228450b4a663e3a26cae20d4c52bbafda4b1e38bbe6ec0dd25a647036ce",
+            "clipboard_sha256": "29205228450b4a663e3a26cae20d4c52bbafda4b1e38bbe6ec0dd25a647036ce",
+            "extra_foreground_bytes": 0,
+            "outer_grid_selected": false
+          }
+        },
+        "NATIVE-APP-SELECTION-INTERRUPT-RESTORED": {
+          "observations": {
+            "foreground_bytes_hex": "03"
+          }
+        },
+        "NATIVE-APP-SELECTION-PENDING-CTRL-C": {
+          "observations": {
+            "clipboard_sha256": "67a6f1e227f3708539e02d520372e27afb10854515e2327f16529a61bf627364",
+            "extra_foreground_bytes": 0
+          }
+        },
+        "NATIVE-APP-SELECTION-PENDING-CTRL-SHIFT-C": {
+          "observations": {
+            "clipboard_sha256": "83095b89cfcd75e7b05a5312a0a6a2b45ad60efb3f56546894b635fe14ad4c79",
+            "extra_foreground_bytes": 0
+          }
+        },
+        "NATIVE-APP-SELECTION-FAILED-REPLY-KEEPS-CLIPBOARD": {
+          "observations": {
+            "clipboard_sha256": "83095b89cfcd75e7b05a5312a0a6a2b45ad60efb3f56546894b635fe14ad4c79",
+            "foreground_bytes_hex": "03"
+          }
+        },
+        "NATIVE-APP-SELECTION-NEW-OWNER-CANCELS-REPLY": {
+          "observations": {
+            "clipboard_sha256": "ad2c75bd384387ac886241bc2e71e63341240f1f9f457c2f94da31d0d5a759f3"
+          }
         }
       }
     }
@@ -1263,23 +1299,30 @@
         "NATIVE-PRIMARY-COPY-PREFERENCES",
         "NATIVE-PRIMARY-DESKTOP-BIDIRECTIONAL",
         "NATIVE-PRIMARY-CLIPBOARD-AFTER-HIGHLIGHT-CLEARS",
-        "NATIVE-PRIMARY-NESTED-TO-NESTED"
+        "NATIVE-PRIMARY-NESTED-TO-NESTED",
+        "NATIVE-APP-SELECTION-EXPLICIT-COPY",
+        "NATIVE-APP-SELECTION-INTERRUPT-RESTORED",
+        "NATIVE-APP-SELECTION-PENDING-CTRL-C",
+        "NATIVE-APP-SELECTION-PENDING-CTRL-SHIFT-C",
+        "NATIVE-APP-SELECTION-FAILED-REPLY-KEEPS-CLIPBOARD",
+        "NATIVE-APP-SELECTION-NEW-OWNER-CANCELS-REPLY"
       ],
       "references": [
         "ruwac/tests/integration/terminal_clipboard.py",
         "ruwac/tests/integration/terminal_desktop_clipboard.py",
         "ruwac/tests/integration/native_nested_clipboard.py",
-        "ruwac/tests/integration/primary_wayland.py"
+        "ruwac/tests/integration/primary_wayland.py",
+        "ruwac/tests/integration/native_program_selection.py"
       ],
       "status": "partial",
-      "limitations": "The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. Older outer terminals retain the legacy Screen buffer fallback. Other PRIMARY and OSC 52 ownership cases and RDP interoperability still need individually named gates. The named cross-SSH case verifies a nested unmodified drag, an independent desktop PRIMARY read, and a native middle-click into a different strictly authenticated direct SSH endpoint. Local and direct SSH shell cases also verify unmodified selection of ordinary ls output. Native middle-click also moves exact PRIMARY between an independent desktop entry and RUWAC in both directions. Named native transfers also cover local to local, local to direct SSH, direct SSH to local, direct SSH to RUWAC nested on a different authenticated endpoint, and between two nested RUWAC sessions backed by independent authenticated endpoints and engines. Those checks require byte-exact desktop PRIMARY and PTY delivery, unchanged source output, and zero input to inactive receivers. Additional remote combinations and external-host observations remain separate. Physical three-finger tap remains owner acceptance.",
+      "limitations": "The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. Older outer terminals retain the legacy Screen buffer fallback. Other PRIMARY and OSC 52 ownership cases and RDP interoperability still need individually named gates. The named cross-SSH case verifies a nested unmodified drag, an independent desktop PRIMARY read, and a native middle-click into a different strictly authenticated direct SSH endpoint. Local and direct SSH shell cases also verify unmodified selection of ordinary ls output. Native middle-click also moves exact PRIMARY between an independent desktop entry and RUWAC in both directions. Named native transfers also cover local to local, local to direct SSH, direct SSH to local, direct SSH to RUWAC nested on a different authenticated endpoint, and between two nested RUWAC sessions backed by independent authenticated endpoints and engines. Those checks require byte-exact desktop PRIMARY and PTY delivery, unchanged source output, and zero input to inactive receivers. Additional remote combinations and external-host observations remain separate. Physical three-finger tap remains owner acceptance. Mouse-reporting application selection and delayed copy use a generated PTY producer and native compositor events.",
       "related_features": ["RW-016", "RW-017", "RW-018", "RW-019"],
       "name": "Clipboard selection and transfer ownership",
       "components": [
         "ruwac/desktop/src/clipboard.rs",
         "ruwac/desktop/src/terminal_primary.rs"
       ],
-      "failure_behavior": "Revoke clipboard reads on owner or focus changes. Keep PRIMARY and explicit desktop clipboard paste as distinct actions. An acknowledged PRIMARY request that times out sends no bytes.",
+      "failure_behavior": "Revoke clipboard reads on owner or focus changes. Keep PRIMARY and explicit desktop clipboard paste as distinct actions. An acknowledged PRIMARY request that times out sends no bytes. A delayed application copy preserves the foreground process. Reject a late result after focus and PRIMARY ownership move to another client, and restore Ctrl+C to the foreground after selection expiry.",
       "historical_evidence": "v0.6.12 published reconciliation records nested selection, PRIMARY and image staging. v0.6.14 terminal-clipboard, primary-bridge and png-attachment gates passed.",
       "decision_reference": "[Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D01, D02, D03."
     },

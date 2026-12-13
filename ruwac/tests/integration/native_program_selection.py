@@ -75,22 +75,34 @@ def command(action,**kw):
   except(OSError,ValueError):return None
  return eventually(response,12)
 def key(code,pressed):seat('NotifyKeyboardKeycode',GLib.Variant('(ub)',(code,pressed)));time.sleep(.03)
-checks=[]
+checks = []
+cases = []
+
+def record(case_id, **observations):
+    cases.append({'id': case_id, 'status': 'PASS', 'observations': observations})
+
 try:
  seat_path=bus.call_sync(service,'/org/gnome/Mutter/RemoteDesktop',service,'CreateSession',None,None,Gio.DBusCallFlags.NONE,5000,None).unpack()[0];seat('Start');seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(1.,1.)));key(194,True);key(194,False)
  start([a.binary,'--socket',sock,'serve'],'daemon');eventually(sock.exists)
  row_id=rpc('session.create',{'name':'Generated nested selection','argv':[sys.executable,str(producer)]})
  start([sys.executable,proxy],'relay');eventually((r/'gui.sock').exists)
  app=start([a.gui,'--new-instance','--socket',r/'gui.sock','--session',row_id['session'],'--fixture-dir',r],'GUI')
- eventually(lambda:command('inspect')['tabs']==1,15);command('focus-view',view=0)
- key(29,True);key(56,True);key(28,True);key(28,False);key(56,False);key(29,False);time.sleep(.3)
+ eventually(lambda: command('inspect')['tabs'] == 1, 15)
+ command('chrome', maximized=True)
+ eventually(lambda: command('chrome')['maximized'], 8)
+ command('focus-view', view=0)
+ eventually(lambda: 'PROGRAM_SELECTION_READY' in rpc('pane.capture', {'pane': row_id['pane']})['text'], 8)
  display=Gdk.Display.get_default();assert display is not None
  click_count=0
  def click():
   global click_count,expected
   info=command('inspect',view=0);assert info['active'];ox,oy=info['area_origin'];cw,ch=info['cell_metrics']
   seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(-10000.,-10000.)))
-  seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(ox+10*cw,oy+ch/2)));time.sleep(.1)
+  dx, dy = ox + 10 * cw, oy + ch / 2
+  for _ in range(12):
+   seat('NotifyPointerMotionRelative', GLib.Variant('(dd)', (dx / 12, dy / 12)))
+   time.sleep(.015)
+  time.sleep(.1)
   seat('NotifyPointerButton',GLib.Variant('(ib)',(272,True)));time.sleep(.1)
   seat('NotifyPointerButton',GLib.Variant('(ib)',(272,False)));time.sleep(.6)
   click_count+=1;expected=hashlib.sha256(('nested selected text '+str(click_count)).encode()).hexdigest()
@@ -102,7 +114,8 @@ try:
   key(29,False);time.sleep(.2)
  click()
  assert command('copy-state',view=0)['selection']=='', 'application mouse selection became outer grid selection'
- assert command('read-text',primary=True).get('sha256')==expected, 'application PRIMARY offer was not accepted'
+ primary = command('read-text', primary=True).get('sha256')
+ assert primary == expected, 'application PRIMARY offer was not accepted'
  chord(46,shift=True)
  actual=command('read-text',primary=False).get('sha256')
  if a.baseline:
@@ -115,6 +128,9 @@ try:
   chord(46)
   assert producer.with_suffix('.input').read_bytes()==before, 'Ctrl+C interrupted the application despite a selection'
   checks.append('Ctrl+C with approved selection does not interrupt application')
+  record('NATIVE-APP-SELECTION-EXPLICIT-COPY', primary_sha256=primary, clipboard_sha256=actual,
+         extra_foreground_bytes=producer.with_suffix('.input').stat().st_size - len(before),
+         outer_grid_selected=bool(command('copy-state', view=0)['selection']))
   # Alt letters are application keys, including with the workspace strip present.
   for code,char in [(30,b'a'),(45,b'x'),(31,b's')]:
    before=producer.with_suffix('.input').read_bytes()
@@ -125,6 +141,8 @@ try:
   chord(46)
   eventually(lambda:producer.with_suffix('.input').read_bytes()[len(before):]==b'\x03',4)
   checks.append('typing invalidates selection so Ctrl+C reaches application again')
+  record('NATIVE-APP-SELECTION-INTERRUPT-RESTORED',
+         foreground_bytes_hex=producer.with_suffix('.input').read_bytes()[len(before):].hex())
   for shifted in [False,True]:
    (r/'delay-selection').touch();(r/'release-selection').unlink(missing_ok=True);(r/'selection-request-pending').unlink(missing_ok=True)
    click();eventually((r/'selection-request-pending').exists,4)
@@ -136,7 +154,12 @@ try:
     checks.append('previous candidate interrupts application during pending selection')
     break
    eventually(lambda:command('read-text',primary=False).get('sha256')==expected,4)
+   current = command('read-text', primary=False).get('sha256')
    assert producer.with_suffix('.input').read_bytes()==before, 'pending selection copy injected an interrupt'
+   case_id = ('NATIVE-APP-SELECTION-PENDING-CTRL-SHIFT-C' if shifted
+              else 'NATIVE-APP-SELECTION-PENDING-CTRL-C')
+   record(case_id, clipboard_sha256=current,
+          extra_foreground_bytes=producer.with_suffix('.input').stat().st_size - len(before))
    checks.append('pending application selection completes keyboard copy '+('Ctrl+Shift+C'if shifted else'Ctrl+C'))
 
   if a.pending_baseline:
@@ -147,10 +170,14 @@ try:
   click();eventually((r/'selection-request-pending').exists,4)
   before=producer.with_suffix('.input').read_bytes();previous=command('read-text',primary=False)
   chord(46);(r/'release-selection').touch();eventually((r/'selection-reply-failed').exists,4);time.sleep(.4)
-  assert command('read-text',primary=False)==previous, 'failed selection changed clipboard'
+  after_failure = command('read-text', primary=False)
+  assert after_failure == previous, 'failed selection changed clipboard'
   chord(46)
   eventually(lambda:producer.with_suffix('.input').read_bytes()[len(before):]==b'\x03',4)
   checks.append('failed selection cancels pending copy and restores application interrupt')
+  record('NATIVE-APP-SELECTION-FAILED-REPLY-KEEPS-CLIPBOARD',
+         clipboard_sha256=after_failure.get('sha256'),
+         foreground_bytes_hex=producer.with_suffix('.input').read_bytes()[len(before):].hex())
   (r/'fail-selection').unlink();(r/'release-selection').unlink();(r/'selection-request-pending').unlink()
   click();eventually((r/'selection-request-pending').exists,4);chord(46,shift=True)
   # A different native window owns PRIMARY now. Do not revive this view's old text.
@@ -175,9 +202,10 @@ try:
   final=command('read-text',primary=False)
   assert final.get('sha256')==hashlib.sha256(b'clipboard sentinel').hexdigest(), final
   checks.append('lost focus and PRIMARY ownership cancel queued copy and late reply')
+  record('NATIVE-APP-SELECTION-NEW-OWNER-CANCELS-REPLY', clipboard_sha256=final.get('sha256'))
 
  command('workspace-close');app.wait(timeout=8)
- (a.evidence/'acceptance.json').write_text(json.dumps(dict(PASS=True,checks=checks,PRIMARY=True,real_PTY_and_native_input=True,physical_input=False,owner_desktop_used=False),indent=2)+'\n')
+ (a.evidence/'acceptance.json').write_text(json.dumps(dict(PASS=True,checks=checks,cases=cases,PRIMARY=True,real_PTY_and_native_input=True,physical_input=False,owner_desktop_used=False),indent=2)+'\n')
 finally:
  if seat_path:
   try:seat('Stop')
