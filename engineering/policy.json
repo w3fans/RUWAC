@@ -429,6 +429,20 @@
             ]
           ]
         },
+        "NATIVE-RDP-MACHINE-COPY-CLEARS-ENDPOINT-PINS": {
+          "observations": {
+            "primary_pin_removed": true,
+            "sibling_pin_removed": true,
+            "new_endpoint_ids": true,
+            "independent_machine_id": true
+          }
+        },
+        "NATIVE-RDP-MACHINE-COPY-PRESERVES-CA-AND-SOURCE": {
+          "observations": {
+            "ca_file_preserved": true,
+            "original_profiles_preserved": true
+          }
+        },
         "LOCAL-PNG-CODEX-DIRECT": {
           "observations": {
             "keyboard_route": "mutter",
@@ -1697,6 +1711,37 @@
       "historical_evidence": "Clear message and Stage clipboard PNG existed in the Controls menu before v0.6.16. The restored Controls attachment path is also compared against the signed v0.6.16 build.",
       "failure_behavior": "Display a message when no eligible terminal is selected or PNG staging fails. Acknowledgment preserves terminal history.",
       "decision_reference": "[Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D10, D11."
+    },
+    {
+      "id": "RW-022",
+      "name": "RDP certificate trust when copying machines",
+      "behavior": "Copy machine gives the new machine and its endpoints independent identities. It drops the saved endpoint certificate approvals from the copies and retains configured CA file references. The source machine and its saved approvals are preserved.",
+      "platforms": [
+        "Fedora Linux GTK, GNOME Wayland"
+      ],
+      "checks": [
+        "native-paste"
+      ],
+      "required_testcases": [
+        "NATIVE-RDP-MACHINE-COPY-CLEARS-ENDPOINT-PINS",
+        "NATIVE-RDP-MACHINE-COPY-PRESERVES-CA-AND-SOURCE"
+      ],
+      "references": [
+        "ruwac/tests/integration/native_rdp_copy_trust.py",
+        "spec/RUWAC_API_CONTRACT.md"
+      ],
+      "status": "partial-native",
+      "limitations": "The native editor check exercises persisted generated profiles. The existing loopback RDP tests separately verify actual TLS and certificate review.",
+      "related_features": [
+        "RW-009"
+      ],
+      "components": [
+        "ruwac/desktop/src/profiles.rs",
+        "ruwac/desktop/src/rdp_trust.rs"
+      ],
+      "historical_evidence": "The v0.6.21 native GTK editor copied the selected and linked endpoint certificate pins. PR #87 preserves CA files and the original profiles while clearing copied pins.",
+      "failure_behavior": "A copied endpoint must establish trust for its own host and port. Canceling certificate review aborts that attempt. Existing trust validation stays in force.",
+      "decision_reference": "Owner-reported copied GNOME certificate behavior and RUWAC PR #87."
     }
   ],
   "performance": {
