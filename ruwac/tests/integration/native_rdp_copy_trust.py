@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from spike import eventually
+from spike import Client, eventually
 
 parser = argparse.ArgumentParser(description=__doc__)
 for name in ('binary', 'gui', 'evidence'):
@@ -39,17 +39,26 @@ def command(action, **query):
             if row['seq'] == sequence:
                 return row['result']
         except (OSError, ValueError):
-            return None
+            pass
+        status = desktop.poll()
+        if status is not None:
+            raise RuntimeError(f'Desktop exited with status {status} during {action}')
+        return None
 
-    return eventually(response, 12)
+    try:
+        return eventually(response, 12)
+    except AssertionError as error:
+        raise AssertionError(f'No desktop response to {action} (request {sequence})') from error
 
 def editor(**query):
     result = command('profile-editor', **query)
     assert result.get('error') is None, result.get('error')
+    if query['operation'] != 'layout':
+        assert result.get('applied'), f"Machine editor did not handle {query['operation']}"
     return result
 
-def edit(name):
-    command('profiles', search=name)
+def edit():
+    # The isolated inventory contains just this machine and its linked endpoints.
     editor(operation='edit', response='keep')
     eventually(lambda: editor(operation='layout')['dialogs'], 10)
 
@@ -64,19 +73,28 @@ with (args.evidence/'daemon.log').open('wb') as daemon_log, (args.evidence/'gui.
     desktop = None
     try:
         eventually(socket.exists)
-        desktop = subprocess.Popen([args.gui, '--new-instance', '--socket', socket, '--fixture-dir', root],
-                                   env=env, stdout=gui_log, stderr=subprocess.STDOUT)
-        command('inspect')
-        editor(operation='new', fields={'0':name,'3':'192.0.2.10','10':pin,'26':1})
-        edit(name)
+        # Keep the editor window alive independently of the test user's login shell.
+        with Client(socket) as daemon_rpc:
+            terminal = daemon_rpc.call('session.create', {
+                'name': 'Generated certificate copy seat', 'argv': ['/usr/bin/sleep', '300'],
+            })
+        desktop = subprocess.Popen(
+            [args.gui, '--new-instance', '--socket', socket, '--session', terminal['session'],
+             '--show-machines', '--fixture-dir', root],
+            env=env, stdout=gui_log, stderr=subprocess.STDOUT,
+        )
+        eventually(lambda: command('inspect').get('target'), 20)
+        created = editor(operation='new', fields={'0':name,'3':'192.0.2.10','10':pin,'26':1})
+        assert any(item['name'] == name for item in created['items']), 'Generated machine was not saved'
+        edit()
         editor(operation='inspect', response='endpoint', fields={'3':'192.0.2.10:3390','10':sibling_pin,'26':2})
-        edit(name)
+        edit()
         original = editor(operation='inspect', response='endpoint', fields={'3':'192.0.2.10:3391','10':ca_file})
         original = {item['server']:item for item in original['items'] if item['name']==name}
         assert len(original) == 3
         assert original['192.0.2.10']['preferences']['trust'] == pin
         assert original['192.0.2.10:3390']['preferences']['trust'] == sibling_pin
-        edit(name)
+        edit()
         copied = editor(operation='inspect', response='duplicate')
         current = {item['server']:item for item in copied['items'] if item['name']==name}
         assert current == original
@@ -115,6 +133,12 @@ with (args.evidence/'daemon.log').open('wb') as daemon_log, (args.evidence/'gui.
         (args.evidence/'acceptance.json').write_text(json.dumps({'cases': cases}, indent=2)+'\n')
         assert result['PASS'], result
         print(result)
+    except Exception:
+        for log in ('gui.log', 'daemon.log'):
+            tail = (args.evidence / log).read_bytes()[-4096:]
+            if tail:
+                print(f'{log}:\n{tail.decode(errors="replace")}', flush=True)
+        raise
     finally:
         for process in (desktop, daemon):
             if process and process.poll() is None:
