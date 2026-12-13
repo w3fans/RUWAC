@@ -19,11 +19,17 @@ fn allowed(ticket: &AtomicBool) -> io::Result<()> {
         ))
     }
 }
-fn target(rpc: &mut Rpc, session: &str, pane: &str, pid: Option<u64>) -> io::Result<u64> {
+fn target(
+    rpc: &mut Rpc,
+    session: &str,
+    pane: &str,
+    pid: Option<u64>,
+    desktop_clipboard: bool,
+) -> io::Result<u64> {
     let job = rpc.call("job.query", json!({"pane":pane}))?;
     let current = job["foreground"]["pid"]
         .as_u64()
-        .ok_or_else(|| io::Error::other("Live Codex or Claude Code foreground unavailable"))?;
+        .ok_or_else(|| io::Error::other("Live agent foreground unavailable"))?;
     if job["session"] != session || job["selected"] != true || pid.is_some_and(|pid| pid != current)
     {
         return Err(io::Error::other("Image attachment target changed"));
@@ -36,7 +42,7 @@ fn target(rpc: &mut Rpc, session: &str, pane: &str, pid: Option<u64>) -> io::Res
         || !selected.is_some_and(|p| p["grid"]["bracketed_paste"] == true && p["ended"] != true)
     {
         return Err(io::Error::other(
-            "Select a live Codex or Claude Code pane with bracketed paste enabled",
+            "Select a live agent pane with bracketed paste enabled",
         ));
     }
     let screen = rpc.call("pane.capture", json!({"pane":pane,"lines":100}))?;
@@ -45,10 +51,15 @@ fn target(rpc: &mut Rpc, session: &str, pane: &str, pid: Option<u64>) -> io::Res
     let text = screen["text"].as_str().unwrap_or("");
     let ready = match u32::try_from(current)
         .ok()
-        .and_then(guard::foreground_agent)
+        .and_then(guard::foreground_provider)
     {
+        Some(guard::Agent::Kimi) => desktop_clipboard && guard::kimi_draft_image(text).is_some(),
         Some(agent) => guard::ready(agent, text),
-        None => guard::ready(guard::Agent::Codex, text) || guard::ready(guard::Agent::Claude, text),
+        None => {
+            guard::ready(guard::Agent::Codex, text)
+                || guard::ready(guard::Agent::Claude, text)
+                || desktop_clipboard && guard::kimi_draft_image(text).is_some()
+        }
     };
     if !ready {
         return Err(io::Error::other(
@@ -66,12 +77,14 @@ fn checked_target(
     session: &str,
     pane: &str,
     expected: Option<ImagePasteProcess>,
+    desktop_clipboard: bool,
 ) -> io::Result<u64> {
     let pid = target(
         rpc,
         session,
         pane,
         expected.map(|process| u64::from(process.pid)),
+        desktop_clipboard,
     )?;
     if expected.is_some_and(|process| !process.live()) {
         return Err(io::Error::other("Image attachment foreground changed"));
@@ -90,9 +103,10 @@ pub fn start_nested(
     expected: Option<ImagePasteProcess>,
     ticket: std::sync::Arc<AtomicBool>,
     done: std::sync::mpsc::SyncSender<Result<Value, String>>,
+    desktop_clipboard: bool,
 ) -> io::Result<bool> {
     allowed(&ticket)?;
-    let pid = checked_target(rpc, session, pane, expected)?;
+    let pid = checked_target(rpc, session, pane, expected, desktop_clipboard)?;
     if !local_ruwac_foreground(pid) {
         return Ok(false);
     }
@@ -104,11 +118,13 @@ pub fn start_nested(
     };
     let worker = offer::Worker::reserve()?;
     let offer = offer::Offer::new(expected)?;
-    let message = serde_json::to_vec(&json!({"version":1,"path":path}))?;
+    let message = serde_json::to_vec(
+        &json!({"version":1,"path":path,"desktop_clipboard":desktop_clipboard}),
+    )?;
     if message.len() > offer::MAX_MESSAGE {
         return Err(io::Error::other("PNG handoff path too long"));
     }
-    target(rpc, session, pane, Some(pid))?;
+    target(rpc, session, pane, Some(pid), desktop_clipboard)?;
     if !expected.live() {
         return Err(io::Error::other("Image attachment foreground changed"));
     }
@@ -164,9 +180,10 @@ pub fn attach(
     ticket: &AtomicBool,
     native_api: bool,
     native_clipboard_key: bool,
+    desktop_clipboard: bool,
 ) -> io::Result<Value> {
     allowed(ticket)?;
-    let pid = checked_target(rpc, session, pane, expected)?;
+    let pid = checked_target(rpc, session, pane, expected, desktop_clipboard)?;
     let path = path
         .to_str()
         .ok_or_else(|| io::Error::other("Image path is not UTF-8"))?;
@@ -174,7 +191,7 @@ pub fn attach(
     // this foreground group. Preserve the user's Ctrl+V instead of treating
     // the visible model footer as permission to inject a path through it.
     if native_clipboard_key && local_ruwac_foreground(pid) {
-        checked_target(rpc, session, pane, expected)?;
+        checked_target(rpc, session, pane, expected, desktop_clipboard)?;
         allowed(ticket)?;
         rpc.call(
             "client.input",
@@ -183,11 +200,14 @@ pub fn attach(
         return Ok(json!({"pane":pane,"native_clipboard_key_forwarded":true,
             "submitted":false,"consumed":false,"queued":true}));
     }
-    let agent = guard::validate(
-        path,
-        pid.try_into()
-            .map_err(|_| io::Error::other("Invalid foreground PID"))?,
-    )?;
+    let process = u32::try_from(pid).map_err(|_| io::Error::other("Invalid foreground PID"))?;
+    let kimi = desktop_clipboard && guard::foreground_provider(process) == Some(guard::Agent::Kimi);
+    let agent = if kimi {
+        guard::validate_file(path)?;
+        guard::Agent::Kimi
+    } else {
+        guard::validate(path, process)?
+    };
     // Daemons before v0.4.54 attach drafts only to Codex; their probe never
     // reports Claude Code. Use the guarded client paste route for them.
     let native_api = native_api
@@ -196,13 +216,25 @@ pub fn attach(
                 .call("agent.probe", json!({"pane":pane}))
                 .is_ok_and(|probe| probe["adapter"] == "claude"));
     let before = rpc.call("pane.capture", json!({"pane":pane,"lines":100}))?;
-    let before = guard::highest_image(before["text"].as_str().unwrap_or(""));
-    target(rpc, session, pane, Some(pid))?;
+    let image_count = |screen: &str| {
+        if kimi {
+            guard::kimi_draft_image(screen).unwrap_or(0)
+        } else {
+            guard::highest_image(screen)
+        }
+    };
+    let before = image_count(before["text"].as_str().unwrap_or(""));
+    target(rpc, session, pane, Some(pid), desktop_clipboard)?;
     if expected.is_some_and(|process| !process.live()) {
         return Err(io::Error::other("Image attachment foreground changed"));
     }
     allowed(ticket)?;
-    if native_api {
+    if kimi {
+        rpc.call(
+            "pane.attachImage",
+            json!({"pane":pane,"path":path,"foreground_pid":pid,"desktop_clipboard":true}),
+        )?;
+    } else if native_api {
         rpc.call(
             "pane.attachImage",
             json!({"pane":pane,"path":path,"foreground_pid":pid}),
@@ -226,7 +258,7 @@ pub fn attach(
             break;
         }
         let capture = rpc.call("pane.capture", json!({"pane":pane,"lines":100}))?;
-        if guard::highest_image(capture["text"].as_str().unwrap_or("")) > before {
+        if image_count(capture["text"].as_str().unwrap_or("")) > before {
             observed = true;
             break;
         }
@@ -247,7 +279,7 @@ fn local_ruwac_foreground(pid: u64) -> bool {
         })
 }
 
-fn local_foreground_for_key(pane_pid: u32) -> Option<ImagePasteProcess> {
+fn local_foreground_for_key(pane_pid: u32, desktop_clipboard: bool) -> Option<ImagePasteProcess> {
     let stat = std::fs::read_to_string(format!("/proc/{pane_pid}/stat")).ok()?;
     // Field 8 is the controlling terminal's foreground process group.
     let group: u32 = stat
@@ -258,8 +290,10 @@ fn local_foreground_for_key(pane_pid: u32) -> Option<ImagePasteProcess> {
         .parse()
         .ok()?;
     let process = ImagePasteProcess::read(group).ok()?;
-    (guard::foreground_agent(group).is_some() || local_ruwac_foreground(u64::from(group)))
-        .then_some(process)
+    (guard::foreground_agent(group).is_some()
+        || desktop_clipboard && guard::foreground_provider(group) == Some(guard::Agent::Kimi)
+        || local_ruwac_foreground(u64::from(group)))
+    .then_some(process)
 }
 
 /// GDK reads are asynchronous; the GTK thread continuously revokes worker delivery on focus changes.
@@ -280,7 +314,9 @@ pub fn clipboard_route(
     remote: Option<crate::remote_image::Target>,
     done: impl FnOnce(Result<Value, String>) + 'static,
 ) {
-    clipboard_route_inner(view, directory, selected, delay, remote, false, None, done);
+    clipboard_route_inner(
+        view, directory, selected, delay, remote, false, false, None, done,
+    );
 }
 fn clipboard_route_inner(
     view: &std::rc::Rc<crate::view::View>,
@@ -289,6 +325,7 @@ fn clipboard_route_inner(
     delay: Duration,
     remote: Option<crate::remote_image::Target>,
     native_clipboard_key: bool,
+    desktop_clipboard: bool,
     expected: Option<ImagePasteProcess>,
     done: impl FnOnce(Result<Value, String>) + 'static,
 ) {
@@ -311,8 +348,7 @@ fn clipboard_route_inner(
     };
     if !valid(view) {
         done(Err(
-            "Select and focus the intended Codex or Claude Code pane before attaching an image"
-                .into(),
+            "Select and focus the intended agent pane before attaching an image".into(),
         ));
         return;
     }
@@ -375,6 +411,7 @@ fn clipboard_route_inner(
                         path: image.path.clone(),
                         allowed: allowed.clone(),
                         native_clipboard_key,
+                        desktop_clipboard,
                         expected,
                         done: send,
                     })
@@ -431,19 +468,21 @@ fn clipboard_route_inner(
     );
 }
 
-/// Local Codex/Claude Code image keys use the same guarded route as the explicit button.
+/// Local image keys and the explicit Controls action share the guarded route.
 /// Screen text is only a routing hint; worker process/file/model checks remain
 /// authoritative before a path can reach a draft. Other programs keep their keys.
 pub fn try_clipboard_paste(
     view: &std::rc::Rc<crate::view::View>,
     directory: Option<std::path::PathBuf>,
     require_foreground: bool,
+    desktop_clipboard: bool,
 ) -> bool {
     use gtk::prelude::*;
     let formats = view.area.display().clipboard().formats();
     if !formats.contain_mime_type("image/png")
-        || formats.contain_mime_type("text/plain")
-        || formats.contain_mime_type("text/plain;charset=utf-8")
+        || !desktop_clipboard
+            && (formats.contain_mime_type("text/plain")
+                || formats.contain_mime_type("text/plain;charset=utf-8"))
     {
         return false;
     }
@@ -454,7 +493,7 @@ pub fn try_clipboard_paste(
             .as_ref()
             .and_then(|frame| frame["panes"].as_array())
             .and_then(|panes| panes.iter().find(|p| p["id"] == pane.as_str()))
-            .filter(|row| local_model_hint(&row["grid"]))
+            .filter(|row| local_model_hint(&row["grid"], desktop_clipboard))
         else {
             return false;
         };
@@ -462,7 +501,7 @@ pub fn try_clipboard_paste(
             let Some(process) = row["pid"]
                 .as_u64()
                 .and_then(|pid| u32::try_from(pid).ok())
-                .and_then(local_foreground_for_key)
+                .and_then(|pid| local_foreground_for_key(pid, desktop_clipboard))
             else {
                 return false;
             };
@@ -494,6 +533,7 @@ pub fn try_clipboard_paste(
         Duration::ZERO,
         None,
         true,
+        desktop_clipboard,
         expected,
         move |result| {
             let Some(view) = weak.upgrade() else {
@@ -527,7 +567,7 @@ pub fn try_clipboard_paste(
     true
 }
 
-fn local_model_hint(grid: &Value) -> bool {
+fn local_model_hint(grid: &Value, desktop_clipboard: bool) -> bool {
     if grid["bracketed_paste"] != true {
         return false;
     }
@@ -546,21 +586,37 @@ fn local_model_hint(grid: &Value) -> bool {
     // Either supported agent's input footer: Codex or Claude Code. (Only Codex
     // was recognized before, so Ctrl+V into a nested Claude Code fell through
     // to a text paste of an image-only clipboard and sent nothing.)
-    guard::ready(guard::Agent::Codex, &text) || guard::ready(guard::Agent::Claude, &text)
+    guard::ready(guard::Agent::Codex, &text)
+        || guard::ready(guard::Agent::Claude, &text)
+        || desktop_clipboard && guard::kimi_draft_image(&text).is_some()
 }
 
 #[cfg(test)]
 mod local_paste_tests {
     use super::*;
     #[test]
+    fn kimi_desktop_clipboard_requires_explicit_controls_and_a_ready_grid() {
+        let cells = ["╭────╮", "│ >  │", "╰────╯", "context: 0%"].map(|line| {
+            line.chars()
+                .map(|c| json!([c.to_string()]))
+                .collect::<Vec<_>>()
+        });
+        let mut grid = json!({"bracketed_paste":true,"cells":cells});
+
+        assert!(!local_model_hint(&grid, false));
+        assert!(local_model_hint(&grid, true));
+        grid["bracketed_paste"] = json!(false);
+        assert!(!local_model_hint(&grid, true));
+    }
+    #[test]
     fn routing_hint_requires_ready_grid_but_never_authorizes_a_process() {
         let mut grid = json!({"bracketed_paste":true,"cells":[[["GPT-6.1-Sol"]]]});
-        assert!(local_model_hint(&grid));
+        assert!(local_model_hint(&grid, false));
         grid["bracketed_paste"] = json!(false);
-        assert!(!local_model_hint(&grid));
+        assert!(!local_model_hint(&grid, false));
         grid["bracketed_paste"] = json!(true);
         grid["cells"] = json!([[["shell prompt"]]]);
-        assert!(!local_model_hint(&grid));
+        assert!(!local_model_hint(&grid, false));
         // Claude Code's footer, full and shortened, also routes the image.
         for footer in [
             "  ⏵⏵ auto mode on (shift+tab to cycle)",
@@ -569,8 +625,8 @@ mod local_paste_tests {
         ] {
             let cells: Vec<Value> = footer.chars().map(|c| json!([c.to_string()])).collect();
             grid["cells"] = json!([cells]);
-            assert!(local_model_hint(&grid), "{footer}");
+            assert!(local_model_hint(&grid, false), "{footer}");
         }
-        assert!(!local_model_hint(&json!({})));
+        assert!(!local_model_hint(&json!({}), false));
     }
 }
