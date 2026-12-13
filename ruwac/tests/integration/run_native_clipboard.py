@@ -57,19 +57,22 @@ def run_fixtures(args, evidence, env):
         for mode in ('direct', 'nested')
     )
     cases = []
+    case_file = evidence / 'native-cases.json'
+    case_file.write_text('[]\n')
     for name, script, options in identities:
         print(f'Running native clipboard fixture {name}', flush=True)
         output = evidence / name
         output.mkdir(mode=0o700)
-        subprocess.run(
+        process = subprocess.run(
             [sys.executable, '-E', '-B', str(fixtures / script), '--binary', str(args.binary),
              '--gui', str(args.gui), '--evidence', str(output), *options],
-            env=env, check=True,
+            env=env, check=False,
         )
         receipts = list(output.glob('*/acceptance.json'))
         if (output / 'acceptance.json').is_file():
             receipts.append(output / 'acceptance.json')
         if len(receipts) != 1:
+            process.check_returncode()
             raise RuntimeError(f'Expected one native receipt for {name}')
         receipt = json.loads(receipts[0].read_text())
         for case in receipt['cases']:
@@ -82,7 +85,8 @@ def run_fixtures(args, evidence, env):
                 or case['id'] == 'NATIVE-CONFIGURED-PASTE'
             ):
                 cases.append(case)
-        (evidence / 'native-cases.json').write_text(json.dumps(cases, indent=2) + '\n')
+        case_file.write_text(json.dumps(cases, indent=2) + '\n')
+        process.check_returncode()
     return 0
 
 
