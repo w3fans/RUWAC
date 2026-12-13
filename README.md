@@ -342,14 +342,20 @@ again; late clipboard replies are ignored until then.
 
 “Machines” toggles the sidebar; Alt+M searches names, full groups, endpoints and tags. Favorites and recent-use filters are available. All matching profiles appear in one scrollable list; group headings collapse or expand their machines. Choose a Remmina file explicitly to preview approved nonsecret metadata, then import it. The keyring checkbox copies available saved service passwords into RUWAC's Secret Service entries; existing RUWAC passwords are retained. Certificates and private key files are excluded. To update an existing endpoint's metadata, preview the file, explicitly select its endpoint identity, and use Review merge into selected endpoint. Review the field changes before Apply; local IDs, credential references, trust/key paths and preferences are preserved. Active endpoints and changes made after review require closing tabs or reviewing again. Cancel leaves metadata unchanged; Undo restores the previous private library. RDP entries open native tabs; SSH entries create daemon-owned SSH terminals. Native profile editing and Set/replace/forget credential controls are implemented.
 
-## Pasting images into SSH terminals
+## Pasting screenshots and clipboard text
 
-Use Ctrl+V to attach a screenshot when an SSH bookmark's terminal
-is focused and the clipboard contains only a PNG. RUWAC copies it to the same
-SSH endpoint and pastes its remote path into that original pane. Continue typing
-in the same pane while it uploads. Ctrl+Shift+V also accepts PNG-only offers and
-pastes text from a text clipboard. Ordinary local Codex clipboard behavior and
-the explicit local/remote draft-attachment actions use their existing paths.
+Press **Ctrl+V** to attach a screenshot to a ready Codex, Claude Code, or Kimi
+Code draft in a supported terminal. This includes local and supported nested
+RUWAC sessions. Use an image-capable model in Kimi Code. When no image route
+applies, the terminal application receives Ctrl+V as a control key.
+
+Use **Ctrl+Shift+V** for explicit desktop clipboard paste. For an explicit
+screenshot attachment, choose the agent's PNG action in **Controls**. It can
+select the PNG from a clipboard offering both text and an image.
+
+In a supported saved SSH terminal, RUWAC sends the PNG through the original
+connection to the selected pane. The remote path route inserts the private PNG
+path into that pane. Managed Kimi uses the agent's clipboard image reader.
 
 Changing tabs, panes, active window, endpoint configuration or clipboard owner
 cancels pending path delivery. A new image paste supersedes the previous one.
