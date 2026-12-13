@@ -84,15 +84,35 @@ with (args.evidence/'daemon.log').open('wb') as daemon_log, (args.evidence/'gui.
         assert copies.keys() == original.keys()
         def trust(items, server):
             return items[server].get('preferences',{}).get('trust','')
+        source_endpoints = {item['id'] for item in original.values()}
+        copied_endpoints = {item['id'] for item in copies.values()}
+        source_machines = {item['machine_id'] for item in original.values()}
+        copied_machines = {item['machine_id'] for item in copies.values()}
         result = {
             'primary_pin_removed': trust(copies,'192.0.2.10') == '',
             'sibling_pin_removed': trust(copies,'192.0.2.10:3390') == '',
             'ca_file_preserved': trust(copies,'192.0.2.10:3391') == ca_file,
             'original_profiles_preserved': current == original,
-            'new_endpoint_ids': all(item['id'] != original[server]['id'] for server,item in copies.items()),
+            'new_endpoint_ids': (len(copied_endpoints) == len(copies)
+                                 and '' not in copied_endpoints
+                                 and copied_endpoints.isdisjoint(source_endpoints)),
+            'independent_machine_id': (len(copied_machines) == 1
+                                       and '' not in copied_machines
+                                       and copied_machines.isdisjoint(source_machines)),
         }
         result['PASS'] = all(result.values())
         (args.evidence/'copy-trust.json').write_text(json.dumps(result,indent=2)+'\n')
+        cases = []
+        for case, keys in (
+            ('NATIVE-RDP-MACHINE-COPY-CLEARS-ENDPOINT-PINS',
+             ('primary_pin_removed', 'sibling_pin_removed', 'new_endpoint_ids', 'independent_machine_id')),
+            ('NATIVE-RDP-MACHINE-COPY-PRESERVES-CA-AND-SOURCE',
+             ('ca_file_preserved', 'original_profiles_preserved')),
+        ):
+            observations = {key: result[key] for key in keys}
+            cases.append({'id': case, 'status': 'PASS' if all(observations.values()) else 'FAIL',
+                          'observations': observations})
+        (args.evidence/'acceptance.json').write_text(json.dumps({'cases': cases}, indent=2)+'\n')
         assert result['PASS'], result
         print(result)
     finally:

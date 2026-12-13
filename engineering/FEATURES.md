@@ -319,3 +319,19 @@ In the gear menu, Stage clipboard PNG stores a validated desktop PNG privately, 
 - **Qualification** — partial-native
 - **Known limitations** — The native fixtures use independent generated clipboard owners and compositor events. Physical touchpad input requires its own qualification.
 - **Approved decisions** — [Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D10, D11.
+
+## RW-022 RDP certificate trust when copying machines
+
+Copy machine gives the new machine and its endpoints independent identities. It drops the saved endpoint certificate approvals from the copies and retains configured CA file references. The source machine and its saved approvals are preserved.
+
+- **Platforms** — Fedora Linux GTK, GNOME Wayland
+- **Source components** — ruwac/desktop/src/profiles.rs, ruwac/desktop/src/rdp_trust.rs
+- **Current verification** — native-paste
+- **Required testcases** — NATIVE-RDP-MACHINE-COPY-CLEARS-ENDPOINT-PINS, NATIVE-RDP-MACHINE-COPY-PRESERVES-CA-AND-SOURCE
+- **Related feature contracts** — RW-009
+- **Evidence and contracts** — ruwac/tests/integration/native_rdp_copy_trust.py, spec/RUWAC_API_CONTRACT.md
+- **Historical evidence** — The v0.6.21 native GTK editor copied the selected and linked endpoint certificate pins. PR #87 preserves CA files and the original profiles while clearing copied pins.
+- **Failure and cancellation** — A copied endpoint must establish trust for its own host and port. Canceling certificate review aborts that attempt. Existing trust validation stays in force.
+- **Qualification** — partial-native
+- **Known limitations** — The native editor check exercises persisted generated profiles. The existing loopback RDP tests separately verify actual TLS and certificate review.
+- **Approved decisions** — Owner-reported copied GNOME certificate behavior and RUWAC PR #87.
