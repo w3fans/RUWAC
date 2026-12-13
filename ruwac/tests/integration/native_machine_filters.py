@@ -17,7 +17,9 @@ items=[item(0,0,'RDP',favorite=True),item(1,1,'SSH',recent=20),item(2,2,'RDP'),i
 items[1].update(name='Generated sourcebox',server='fixture-primary')
 items[3]['server']='st-secondary'
 profile.write_text(json.dumps(dict(schema=1,items=items,groups=[])));profile.chmod(0o600)
-sock=root/'control.sock';fixture=root/'fixture';fixture.mkdir(mode=0o700);children=[];seq=0
+# Keep the fixture socket short even when the evidence archive is deeply nested.
+sockets = tempfile.TemporaryDirectory(prefix='mfs-', dir=os.environ.get('RUWAC_VERIFICATION_TMP', '/tmp'))
+sock=Path(sockets.name)/'control.sock';fixture=root/'fixture';fixture.mkdir(mode=0o700);children=[];seq=0
 seat=None
 
 def start(args,name):
@@ -126,3 +128,4 @@ finally:
   try:child.wait(timeout=8)
   except subprocess.TimeoutExpired:child.kill();child.wait(timeout=5)
   log.close()
+ sockets.cleanup()
