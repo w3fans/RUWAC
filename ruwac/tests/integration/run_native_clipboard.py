@@ -41,6 +41,7 @@ def run_fixtures(args, evidence, env):
          ['--generated-provider', '--ctrl-v', '--cancel-on-tab-switch']),
         ('managed-kimi-controls', 'kimi_image_attachment.py', ['--generated-provider']),
         ('rdp-copy-trust', 'native_rdp_copy_trust.py', []),
+        ('nonbreaking-history', 'selection_history.py', ['--plain-shell', '--nonbreaking-space']),
     ]
     identities.extend(
         (f'{agent}-{mode}', 'native_local_ctrl_v.py',
@@ -75,7 +76,7 @@ def run_fixtures(args, evidence, env):
             # Each agent run checks these, while one run supplies the
             # ordinary terminal and explicit text contract evidence.
             if (
-                name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'word-selection', 'selection-history', 'kimi-selection', 'rdp-copy-trust', 'codex-direct')
+                name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'word-selection', 'selection-history', 'kimi-selection', 'rdp-copy-trust', 'nonbreaking-history', 'codex-direct')
                 or name.startswith('managed-kimi-')
                 or case['id'].startswith(('LOCAL-PNG-', 'CONTROLS-PNG-'))
                 or case['id'] == 'NATIVE-CONFIGURED-PASTE'

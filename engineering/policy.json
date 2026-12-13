@@ -917,6 +917,21 @@
             ]
           ]
         },
+        "NATIVE-NONBREAKING-SPACE-HISTORY-PRIMARY": {
+          "observations": {
+            "input_route": "mutter-drag-wheel",
+            "live_nonbreaking_prompt": true,
+            "earlier_and_later_markers": true,
+            "wrapped_multiline_unicode": true,
+            "application_input": false
+          },
+          "matching_observations": [
+            [
+              "source_selected_sha256",
+              "external_primary_sha256"
+            ]
+          ]
+        },
         "NATIVE-WHEEL-DRAG-UNICODE-PRIMARY": {
           "observations": {
             "input_route": "mutter-drag-wheel-and-edge-release",
@@ -1284,6 +1299,7 @@
       "required_testcases": [
         "NATIVE-DOUBLE-CLICK-WORD-SELECTION",
         "NATIVE-WHEEL-DRAG-UNICODE-PRIMARY",
+        "NATIVE-NONBREAKING-SPACE-HISTORY-PRIMARY",
         "NATIVE-KIMI-NODE-MOUSE-SELECTION",
         "LOCAL-IMAGE-HOVER-PRESERVES-OFFER",
         "LOCAL-IMAGE-SHIFT-HOVER-PRESERVES-OFFER",

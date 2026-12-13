@@ -84,7 +84,10 @@ with (args.evidence/'daemon.log').open('wb') as daemon_log, (args.evidence/'gui.
             env=env, stdout=gui_log, stderr=subprocess.STDOUT,
         )
         eventually(lambda: command('inspect').get('target'), 20)
-        created = editor(operation='new', fields={'0':name,'3':'192.0.2.10','10':pin,'26':1})
+        # Let Wayland map the editor and establish text-input focus before saving.
+        editor(operation='new', response='keep', fields={'0':name,'3':'192.0.2.10','10':pin,'26':1})
+        eventually(lambda: any(d['fields'] for d in editor(operation='layout')['dialogs']), 10)
+        created = editor(operation='inspect')
         assert any(item['name'] == name for item in created['items']), 'Generated machine was not saved'
         edit()
         editor(operation='inspect', response='endpoint', fields={'3':'192.0.2.10:3390','10':sibling_pin,'26':2})
