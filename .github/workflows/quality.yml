@@ -237,15 +237,17 @@ jobs:
           result=0
           python3 -B engineering/verify.py run terminal-persistence \
             --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$evidence" || result=$?
+          required_reports=(results.json pty.log recovery.log focus.log history.log
+                            fixtures/pty/pty-cases.json fixtures/recovery/recovery-cases.json
+                            fixtures/focus/focus-cases.json)
           reports=()
-          for file in results.json pty.log recovery.log history.log \
-                      fixtures/pty/pty-cases.json fixtures/recovery/recovery-cases.json; do
+          for file in "${required_reports[@]}"; do
             if [ -f "$evidence/$file" ]; then reports+=("$file"); fi
           done
           if [ "${#reports[@]}" -gt 0 ]; then
             tar -czf "$RUNNER_TEMP/terminal-persistence-report.tar.gz" -C "$evidence" "${reports[@]}"
           fi
-          if [ "$result" -eq 0 ] && [ "${#reports[@]}" -ne 6 ]; then
+          if [ "$result" -eq 0 ] && [ "${#reports[@]}" -ne "${#required_reports[@]}" ]; then
             echo "Terminal persistence verification passed without complete evidence."
             exit 1
           fi

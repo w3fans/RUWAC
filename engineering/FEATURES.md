@@ -23,7 +23,7 @@ Tabs and pane IDs retain independent focus, sizing and stable connection ownersh
 - **Platforms** — Linux engine, Fedora desktop
 - **Source components** — ruwac/desktop/src/view.rs, ruwac/desktop/src/worker.rs
 - **Current verification** — focus
-- **Required testcases** — Pending reconciliation
+- **Required testcases** — FOCUS-PANE-INPUT-AND-PROJECTIONS, FOCUS-WINDOW-CYCLE-PREVIOUS, FOCUS-IMPLICIT-SPLIT-TARGET, FOCUS-ZOOM-AND-MINIMUM-PTY-SIZING, FOCUS-CLOSED-TARGET-REPAIR, FOCUS-IDEMPOTENCY-SCOPES, FOCUS-SHARED-CREATION-IDEMPOTENCY, FOCUS-FOREIGN-SESSION-REFUSED, FOCUS-REATTACH-CANONICAL-SEED, FOCUS-TWO-REAL-TUI-PREFIX-AND-INPUT
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/client_focus.py, ruwac/tests/integration/client_size_controller.py, ruwac/tests/integration/tab_stability.py
 - **Historical evidence** — v0.6.14 multi-tab-focus and terminal-desktop-ergonomics passed in isolated fixtures.
