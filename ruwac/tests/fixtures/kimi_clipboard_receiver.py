@@ -18,6 +18,12 @@ with log.open('wb', buffering=0) as inputs:
         for key in data:
             if key != 0x16:
                 continue
+            if log.with_name('expect-text-only').is_file():
+                formats = subprocess.check_output(['wl-paste', '--list-types'], text=True, timeout=6).splitlines()
+                assert any(kind.startswith('text/plain') for kind in formats), formats
+                assert not any(kind.startswith('image/') for kind in formats), formats
+                log.with_name('text-clipboard-verified').touch()
+                continue
             image = subprocess.check_output(
                 ['wl-paste', '--no-newline', '--type', 'image/png'], timeout=6)
             assert image.startswith(b'\x89PNG\r\n\x1a\n')

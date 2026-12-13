@@ -279,7 +279,7 @@ An ordinary terminal application receives literal Ctrl-letter keys in its focuse
 - **Platforms** — Fedora Linux GTK, GNOME Wayland
 - **Source components** — ruwac/desktop/src/view.rs
 - **Current verification** — native-paste
-- **Required testcases** — NATIVE-ORDINARY-CTRL-LETTERS, NATIVE-ORDINARY-CTRL-V-PNG, NATIVE-ORDINARY-CTRL-X-CTRL-S, NATIVE-DIRECT-SSH-CONTROL-KEYS, NATIVE-NESTED-SSH-CONTROL-KEYS
+- **Required testcases** — LOCAL-TEXT-CTRL-V-KIMI-NESTED, LOCAL-TEXT-CTRL-V-KIMI-DIRECT, LOCAL-TEXT-CTRL-V-CODEX-DIRECT, LOCAL-TEXT-CTRL-V-CODEX-NESTED, LOCAL-TEXT-CTRL-V-CLAUDE-DIRECT, LOCAL-TEXT-CTRL-V-CLAUDE-NESTED, NATIVE-ORDINARY-CTRL-LETTERS, NATIVE-ORDINARY-CTRL-V-PNG, NATIVE-ORDINARY-CTRL-X-CTRL-S, NATIVE-DIRECT-SSH-CONTROL-KEYS, NATIVE-NESTED-SSH-CONTROL-KEYS
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/native_control_keys.py, ruwac/tests/integration/run_native_clipboard.py, ruwac/tests/integration/native_local_ctrl_v.py
 - **Historical evidence** — v0.6.13 includes earlier native Control-key coverage. Signed Fedora v0.6.14 passes native Control keys and literal Ctrl+V in an ordinary PTY with a PNG-only clipboard.

@@ -443,6 +443,68 @@
             "original_profiles_preserved": true
           }
         },
+        "LOCAL-TEXT-CTRL-V-KIMI-NESTED": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "received_hex": "1678",
+            "decoy_bytes": 0,
+            "new_staged_files": 0,
+            "foreground_preserved": true,
+            "text_only_clipboard_observed": true,
+            "clipboard_text_sha256": "325c73dd1b04379069a9eaffcb433b93e47e9076039b32f0ffdc34cbc1012802"
+          }
+        },
+        "LOCAL-TEXT-CTRL-V-KIMI-DIRECT": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "received_hex": "1678",
+            "decoy_bytes": 0,
+            "new_staged_files": 0,
+            "foreground_preserved": true,
+            "text_only_clipboard_observed": true,
+            "clipboard_text_sha256": "325c73dd1b04379069a9eaffcb433b93e47e9076039b32f0ffdc34cbc1012802"
+          }
+        },
+        "LOCAL-TEXT-CTRL-V-CODEX-DIRECT": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "received_hex": "1678",
+            "decoy_bytes": 0,
+            "new_staged_files": 0,
+            "foreground_preserved": true,
+            "clipboard_text_sha256": "0fc50196e0c672f4eb2ca97a33613d96570892065a9d05a0f27489d69322bb1c"
+          }
+        },
+        "LOCAL-TEXT-CTRL-V-CODEX-NESTED": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "received_hex": "1678",
+            "decoy_bytes": 0,
+            "new_staged_files": 0,
+            "foreground_preserved": true,
+            "clipboard_text_sha256": "0fc50196e0c672f4eb2ca97a33613d96570892065a9d05a0f27489d69322bb1c"
+          }
+        },
+        "LOCAL-TEXT-CTRL-V-CLAUDE-DIRECT": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "received_hex": "1678",
+            "decoy_bytes": 0,
+            "new_staged_files": 0,
+            "foreground_preserved": true,
+            "clipboard_text_sha256": "0fc50196e0c672f4eb2ca97a33613d96570892065a9d05a0f27489d69322bb1c"
+          }
+        },
+        "LOCAL-TEXT-CTRL-V-CLAUDE-NESTED": {
+          "observations": {
+            "keyboard_route": "mutter",
+            "received_hex": "1678",
+            "decoy_bytes": 0,
+            "new_staged_files": 0,
+            "foreground_preserved": true,
+            "clipboard_text_sha256": "0fc50196e0c672f4eb2ca97a33613d96570892065a9d05a0f27489d69322bb1c"
+          }
+        },
         "LOCAL-PNG-CODEX-DIRECT": {
           "observations": {
             "keyboard_route": "mutter",
@@ -1796,6 +1858,12 @@
         "ruwac/desktop/src/view.rs"
       ],
       "required_testcases": [
+        "LOCAL-TEXT-CTRL-V-KIMI-NESTED",
+        "LOCAL-TEXT-CTRL-V-KIMI-DIRECT",
+        "LOCAL-TEXT-CTRL-V-CODEX-DIRECT",
+        "LOCAL-TEXT-CTRL-V-CODEX-NESTED",
+        "LOCAL-TEXT-CTRL-V-CLAUDE-DIRECT",
+        "LOCAL-TEXT-CTRL-V-CLAUDE-NESTED",
         "NATIVE-ORDINARY-CTRL-LETTERS",
         "NATIVE-ORDINARY-CTRL-V-PNG",
         "NATIVE-ORDINARY-CTRL-X-CTRL-S",
