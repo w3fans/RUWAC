@@ -82,11 +82,11 @@ fn quote(path: &str) -> String {
     format!("'{}'", path.replace('\'', "'\\''"))
 }
 pub fn try_paste(view: &Rc<View>) -> bool {
-    try_ssh_paste(view, false) || try_local_paste(view, false)
+    try_ssh_paste(view, false) || try_local_paste(view, false, false)
 }
 
 pub fn try_image_key(view: &Rc<View>) -> bool {
-    try_ssh_paste(view, false) || try_local_paste(view, true)
+    try_ssh_paste(view, false) || try_local_paste(view, true, false)
 }
 
 pub fn kimi_image_endpoint(view: &View) -> Option<crate::launches::KimiImageEndpoint> {
@@ -96,12 +96,12 @@ pub fn kimi_image_endpoint(view: &View) -> Option<crate::launches::KimiImageEndp
 
 /// The Controls action explicitly requests PNG even from a mixed-format offer.
 pub fn try_attach_from_controls(view: &Rc<View>) -> bool {
-    try_ssh_paste(view, true) || try_local_paste(view, true)
+    try_ssh_paste(view, true) || try_local_paste(view, true, true)
 }
 
-fn try_local_paste(view: &Rc<View>, require_foreground: bool) -> bool {
+fn try_local_paste(view: &Rc<View>, require_foreground: bool, desktop_clipboard: bool) -> bool {
     let stage = CONFIGURATION.with(|c| c.borrow().as_ref().and_then(|c| c.stage.clone()));
-    crate::image_attach::try_clipboard_paste(view, stage, require_foreground)
+    crate::image_attach::try_clipboard_paste(view, stage, require_foreground, desktop_clipboard)
 }
 
 /// Upload a PNG-only clipboard offer through the original saved SSH terminal.

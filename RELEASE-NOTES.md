@@ -1,5 +1,5 @@
-RUWAC v0.6.21
+RUWAC v0.6.23
 
-- In a supported saved SSH session, Ctrl+V attaches a clipboard image to the selected managed Kimi Code draft without submitting it. The remote engine and terminal must support image offers.
-- The Controls menu remains available for explicit attachment. If the destination changes during an upload, RUWAC cancels delivery.
-- Native verification exercises official Kimi Code 2.10.0 with an isolated image-capable model over authenticated SSH, including the clipboard shortcut, cancellation on a tab switch, and explicit attachment.
+- Copy machine now omits saved endpoint certificate fingerprints from copied RDP connections, including GNOME Remote Login and Desktop Sharing. Configured CA files and the original profiles are preserved.
+- For a copy created before this fix, open its Advanced connection settings, clear the old saved fingerprint and verify the certificate for the destination when reconnecting.
+- The Controls attachment action works with an image-capable local Kimi Code draft in direct or nested RUWAC, including a clipboard offer with both text and an image. The screenshot is attached without submitting the draft.
