@@ -89,7 +89,7 @@ def run_fixtures(args, evidence, env):
                 args.nested_clipboard or args.machine_search
                 or name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'word-selection', 'selection-history', 'kimi-selection', 'rdp-copy-trust', 'nonbreaking-history', 'codex-direct')
                 or name.startswith('managed-kimi-')
-                or case['id'].startswith(('LOCAL-PNG-', 'CONTROLS-PNG-'))
+                or case['id'].startswith(('LOCAL-PNG-', 'LOCAL-TEXT-CTRL-V-', 'CONTROLS-PNG-'))
                 or case['id'] == 'NATIVE-CONFIGURED-PASTE'
             ):
                 cases.append(case)

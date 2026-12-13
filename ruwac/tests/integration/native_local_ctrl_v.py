@@ -49,6 +49,17 @@ def focus(who):
    return
   key(56,True);key(15,True);key(15,False);key(56,False);time.sleep(.2)
  raise AssertionError('Isolated compositor focus unavailable')
+def offer_text(payload):
+ (root/'generated.txt').write_bytes(payload)
+ focus('peer')
+ offer=command('peer','set-text',file='generated.txt')
+ expected=hashlib.sha256(payload).hexdigest()
+ assert offer['sha256']==expected and offer['mime']=='text/plain;charset=utf-8'
+ formats=command('peer','inspect')['formats']
+ assert any(item.startswith('text/plain') for item in formats) and not any(item.startswith('image/') for item in formats)
+ focus('gui')
+ assert command('gui','read-text')['sha256']==expected
+ return expected
 try:
  seat=bus.call_sync(service,'/org/gnome/Mutter/RemoteDesktop',service,'CreateSession',None,None,Gio.DBusCallFlags.NONE,5000,None).unpack()[0];control('Start');control('NotifyPointerMotionRelative',GLib.Variant('(dd)',(1.,1.)));key(194,True);key(194,False)
  inner=root/'inner.sock';outer=root/'outer.sock'
@@ -108,6 +119,24 @@ try:
       'input_route':input_route,'provider_clipboard':'wayland-image/png',
       'source_png_sha256':digest,'consumed_png_sha256':consumed,
       'key_hex':'16','decoy_bytes':0,'submitted':False,'original_foreground':True}})
+  before=receipt.read_bytes()
+  staged_before=set((root/'stage').rglob('*.png'))
+  consumed_before=set(root.glob('agent-clipboard-*.png'))
+  text_sha=offer_text(b'generated text-only clipboard')
+  (root/'expect-text-only').touch()
+  for code,state in ((29,True),(47,True),(47,False),(29,False),(45,True),(45,False)):
+   key(code,state)
+  eventually(lambda:(root/'text-clipboard-verified').exists() and receipt.read_bytes()==before+b'\x16x',8)
+  staged_after=set((root/'stage').rglob('*.png'))
+  assert staged_after==staged_before and set(root.glob('agent-clipboard-*.png'))==consumed_before
+  assert other_file.read_bytes()==b''
+  foreground=rpc(inner,'job.query',{'pane':session['pane']})['foreground']['pid']
+  assert foreground==agent_pid
+  assert Path(f'/proc/{foreground}/stat').read_text().rsplit(') ',1)[1].split()[19]==agent_start
+  cases.append({'id':f'LOCAL-TEXT-CTRL-V-KIMI-{a.mode.upper()}','status':'PASS','observations':{
+      'keyboard_route':'mutter','received_hex':receipt.read_bytes()[len(before):].hex(),
+      'decoy_bytes':len(other_file.read_bytes()),'new_staged_files':len(staged_after-staged_before),
+      'foreground_preserved':True,'text_only_clipboard_observed':True,'clipboard_text_sha256':text_sha}})
   (root/'acceptance.json').write_text(json.dumps({'status':'PASS','cases':cases,
       'scope':'Mutter input, GDK owner, real PTY, generated Kimi clipboard consumer'},indent=2)+'\n')
   print(f'Native Kimi Controls PASS {a.mode}',flush=True)
@@ -200,9 +229,21 @@ try:
  assert receipt.read_bytes()==agent_bytes
  image_case = f'LOCAL-PNG-{a.agent.upper()}-{a.mode.upper()}'
  text = b'generated explicit paste'
- (root/'generated.txt').write_bytes(text)
- focus('peer');command('peer','set-text',file='generated.txt')
- focus('gui');command('gui','focus-view',view=1)
+ text_sha=offer_text(text)
+ # An eligible foreground agent still receives the literal key with text
+ # alone in the clipboard. Neither attachment nor desktop paste may run.
+ command('gui','tab-select',tab=0)
+ command('gui','focus-view',view=0)
+ staged_before=set((root/'stage').rglob('*.png'))
+ for code,state in ((29,True),(47,True),(47,False),(29,False),(45,True),(45,False)):
+  key(code,state)
+ eventually(lambda:receipt.read_bytes()==agent_bytes+b'\x16x',5)
+ text_only_received=receipt.read_bytes()[len(agent_bytes):]
+ assert other_file.read_bytes()==b'\x16x'
+ assert set((root/'stage').rglob('*.png'))==staged_before
+ assert rpc(inner,'job.query',{'pane':session['pane']})['foreground']['pid']==agent_pid
+ agent_bytes=receipt.read_bytes()
+ command('gui','tab-select',tab=1);command('gui','focus-view',view=1)
  paste_key=110 if a.configured_paste else 47
  for code,state in ((29,True),(42,True),(paste_key,True),(paste_key,False),(42,False),(29,False)):
   key(code,state)
@@ -214,6 +255,9 @@ try:
    'keyboard_route':'mutter','path_count':1,'submitted':False,'decoy_bytes_during_image':0,
    'source_png_sha256':digest,'staged_png_sha256':hashlib.sha256(Path(staged).read_bytes()).hexdigest(),
    'foreground_preserved':True}},
+  {'id':f'LOCAL-TEXT-CTRL-V-{a.agent.upper()}-{a.mode.upper()}','status':'PASS','observations':{
+   'keyboard_route':'mutter','received_hex':text_only_received.hex(),
+   'decoy_bytes':0,'new_staged_files':0,'foreground_preserved':True,'clipboard_text_sha256':text_sha}},
   {'id':'NATIVE-ORDINARY-CTRL-V-PNG','status':'PASS','observations':{
    'keyboard_route':'mutter','received_hex':expected[:2].hex(),'draft_preserved':True}},
   {'id':'NATIVE-CONFIGURED-PASTE' if a.configured_paste else 'NATIVE-EXPLICIT-TEXT-PASTE','status':'PASS','observations':{
