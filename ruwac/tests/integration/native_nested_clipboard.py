@@ -25,11 +25,16 @@ p.add_argument('--delayed-primary-only', action='store_true',
                help='Run only the delayed desktop PRIMARY regression')
 p.add_argument('--cross-ssh-primary', action='store_true',
                help='Select shell output in an SSH-attached RUWAC and paste PRIMARY into an independent SSH terminal')
+p.add_argument('--osc52-only', action='store_true',
+               help='Verify nested application OSC 52 writes with and without native mouse consent')
 p.add_argument('--kimi-node-selection', action='store_true',
                help='Verify nested selection and application mouse routing for the Kimi Code Node process title')
 p.add_argument('--inner-binary',type=Path);p.add_argument('--outer-binary',type=Path);p.add_argument('--baseline',action='store_true')
 a=p.parse_args();assert os.environ.get('WAYLAND_DISPLAY')=='ruwac-test'
-if (a.cross_ssh_primary or a.kimi_node_selection) and (a.delayed_primary or a.delayed_primary_only or a.baseline or (a.cross_ssh_primary and a.kimi_node_selection)):
+if sum((a.cross_ssh_primary, a.kimi_node_selection, a.osc52_only)) > 1 or (
+    (a.cross_ssh_primary or a.kimi_node_selection or a.osc52_only)
+    and (a.delayed_primary or a.delayed_primary_only or a.baseline)
+):
  p.error('Choose an individual native clipboard acceptance scenario')
 inner_binary=a.inner_binary or a.binary;outer_binary=a.outer_binary or a.binary;legacy_inner=a.inner_binary is not None
 r=Path(tempfile.mkdtemp(prefix='nested-clipboard-',dir=a.evidence));r.chmod(0o700)
@@ -44,6 +49,7 @@ os.write(1,b'\\x1b[?1000h\\x1b[?1006hOSC52_PRODUCER_READY\\r\\n')
 def offer(text):os.write(1,b'\\x1b]52;c;'+base64.b64encode(text.encode())+b'\\x07')
 if sys.argv[1:]==['unsolicited']:
  time.sleep(1.5);offer('UNSOLICITED clipboard write')
+ os.write(1,b'OSC52_UNSOLICITED_SENT\\r\\n')
 count=0;pending=b''
 while True:
  data=os.read(0,256)
@@ -144,7 +150,7 @@ def pointer_to(col,row,view=0):
  seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(-10000.,-10000.)));time.sleep(.03)
  dx,dy=ox+(col+.5)*cw,oy+(row+.5)*ch
  # Use the same small pointer motions as the native word-selection fixture.
- steps=12 if a.cross_ssh_primary else 1
+ steps=12 if a.cross_ssh_primary or a.osc52_only else 1
  for _ in range(steps):
   seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(dx/steps,dy/steps)))
   time.sleep(.015)
@@ -404,7 +410,7 @@ try:
   transfer_primary('SSH-TO-LOCAL', 3, 5, local, received_local)
   transfer_primary('LOCAL-TO-LOCAL', 2, 5, local, received_local)
   transfer_primary('NESTED-TO-NESTED', 0, 6, peer_view, received_peer)
- elif not a.delayed_primary_only:
+ elif not a.delayed_primary_only and not a.osc52_only:
   rpc(inner,'pane.sendText',{'pane':inner_ids['pane'],'text':'clear; echo NESTCOPY_alpha_beta; echo SHIFTCOPY_delta_eps\r'})
   locate('SHIFTCOPY_delta_eps')
 
@@ -446,18 +452,37 @@ try:
   numbers=[int(n) for n in __import__('re').findall(r'edge-(\d+)',selected)]
   check('drag above the window selects history beyond the visible page',bool(numbers) and min(numbers)<min(visible),
    {'first_visible':min(visible),'selected_first':min(numbers) if numbers else None,'selected_lines':len(numbers)})
-  set_clipboard('clipboard sentinel 3')
-  rpc(inner,'pane.sendText',{'pane':inner_ids['pane'],'text':'clear; python3 '+str(producer)+' unsolicited\r'})
-  locate('OSC52_PRODUCER_READY');time.sleep(3.5)
-  got=clipboard_text()
-  check('unsolicited application OSC 52 CLIPBOARD write is ignored',got=='clipboard sentinel 3',{'clipboard':got})
+ if not (a.delayed_primary_only or a.kimi_node_selection or a.cross_ssh_primary):
+  original = 'clipboard sentinel 3'
+  set_clipboard(original)
+  rpc(inner, 'pane.sendText', {'pane': inner_ids['pane'],
+      'text': 'clear; ' + shlex.join([sys.executable, str(producer), 'unsolicited']) + '\r'})
+  locate('OSC52_PRODUCER_READY')
+  # Keep the existing observation window for unsolicited publication.
+  time.sleep(3.5)
+  # The marker follows the OSC write through the same nested PTY stream.
+  locate('OSC52_UNSOLICITED_SENT')
+  got = clipboard_text()
+  preserved = got == original
+  check('unsolicited application OSC 52 CLIPBOARD write is ignored', preserved, {'clipboard': got})
+  cases.append({'id': 'NATIVE-OSC52-NESTED-UNSOLICITED-REFUSED',
+                'status': 'PASS' if preserved else 'FAIL',
+                'observations': {'external_clipboard_hex': (got or '').encode().hex(),
+                                 'application_offer_emitted': True}})
 
   click('OSC52_PRODUCER_READY')
-  got=clipboard_text()
-  name='application OSC 52 CLIPBOARD write after a click reaches desktop CLIPBOARD'
+  got = clipboard_text()
+  name = 'application OSC 52 CLIPBOARD write after a click reaches desktop CLIPBOARD'
   if legacy_inner:
-   observed['legacy_inner_osc52_clipboard']=got;checks.append('legacy inner engine OSC 52 CLIPBOARD result recorded')
-  else:check(name,got=='osc52 clipboard text 1',{'clipboard':got})
+   observed['legacy_inner_osc52_clipboard'] = got
+   checks.append('legacy inner engine OSC 52 CLIPBOARD result recorded')
+  else:
+   published = got == 'osc52 clipboard text 1'
+   check(name, published, {'clipboard': got})
+   cases.append({'id': 'NATIVE-OSC52-NESTED-USER-CLICK-PUBLISHES',
+                 'status': 'PASS' if published else 'FAIL',
+                 'observations': {'external_clipboard_hex': (got or '').encode().hex(),
+                                  'consent_route': 'mutter-application-click'}})
 
  if a.delayed_primary or a.delayed_primary_only:
   # Change the foreground to the raw receiver, then offer PRIMARY from its

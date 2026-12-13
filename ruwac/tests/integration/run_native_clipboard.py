@@ -31,6 +31,7 @@ def run_fixtures(args, evidence, env):
         ('control-keys', 'native_control_keys.py', []),
         ('ssh-keys-direct', 'native_control_keys.py', ['--transport', 'direct-ssh']),
         ('ssh-keys-nested', 'native_control_keys.py', ['--transport', 'nested-ssh']),
+        ('osc52-consent', 'native_nested_clipboard.py', ['--osc52-only']),
         ('nested-primary', 'native_nested_clipboard.py', ['--delayed-primary-only']),
         ('cross-ssh-primary', 'native_nested_clipboard.py', ['--cross-ssh-primary']),
         ('application-selection', 'native_program_selection.py', []),
@@ -80,7 +81,7 @@ def run_fixtures(args, evidence, env):
             # Each agent run checks these, while one run supplies the
             # ordinary terminal and explicit text contract evidence.
             if (
-                name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'application-selection', 'word-selection', 'selection-history', 'kimi-selection', 'rdp-copy-trust', 'nonbreaking-history', 'codex-direct')
+                name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'osc52-consent', 'nested-primary', 'cross-ssh-primary', 'application-selection', 'word-selection', 'selection-history', 'kimi-selection', 'rdp-copy-trust', 'nonbreaking-history', 'codex-direct')
                 or name.startswith('managed-kimi-')
                 or case['id'].startswith(('LOCAL-PNG-', 'CONTROLS-PNG-'))
                 or case['id'] == 'NATIVE-CONFIGURED-PASTE'
