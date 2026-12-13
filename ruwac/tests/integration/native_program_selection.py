@@ -16,10 +16,15 @@ for name in ['HOME','XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_CACHE_HOME']:
  q=r/name;q.mkdir(mode=0o700);env[name]=str(q)
 for name in ['RUWAC_SOCKET','RUWAC_SESSION','RUWAC_PANE','TMUX','STY']:env.pop(name,None)
 producer=r/'producer.py';producer.write_text("import os,tty,base64\nfrom pathlib import Path\ntty.setraw(0)\np=Path(__file__).with_suffix('.input');p.touch(mode=0o600)\ncount=0\nos.write(1,b'\\x1b[?1000h\\x1b[?1006hPROGRAM_SELECTION_READY')\nwhile True:\n key=os.read(0,1)\n if not key: break\n with p.open('ab',buffering=0)as out:out.write(key)\n if key==b'm':\n  count+=1\n  os.write(1,b'\\x1b]52;p;'+base64.b64encode(('nested selected text '+str(count)).encode())+b'\\x07')\n")
-proxy=r/'proxy.py';proxy.write_text('''import json,os,socket,struct,threading,time
+# Keep Unix sockets independent of the qualification archive's nesting depth.
+sockets = tempfile.TemporaryDirectory(prefix='nps-', dir=os.environ.get('RUWAC_VERIFICATION_TMP', '/tmp'))
+socket_root = Path(sockets.name)
+sock, gui_sock = socket_root/'control.sock', socket_root/'gui.sock'
+proxy=r/'proxy.py';proxy.write_text('''import json,os,socket,struct,sys,threading,time
 from pathlib import Path
 r=Path(__file__).parent
-listener=socket.socket(socket.AF_UNIX);listener.bind(str(r/'gui.sock'));os.chmod(r/'gui.sock',0o600);listener.listen()
+control_sock, gui_sock = map(Path, sys.argv[1:])
+listener=socket.socket(socket.AF_UNIX);listener.bind(str(gui_sock));os.chmod(gui_sock,0o600);listener.listen()
 def frame(s):
  def read(n):
   data=b''
@@ -31,7 +36,7 @@ def frame(s):
  header=read(4);n=struct.unpack('>I',header)[0];assert n<=64*1024*1024
  return header+read(n)
 def client(down):
- up=socket.socket(socket.AF_UNIX);up.connect(str(r/'control.sock'));pending=set();lock=threading.Lock()
+ up=socket.socket(socket.AF_UNIX);up.connect(str(control_sock));pending=set();lock=threading.Lock()
  def pump(src,dst,response):
   try:
    while True:
@@ -59,7 +64,7 @@ def client(down):
 while True:
  down,_=listener.accept();client(down)
 ''')
-children=[];seq=0;sock=r/'control.sock';seat_path=None;display=None
+children=[];seq=0;seat_path=None;display=None
 bus=Gio.bus_get_sync(Gio.BusType.SESSION,None);service='org.gnome.Mutter.RemoteDesktop'
 def seat(method,args=None):return bus.call_sync(service,seat_path,service+'.Session',method,args,None,Gio.DBusCallFlags.NONE,5000,None)
 def start(argv,name):
@@ -85,8 +90,8 @@ try:
  seat_path=bus.call_sync(service,'/org/gnome/Mutter/RemoteDesktop',service,'CreateSession',None,None,Gio.DBusCallFlags.NONE,5000,None).unpack()[0];seat('Start');seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(1.,1.)));key(194,True);key(194,False)
  start([a.binary,'--socket',sock,'serve'],'daemon');eventually(sock.exists)
  row_id=rpc('session.create',{'name':'Generated nested selection','argv':[sys.executable,str(producer)]})
- start([sys.executable,proxy],'relay');eventually((r/'gui.sock').exists)
- app=start([a.gui,'--new-instance','--socket',r/'gui.sock','--session',row_id['session'],'--fixture-dir',r],'GUI')
+ start([sys.executable,proxy,sock,gui_sock],'relay');eventually(gui_sock.exists)
+ app=start([a.gui,'--new-instance','--socket',gui_sock,'--session',row_id['session'],'--fixture-dir',r],'GUI')
  eventually(lambda: command('inspect')['tabs'] == 1, 15)
  command('chrome', maximized=True)
  eventually(lambda: command('chrome')['maximized'], 8)
@@ -217,3 +222,4 @@ finally:
   if q.poll()is None:q.terminate()
   try:q.wait(timeout=5)
   except subprocess.TimeoutExpired:q.kill();q.wait()
+ sockets.cleanup()

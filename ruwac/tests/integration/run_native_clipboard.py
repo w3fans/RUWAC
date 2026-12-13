@@ -31,10 +31,8 @@ def run_fixtures(args, evidence, env):
         ('control-keys', 'native_control_keys.py', []),
         ('ssh-keys-direct', 'native_control_keys.py', ['--transport', 'direct-ssh']),
         ('ssh-keys-nested', 'native_control_keys.py', ['--transport', 'nested-ssh']),
-        ('osc52-consent', 'native_nested_clipboard.py', ['--osc52-only']),
         ('nested-primary', 'native_nested_clipboard.py', ['--delayed-primary-only']),
         ('cross-ssh-primary', 'native_nested_clipboard.py', ['--cross-ssh-primary']),
-        ('application-selection', 'native_program_selection.py', []),
         ('word-selection', 'native_word_selection.py', ['--clipboard-preferences']),
         ('selection-history', 'selection_history.py', ['--plain-shell', '--edge', 'outside', '--external-unicode-primary']),
         ('kimi-selection', 'native_nested_clipboard.py', ['--kimi-node-selection']),
@@ -58,6 +56,11 @@ def run_fixtures(args, evidence, env):
          ['--engine', str(args.binary), '--agent', 'kimi', '--mode', mode, '--controls-attach'])
         for mode in ('direct', 'nested')
     )
+    if args.nested_clipboard:
+        identities = [
+            ('osc52-consent', 'native_nested_clipboard.py', ['--osc52-only']),
+            ('application-selection', 'native_program_selection.py', []),
+        ]
     cases = []
     case_file = evidence / 'native-cases.json'
     case_file.write_text('[]\n')
@@ -81,7 +84,8 @@ def run_fixtures(args, evidence, env):
             # Each agent run checks these, while one run supplies the
             # ordinary terminal and explicit text contract evidence.
             if (
-                name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'osc52-consent', 'nested-primary', 'cross-ssh-primary', 'application-selection', 'word-selection', 'selection-history', 'kimi-selection', 'rdp-copy-trust', 'nonbreaking-history', 'codex-direct')
+                args.nested_clipboard
+                or name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'word-selection', 'selection-history', 'kimi-selection', 'rdp-copy-trust', 'nonbreaking-history', 'codex-direct')
                 or name.startswith('managed-kimi-')
                 or case['id'].startswith(('LOCAL-PNG-', 'CONTROLS-PNG-'))
                 or case['id'] == 'NATIVE-CONFIGURED-PASTE'
@@ -96,6 +100,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('binary', 'gui', 'driver', 'evidence'):
         parser.add_argument('--' + name, type=Path, required=True)
+    parser.add_argument('--nested-clipboard', action='store_true')
     args = parser.parse_args()
 
     evidence = args.evidence.resolve(strict=True)

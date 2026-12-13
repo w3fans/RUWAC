@@ -70,7 +70,7 @@ Clipboard text, selection and image attachment use bounded, explicitly authorize
 
 - **Platforms** — Linux engine, Fedora desktop
 - **Source components** — ruwac/desktop/src/clipboard.rs, ruwac/desktop/src/terminal_primary.rs
-- **Current verification** — paste, native-paste
+- **Current verification** — paste, native-paste, native-nested-clipboard
 - **Required testcases** — NATIVE-NESTED-PRIMARY-DELAYED, NATIVE-PRIMARY-CROSS-SSH, NATIVE-PRIMARY-LOCAL-TO-SSH, NATIVE-PRIMARY-SSH-TO-NESTED, NATIVE-PRIMARY-SSH-TO-LOCAL, NATIVE-PRIMARY-LOCAL-TO-LOCAL, NATIVE-LOCAL-SHELL-PRIMARY-SELECTION, NATIVE-DIRECT-SSH-SHELL-PRIMARY-SELECTION, NATIVE-PRIMARY-COPY-PREFERENCES, NATIVE-PRIMARY-DESKTOP-BIDIRECTIONAL, NATIVE-PRIMARY-CLIPBOARD-AFTER-HIGHLIGHT-CLEARS, NATIVE-PRIMARY-NESTED-TO-NESTED, NATIVE-APP-SELECTION-EXPLICIT-COPY, NATIVE-APP-SELECTION-INTERRUPT-RESTORED, NATIVE-APP-SELECTION-PENDING-CTRL-C, NATIVE-APP-SELECTION-PENDING-CTRL-SHIFT-C, NATIVE-APP-SELECTION-FAILED-REPLY-KEEPS-CLIPBOARD, NATIVE-APP-SELECTION-NEW-OWNER-CANCELS-REPLY, NATIVE-OSC52-NESTED-UNSOLICITED-REFUSED, NATIVE-OSC52-NESTED-USER-CLICK-PUBLISHES
 - **Related feature contracts** — RW-016, RW-017, RW-018, RW-019
 - **Evidence and contracts** — ruwac/tests/integration/terminal_clipboard.py, ruwac/tests/integration/terminal_desktop_clipboard.py, ruwac/tests/integration/native_nested_clipboard.py, ruwac/tests/integration/primary_wayland.py, ruwac/tests/integration/native_program_selection.py

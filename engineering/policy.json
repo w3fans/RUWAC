@@ -1068,7 +1068,29 @@
             "cached_images": 0,
             "uploaded_images": 0
           }
-        },
+        }
+      }
+    },
+    "native-nested-clipboard": {
+      "argv": [
+        "{python}",
+        "-E",
+        "-B",
+        "ruwac/tests/integration/run_native_clipboard.py",
+        "--binary",
+        "{binary}",
+        "--gui",
+        "{desktop}",
+        "--driver",
+        "{driver}",
+        "--evidence",
+        "{evidence}",
+        "--nested-clipboard"
+      ],
+      "seconds": 70,
+      "release_gate": "primary-bridge",
+      "case_evidence": "native-cases.json",
+      "required_cases": {
         "NATIVE-APP-SELECTION-EXPLICIT-COPY": {
           "observations": {
             "primary_sha256": "29205228450b4a663e3a26cae20d4c52bbafda4b1e38bbe6ec0dd25a647036ce",
@@ -1164,7 +1186,8 @@
       "local-image-hover"
     ],
     "native-paste": [
-      "native-paste"
+      "native-paste",
+      "native-nested-clipboard"
     ],
     "terminal-persistence": [
       "pty",
@@ -1297,7 +1320,8 @@
       ],
       "checks": [
         "paste",
-        "native-paste"
+        "native-paste",
+        "native-nested-clipboard"
       ],
       "required_testcases": [
         "NATIVE-NESTED-PRIMARY-DELAYED",
