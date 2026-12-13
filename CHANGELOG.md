@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.24 — 2026-12-13 — Stable source release
+
+- Keep nested screenshot attachment active during pointer hover after closing Controls.
+
 ## v0.6.23 — 2026-12-13 — Stable source release
 
 - Require fresh endpoint certificate approval when copying a machine with saved RDP fingerprints.
