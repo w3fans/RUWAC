@@ -2095,8 +2095,14 @@ pub fn attach_with_role(
             if !matches!(&event, Input::Mouse(_)) {
                 clicks.clear();
             }
-            // Any subsequent user action revokes an unfinished image paste.
-            local_image = None;
+            // Closing a desktop popover can report pointer motion after the
+            // paste key. Keep the offer on buttonless motion, ignoring the
+            // Shift, Alt and Ctrl bits. Presses, drags and scrolling still cancel.
+            if !matches!(&event, Input::Mouse(bytes) if sgr_mouse(bytes)
+                .is_some_and(|(button, _, _, release)| !release && button & !0b1_1100 == 35))
+            {
+                local_image = None;
+            }
             if matches!(
                 &event,
                 Input::Keyboard(_) | Input::Paste(_) | Input::Rejected(_)

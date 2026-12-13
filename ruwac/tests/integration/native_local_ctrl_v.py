@@ -8,7 +8,8 @@ from spike import Client,eventually
 from native_controls_actions import click_widget, controls_click
 from PIL import Image
 from gi.repository import Gio,GLib
-p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--gui',required=True);p.add_argument('--engine',required=True);p.add_argument('--evidence',type=Path,required=True);p.add_argument('--mode',choices=['direct','nested'],default='nested');p.add_argument('--configured-paste',action='store_true');p.add_argument('--agent',choices=['codex','claude'],default='codex');p.add_argument('--replace-foreground',action='store_true');p.add_argument('--controls-attach',action='store_true');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--gui',required=True);p.add_argument('--engine',required=True);p.add_argument('--evidence',type=Path,required=True);p.add_argument('--mode',choices=['direct','nested'],default='nested');p.add_argument('--configured-paste',action='store_true');p.add_argument('--agent',choices=['codex','claude','kimi'],default='codex');p.add_argument('--replace-foreground',action='store_true');p.add_argument('--controls-attach',action='store_true');a=p.parse_args()
+assert a.agent != 'kimi' or a.controls_attach and not a.configured_paste
 assert not a.replace_foreground or (a.mode=='direct' and a.agent=='codex' and not a.configured_paste)
 assert os.environ.get('WAYLAND_DISPLAY')=='ruwac-test' and os.environ.get('RUWAC_TEST_MUTTER_INPUT')=='1'
 root=Path(tempfile.mkdtemp(prefix='lni-',dir=Path(os.environ["XDG_RUNTIME_DIR"])));root.chmod(0o700)
@@ -18,8 +19,9 @@ env.pop('RUWAC_SHORTCUTS',None)
 if a.configured_paste:
  env['RUWAC_SHORTCUTS']=json.dumps({'paste':'<Control><Shift>Insert'})
 headless={k:v for k,v in env.items()if k not in ['DISPLAY','WAYLAND_DISPLAY','XAUTHORITY']}
-agent=root/a.agent;READY='GPT-' if a.agent=='codex' else 'shift+tab to cycle';shutil.copy2(sys.executable,agent);agent.chmod(0o700)
-footer={'codex':"b'\\x1b[?2004hGPT-6.1-Sol\\r\\n> Ask Codex\\r\\n'",'claude':"'\\x1b[?2004h\\u276f \\r\\n  \\u23f5\\u23f5 auto mode on (shift+tab to cycle)\\r\\n'.encode()"}[a.agent]
+agent=root/a.agent;shutil.copy2(sys.executable,agent);agent.chmod(0o700)
+READY={'codex':'GPT-','claude':'shift+tab to cycle','kimi':'context: 0%'}[a.agent]
+footer={'codex':"b'\\x1b[?2004hGPT-6.1-Sol\\r\\n> Ask Codex\\r\\n'",'claude':"'\\x1b[?2004h\\u276f \\r\\n  \\u23f5\\u23f5 auto mode on (shift+tab to cycle)\\r\\n'.encode()",'kimi':"b'\\x1b[?2004hcontext: 0%\\r\\n'"}[a.agent]
 receiver=root/'receiver.py';receiver.write_text("""FOOTER="""+footer+"""\nimport os,sys,tty\nfrom pathlib import Path\nassert not any(os.environ.get(k)for k in ['DISPLAY','WAYLAND_DISPLAY','XAUTHORITY'])\ntty.setraw(0);out=Path(sys.argv[1]);out.touch(mode=0o600)\nos.write(1,FOOTER)\nwith out.open('ab',buffering=0)as f:\n while True:\n  b=os.read(0,8192)\n  if not b:break\n  f.write(b)\n""")
 processes=[];logs=[];sequence={};engines=[]
 bus=Gio.bus_get_sync(Gio.BusType.SESSION,None);service='org.gnome.Mutter.RemoteDesktop';seat=None
@@ -51,10 +53,12 @@ try:
  seat=bus.call_sync(service,'/org/gnome/Mutter/RemoteDesktop',service,'CreateSession',None,None,Gio.DBusCallFlags.NONE,5000,None).unpack()[0];control('Start');control('NotifyPointerMotionRelative',GLib.Variant('(dd)',(1.,1.)));key(194,True);key(194,False)
  inner=root/'inner.sock';outer=root/'outer.sock'
  for name,sock in [('inner',inner),('outer',outer)]:
-  server=start([a.engine,'--socket',str(sock),'serve'],name,headless);engines.append((sock,server));eventually(sock.exists)
+  environment=env if a.agent=='kimi' and name=='inner' else headless
+  server=start([a.engine,'--socket',str(sock),'serve'],name,environment);engines.append((sock,server));eventually(sock.exists)
  receipt=root/'agent.bin'
  replacement=root/'replacement.bin'
- agent_argv=[str(agent),str(receiver),str(receipt)]
+ fixture=Path(__file__).resolve().parents[1]/'fixtures/kimi_clipboard_receiver.py' if a.agent=='kimi' else receiver
+ agent_argv=[str(agent),str(fixture),str(receipt)]
  if a.replace_foreground:
   second_argv=[str(agent),str(receiver),str(replacement)]
   agent_argv=['/usr/bin/bash','--noprofile','--norc','-mic',
@@ -69,8 +73,10 @@ try:
   selected=rpc(outer,'session.create',{'name':'Local nested TUI','argv':[a.binary,'--socket',str(inner),'attach','--session',session['session']]})
   rpc(outer,'pane.wait',{'pane':selected['pane'],'contains':READY,'timeout_ms':5000})
  other_file=root/'ordinary.bin'
- ordinary=rpc(gui_socket,'session.create',{'name':'Ordinary terminal','argv':[sys.executable,str(receiver),str(other_file)]})
- rpc(gui_socket,'pane.wait',{'pane':ordinary['pane'],'contains':READY,'timeout_ms':5000})
+ ordinary_fixture=Path(__file__).resolve().parents[1]/'fixtures/receiver.py' if a.agent=='kimi' else receiver
+ ordinary=rpc(gui_socket,'session.create',{'name':'Ordinary terminal','argv':[sys.executable,str(ordinary_fixture),str(other_file)]})
+ ordinary_ready='RUWAC_RECEIVER_READY' if a.agent=='kimi' else READY
+ rpc(gui_socket,'pane.wait',{'pane':ordinary['pane'],'contains':ordinary_ready,'timeout_ms':5000})
  window=start([a.gui,'--socket',str(gui_socket),'--session',selected['session'],'--session',ordinary['session'],'--fixture-dir',str(root),'--staging-dir',str(root/'stage')],'gui',env)
  peer_script=Path(__file__).resolve().parents[1]/'fixtures/desktop_clipboard.py';peer=start(['python3',str(peer_script),str(root)],'peer',env);eventually(lambda:(root/'peer-ready.json').exists());eventually(lambda:command('gui','inspect')['tabs']==2,20)
  command('gui','tab-select',tab=0)
@@ -83,6 +89,29 @@ try:
  for code,state in ((29,True),(47,True),(47,False),(29,False)):
   key(code,state)
  time.sleep(.3);diagnostic('after-paste')
+ if a.agent=='kimi':
+  cases=[]
+  for count,case,input_route in (
+      (1,f'LOCAL-PNG-KIMI-{a.mode.upper()}','mutter-ctrl-v'),
+      (2,f'CONTROLS-PNG-KIMI-{a.mode.upper()}','mutter-controls-click')):
+   if count==2:
+    controls_click(command,control,'attach-terminal-png')
+   copied=root/f'agent-clipboard-{count}.png'
+   eventually(copied.exists,10)
+   consumed=hashlib.sha256(copied.read_bytes()).hexdigest()
+   assert consumed==digest
+   assert receipt.read_bytes()==b'\x16'*count and other_file.read_bytes()==b''
+   foreground=rpc(inner,'job.query',{'pane':session['pane']})['foreground']['pid']
+   assert foreground==agent_pid
+   assert Path(f'/proc/{foreground}/stat').read_text().rsplit(') ',1)[1].split()[19]==agent_start
+   cases.append({'id':case,'status':'PASS','observations':{
+      'input_route':input_route,'provider_clipboard':'wayland-image/png',
+      'source_png_sha256':digest,'consumed_png_sha256':consumed,
+      'key_hex':'16','decoy_bytes':0,'submitted':False,'original_foreground':True}})
+  (root/'acceptance.json').write_text(json.dumps({'status':'PASS','cases':cases,
+      'scope':'Mutter input, GDK owner, real PTY, generated Kimi clipboard consumer'},indent=2)+'\n')
+  print(f'Native Kimi Controls PASS {a.mode}',flush=True)
+  sys.exit(0)
  def attached():
   data=receipt.read_bytes()
   assert b'\x16' not in data, 'Native Ctrl+V reached the local agent without attaching the clipboard PNG'

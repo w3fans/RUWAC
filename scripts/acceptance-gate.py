@@ -44,14 +44,8 @@ def sources(root):
     return {p.as_posix(): digest(root / p) for p in inventory}
 
 
-def validate_headless_execution(root, name, check, result, execution, reports):
-    environment = result.get('environment', {})
-    if (not all(isinstance(environment.get(key), str) and environment[key]
-                for key in ('platform', 'machine', 'python')) or
-            not environment['platform'].startswith('Linux-')):
-        raise ValueError(f'Missing Linux release testcase environment for {name}')
+def validate_release_command(name, template, execution, artifact_paths):
     command = execution.get('command')
-    template = check['argv']
     if (not isinstance(command, list) or len(command) != len(template) or
             not all(isinstance(arg, str) and arg for arg in command)):
         raise ValueError(f'Release testcase command differs for {name}')
@@ -59,9 +53,16 @@ def validate_headless_execution(root, name, check, result, execution, reports):
     evidence = Path(command[template.index('{evidence}')])
     if (not python.is_absolute() or python.resolve() != Path(sys.executable).resolve() or
             not evidence.is_absolute() or evidence.name != name or
-            command != [arg.format(python=command[0], binary=root/'target/release/ruwac',
-                                   evidence=evidence) for arg in template]):
+            command != [arg.format(python=command[0], evidence=evidence, **artifact_paths) for arg in template]):
         raise ValueError(f'Release testcase command differs for {name}')
+
+
+def validate_headless_execution(name, result, execution, reports):
+    environment = result.get('environment', {})
+    if (not all(isinstance(environment.get(key), str) and environment[key]
+                for key in ('platform', 'machine', 'python')) or
+            not environment['platform'].startswith('Linux-')):
+        raise ValueError(f'Missing Linux release testcase environment for {name}')
     if execution.get('log_sha256') != reports['log']['sha256']:
         raise ValueError(f'Release testcase log differs for {name}')
 
@@ -100,19 +101,24 @@ def validate_named_cases(root, expected_source, binaries, gates):
             result.get('policy_sha256') != digest(policy_path)):
             raise ValueError(f'Release testcase source or artifact differs for {name}')
         execution = result.get('checks', {}).get(name, {})
+        artifact_paths = {role: root/'target/release'/artifact_names[role] for role in roles}
+        validate_release_command(name, check['argv'], execution, artifact_paths)
         if profile == 'native':
             environment = json.loads(read(reports['environment']['path'], 16 * 1024))
             if not all(environment.get(field) for field in ('operating_system', 'os_version', 'compositor', 'gtk', 'input')):
                 raise ValueError(f'Missing release testcase environment for {name}')
+            log = Path(reports['result']['path']).with_name(f'{name}.log')
+            if {'path': str(log), 'sha256': execution.get('log_sha256')} not in gate['evidence']:
+                raise ValueError(f'Release testcase log differs for {name}')
         else:
-            validate_headless_execution(root, name, check, result, execution, reports)
+            validate_headless_execution(name, result, execution, reports)
         observations = read(reports['cases']['path'], 1024 * 1024)
         manifest = check['required_cases']
         manifest_hash = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
         if (execution.get('case_manifest_sha256') != manifest_hash or
             execution.get('cases_sha256') != hashlib.sha256(observations).hexdigest() or
             execution.get('state') != 'PASS' or type(execution.get('exit')) is not int or
-            execution['exit'] != 0 or not execution.get('command')):
+            execution['exit'] != 0):
             raise ValueError(f'Release testcase execution differs for {name}')
         decoded = json.loads(observations, object_pairs_hook=verifier['unique_json_object'])
         cases = verifier['check_case_results'](manifest, decoded)

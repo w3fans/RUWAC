@@ -86,10 +86,10 @@ Mouse, scrollback and selection preserve application reporting and long-history 
 
 - **Platforms** — Linux engine, Fedora desktop
 - **Source components** — ruwac/desktop/src/view.rs, ruwac/desktop/src/terminal_history.rs
-- **Current verification** — mouse, styles, native-paste
-- **Required testcases** — NATIVE-DOUBLE-CLICK-WORD-SELECTION, NATIVE-WHEEL-DRAG-UNICODE-PRIMARY, NATIVE-NONBREAKING-SPACE-HISTORY-PRIMARY, NATIVE-KIMI-NODE-MOUSE-SELECTION
+- **Current verification** — mouse, styles, native-paste, local-image-hover
+- **Required testcases** — NATIVE-DOUBLE-CLICK-WORD-SELECTION, NATIVE-WHEEL-DRAG-UNICODE-PRIMARY, NATIVE-NONBREAKING-SPACE-HISTORY-PRIMARY, NATIVE-KIMI-NODE-MOUSE-SELECTION, LOCAL-IMAGE-HOVER-PRESERVES-OFFER, LOCAL-IMAGE-SHIFT-HOVER-PRESERVES-OFFER, LOCAL-IMAGE-DRAG-CANCELS-OFFER, LOCAL-IMAGE-WHEEL-CANCELS-OFFER
 - **Related feature contracts** — Pending reconciliation
-- **Evidence and contracts** — ruwac/tests/integration/nested_mouse.py, ruwac/tests/integration/terminal_styles_apps.py, ruwac/tests/integration/screen_copy.py, ruwac/tests/integration/native_word_selection.py, ruwac/tests/integration/native_nested_clipboard.py, ruwac/tests/integration/native_program_selection.py, ruwac/tests/integration/native_wrapped_link_copy.py, ruwac/tests/integration/selection_history.py
+- **Evidence and contracts** — ruwac/tests/integration/nested_mouse.py, ruwac/tests/integration/terminal_styles_apps.py, ruwac/tests/integration/screen_copy.py, ruwac/tests/integration/native_word_selection.py, ruwac/tests/integration/native_nested_clipboard.py, ruwac/tests/integration/native_program_selection.py, ruwac/tests/integration/native_wrapped_link_copy.py, ruwac/tests/integration/selection_history.py, ruwac/tests/integration/local_image_hover_handoff.py
 - **Historical evidence** — Signed v0.6.13 desktop retained both colors across 38 scrollback rows and reached 67 visual rows by outside-edge drag on isolated Mutter. See the acceptance status record.
 - **Failure and cancellation** — Preserve application mouse events, selection modifiers, scrollback bounds and release after a drag exits the viewport.
 - **Qualification** — fixture
@@ -246,30 +246,30 @@ In a ready local Codex or Claude Code pane, Ctrl+V with a PNG-only desktop clipb
 
 - **Platforms** — Fedora Linux GTK, GNOME Wayland
 - **Source components** — ruwac/desktop/src/image_attach.rs, ruwac/crates/ruwac-tui/src/local_image.rs
-- **Current verification** — native-paste
-- **Required testcases** — LOCAL-PNG-CODEX-DIRECT, LOCAL-PNG-CLAUDE-DIRECT, LOCAL-PNG-CODEX-NESTED, LOCAL-PNG-CLAUDE-NESTED, LOCAL-PNG-FOREGROUND-REPLACEMENT, CONTROLS-PNG-CODEX-DIRECT, CONTROLS-PNG-CLAUDE-DIRECT, CONTROLS-PNG-CODEX-NESTED, CONTROLS-PNG-CLAUDE-NESTED
+- **Current verification** — native-paste, local-image-hover
+- **Required testcases** — LOCAL-PNG-CODEX-DIRECT, LOCAL-PNG-CLAUDE-DIRECT, LOCAL-PNG-CODEX-NESTED, LOCAL-PNG-CLAUDE-NESTED, LOCAL-PNG-FOREGROUND-REPLACEMENT, CONTROLS-PNG-CODEX-DIRECT, CONTROLS-PNG-CLAUDE-DIRECT, CONTROLS-PNG-CODEX-NESTED, CONTROLS-PNG-CLAUDE-NESTED, LOCAL-IMAGE-HOVER-PRESERVES-OFFER, LOCAL-IMAGE-SHIFT-HOVER-PRESERVES-OFFER, LOCAL-IMAGE-DRAG-CANCELS-OFFER, LOCAL-IMAGE-WHEEL-CANCELS-OFFER, LOCAL-PNG-KIMI-DIRECT, LOCAL-PNG-KIMI-NESTED, CONTROLS-PNG-KIMI-DIRECT, CONTROLS-PNG-KIMI-NESTED
 - **Related feature contracts** — Pending reconciliation
-- **Evidence and contracts** — ruwac/tests/integration/local_image_native.py, ruwac/tests/integration/desktop_local_image_key.py, ruwac/tests/fixtures/delayed_png_offer.c, ruwac/tests/integration/run_native_clipboard.py, ruwac/tests/integration/native_local_ctrl_v.py
+- **Evidence and contracts** — ruwac/tests/integration/local_image_native.py, ruwac/tests/integration/desktop_local_image_key.py, ruwac/tests/fixtures/delayed_png_offer.c, ruwac/tests/integration/run_native_clipboard.py, ruwac/tests/integration/native_local_ctrl_v.py, ruwac/tests/integration/local_image_hover_handoff.py, ruwac/tests/fixtures/kimi_clipboard_receiver.py
 - **Historical evidence** — v0.4.84 source predates the v0.4.85 removal in 53be3a0209c830f8ada6ec1e76cebcd9fd2b8b98. Signed Fedora v0.6.13 fails the native Ctrl+V assertion. Signed Fedora v0.6.14 passes direct and nested generated receiver coverage for Codex and Claude. Signed Fedora v0.6.17 attached the exact PNG to actual Codex 0.177.1 and Claude Code 2.1.334 drafts in headless local PTYs with an isolated native desktop clipboard, without submitting.
 - **Failure and cancellation** — Reject malformed PNGs and changed focus, ownership or destination. Preserve the active process and avoid sending Enter.
 - **Qualification** — partial-native
-- **Known limitations** — Generated agents exercise transport and draft input. Signed-in provider and physical input require separate evidence. Official Kimi Code 2.10.0 consumed the exact image through native Ctrl+V in direct and nested local test sessions using an isolated image-capable model. Explicit Kimi Controls attachment and signed-in provider acceptance remain open.
+- **Known limitations** — Generated agents exercise transport and draft input. Signed-in provider and physical input require separate evidence. Official Kimi Code 2.10.0 consumed the exact image through native Ctrl+V in direct and nested local test sessions using an isolated image-capable model. Direct and nested generated Kimi receivers consume the exact desktop PNG through the shortcut and Controls. Genuine Kimi 2.10.0 also exercised explicit Controls in direct and nested sessions with PNG-only and mixed PNG/text offers. Signed-in provider and external desktop testing remain separate.
 - **Approved decisions** — Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56. [Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D07, D08, D12.
 
 ## RW-017 Saved SSH screenshot delivery
 
-In a saved SSH terminal with a PNG-only clipboard, Ctrl+V uploads the exact PNG through the original authenticated connection and inserts one correctly quoted path into the selected pane. The Controls PNG action uses the original saved SSH upload route and can select PNG from a mixed-format clipboard. Direct and supported nested SSH workflows attach the screenshot to the selected Codex, Claude Code or image-capable Kimi draft. The explicit Controls action uses the exact selected remote target. Report attachment confirmation only when the agent consumes the screenshot.
+In a saved SSH terminal with a PNG-only clipboard, Ctrl+V delivers the exact PNG through the original authenticated connection to the selected pane. The remote path route inserts one correctly quoted path into that pane. The managed Kimi route supplies the same bytes to the provider clipboard reader and checks that the image appears in the draft. The Controls PNG action uses the exact selected remote target and can select PNG from a mixed-format clipboard. Direct and supported nested SSH workflows attach the screenshot to the selected Codex, Claude Code or image-capable Kimi draft. Report attachment confirmation only when the agent consumes the screenshot.
 
 - **Platforms** — Fedora Linux GTK, GNOME Wayland
 - **Source components** — ruwac/desktop/src/remote_paste.rs, ruwac/desktop/src/remote_paste_upload.rs, ruwac/desktop/src/launches.rs
 - **Current verification** — native-paste
-- **Required testcases** — SSH-PNG-ORIGINAL-PANE, SSH-PNG-UNICODE-SPACE-PATH, SSH-PNG-FOCUS-CHANGE, SSH-PNG-TAB-SWITCH, SSH-PNG-PANE-CLOSURE, SSH-PNG-TRANSPORT-LOSS, SSH-PNG-OFFER-REPLACEMENT, CONTROLS-PNG-SAVED-SSH
+- **Required testcases** — SSH-PNG-ORIGINAL-PANE, SSH-PNG-UNICODE-SPACE-PATH, SSH-PNG-FOCUS-CHANGE, SSH-PNG-TAB-SWITCH, SSH-PNG-PANE-CLOSURE, SSH-PNG-TRANSPORT-LOSS, SSH-PNG-OFFER-REPLACEMENT, CONTROLS-PNG-SAVED-SSH, NATIVE-KIMI-CTRL-V-ORIGINAL-SSH, NATIVE-KIMI-CONTROLS-SSH, NATIVE-KIMI-CTRL-V-SSH-TAB-CANCELLATION
 - **Related feature contracts** — Pending reconciliation
-- **Evidence and contracts** — ruwac/tests/integration/ssh_image_paste.py, ruwac/tests/integration/run_native_clipboard.py
-- **Historical evidence** — v0.4.84 source predates the v0.4.85 removal. The signed Fedora v0.6.13 desktop passes native Ctrl+Shift+V and fails the required Ctrl+V upload, forwarding the literal control byte. Signed Fedora v0.6.14 passes both over authenticated OpenSSH with the exact PNG digest and quoted Unicode and space-containing path. Signed Fedora v0.6.17 delivered the exact PNG into actual Codex and Claude Code drafts from native Ctrl+V and the Controls action over saved direct and nested authenticated SSH, with generated offline credentials and no submission.
+- **Evidence and contracts** — ruwac/tests/integration/ssh_image_paste.py, ruwac/tests/integration/run_native_clipboard.py, ruwac/tests/integration/kimi_image_attachment.py
+- **Historical evidence** — v0.4.84 source predates the v0.4.85 removal. The signed Fedora v0.6.13 desktop passes native Ctrl+Shift+V and fails the required Ctrl+V upload, forwarding the literal control byte. Signed Fedora v0.6.14 passes both over authenticated OpenSSH with the exact PNG digest and quoted Unicode and space-containing path. Signed Fedora v0.6.17 delivered the exact PNG into actual Codex and Claude Code drafts from native Ctrl+V and the Controls action over saved direct and nested authenticated SSH, with generated offline credentials and no submission. Signed Fedora v0.6.20 passed explicit Controls attachment to official Kimi Code 2.10.0. The exact merge candidate for PR #81 also verified native Ctrl+V, tab-switch cancellation and headless attachment with the official CLI, authenticated OpenSSH and an isolated image-capable model. Signed Fedora v0.6.20 uploaded the PNG from native Ctrl+V without producing a Kimi draft attachment. The installed signed Fedora v0.6.21 package pair passed the official Kimi native Ctrl+V, tab-switch cancellation and Controls cases.
 - **Failure and cancellation** — Cancel on focus, pane, endpoint, transport or clipboard changes. Send zero bytes to a decoy pane and never send Enter.
 - **Qualification** — partial-native
-- **Known limitations** — Saved SSH connections require their original protected transport. Generated loopback proof does not qualify external hosts or signed-in agents. The native saved-SSH fixture verifies exact PNG transport, pane binding and cancellation. Headless Kimi clipboard attachment still needs a qualified native route. Signed-in provider and external host qualification remain separate.
+- **Known limitations** — Saved SSH connections require their original protected transport. Automatic Kimi attachment requires a supported managed SSH view and an image-capable model. The required native suite uses generated receivers to verify exact PNG bytes, draft delivery, pane binding and cancellation. The official Kimi qualification uses an isolated model. Signed-in providers and external hosts require separate qualification.
 - **Approved decisions** — Owner Ctrl+V restoration directive, 2026-12-11. Accepted shortcuts restored through PR #56. [Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D07, D08, D12.
 
 ## RW-018 Ordinary terminal Control keys
@@ -319,3 +319,19 @@ In the gear menu, Stage clipboard PNG stores a validated desktop PNG privately, 
 - **Qualification** — partial-native
 - **Known limitations** — The native fixtures use independent generated clipboard owners and compositor events. Physical touchpad input requires its own qualification.
 - **Approved decisions** — [Owner desktop checklist](https://github.com/w3fans/RUWAC/issues/66), D10, D11.
+
+## RW-022 RDP certificate trust when copying machines
+
+Copy machine gives the new machine and its endpoints independent identities. It drops the saved endpoint certificate approvals from the copies and retains configured CA file references. The source machine and its saved approvals are preserved.
+
+- **Platforms** — Fedora Linux GTK, GNOME Wayland
+- **Source components** — ruwac/desktop/src/profiles.rs, ruwac/desktop/src/rdp_trust.rs
+- **Current verification** — native-paste
+- **Required testcases** — NATIVE-RDP-MACHINE-COPY-CLEARS-ENDPOINT-PINS, NATIVE-RDP-MACHINE-COPY-PRESERVES-CA-AND-SOURCE
+- **Related feature contracts** — RW-009
+- **Evidence and contracts** — ruwac/tests/integration/native_rdp_copy_trust.py, spec/RUWAC_API_CONTRACT.md
+- **Historical evidence** — The v0.6.21 native GTK editor copied the selected and linked endpoint certificate pins. PR #87 preserves CA files and the original profiles while clearing copied pins.
+- **Failure and cancellation** — A copied endpoint must establish trust for its own host and port. Canceling certificate review aborts that attempt. Existing trust validation stays in force.
+- **Qualification** — partial-native
+- **Known limitations** — The native editor check exercises persisted generated profiles. The existing loopback RDP tests separately verify actual TLS and certificate review.
+- **Approved decisions** — Owner-reported copied GNOME certificate behavior and RUWAC PR #87.

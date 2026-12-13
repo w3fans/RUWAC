@@ -54,7 +54,7 @@ jobs:
         run: |
           printf 'CARGO_HOME=%s/cargo\nCARGO_TARGET_DIR=%s/target\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Install Fedora test tools
-        run: dnf install -y acl git cargo rust rustfmt clippy gcc gcc-c++ pkgconf-pkg-config gtk4-devel libadwaita-devel webkitgtk6.0-devel openssl openssl-devel libssh2-devel sqlite-devel python3 python3-pyyaml python3-pillow python3-gobject-base tesseract tesseract-langpack-eng screen tmux fzf openssh-server openssh-clients shadow-utils rsync util-linux xorg-x11-server-Xvfb xorg-x11-xauth xdotool dbus-daemon mutter mesa-dri-drivers
+        run: dnf install -y acl git cargo rust rustfmt clippy gcc gcc-c++ pkgconf-pkg-config gtk4-devel libadwaita-devel webkitgtk6.0-devel openssl openssl-devel libssh2-devel sqlite-devel python3 python3-pyyaml python3-pillow python3-gobject-base tesseract tesseract-langpack-eng screen tmux fzf openssh-server openssh-clients shadow-utils rsync util-linux xorg-x11-server-Xvfb xorg-x11-xauth xdotool dbus-daemon mutter mesa-dri-drivers wl-clipboard
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
@@ -154,8 +154,8 @@ jobs:
           evidence="$RUNNER_TEMP/native-paste-evidence"
           install -d -m 700 -o generated-ssh-test -g generated-ssh-test "$evidence"
           result=0
-          # Leave time for the protected 210-second suite to emit its receipt.
-          timeout --kill-after=10s 240s runuser -u generated-ssh-test -- \
+          # Leave time for the protected 250-second suite to emit its receipt.
+          timeout --kill-after=10s 280s runuser -u generated-ssh-test -- \
             env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
             python3 -B engineering/verify.py run native-paste \
             --binary "$CARGO_TARGET_DIR/debug/ruwac" --desktop "$CARGO_TARGET_DIR/debug/ruwac-desktop" \
@@ -238,14 +238,15 @@ jobs:
           python3 -B engineering/verify.py run terminal-persistence \
             --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$evidence" || result=$?
           reports=()
-          for file in results.json pty.log recovery.log history.log \
-                      fixtures/pty/pty-cases.json fixtures/recovery/recovery-cases.json; do
+          for file in results.json pty.log recovery.log history.log local-image-hover.log \
+                      fixtures/pty/pty-cases.json fixtures/recovery/recovery-cases.json \
+                      fixtures/local-image-hover/local-image-hover-cases.json; do
             if [ -f "$evidence/$file" ]; then reports+=("$file"); fi
           done
           if [ "${#reports[@]}" -gt 0 ]; then
             tar -czf "$RUNNER_TEMP/terminal-persistence-report.tar.gz" -C "$evidence" "${reports[@]}"
           fi
-          if [ "$result" -eq 0 ] && [ "${#reports[@]}" -ne 6 ]; then
+          if [ "$result" -eq 0 ] && [ "${#reports[@]}" -ne 8 ]; then
             echo "Terminal persistence verification passed without complete evidence."
             exit 1
           fi
