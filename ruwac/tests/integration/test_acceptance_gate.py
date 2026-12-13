@@ -43,8 +43,10 @@ class PublicationGate(unittest.TestCase):
     def register_png_contract(self):
         manifest = {'LOCAL-PNG': {'observations': {'path_count': 1, 'submitted': False}}}
         policy = self.root/'engineering/policy.json'
+        specification = json.loads((ROOT/'engineering/policy.json').read_text())
+        template = specification['checks']['native-paste']['argv']
         policy.write_text(json.dumps({'checks': {'native-paste': {
-            'release_gate': 'png-attachment', 'required_cases': manifest,
+            'release_gate': 'png-attachment', 'required_cases': manifest, 'argv': template,
         }}}))
         verifier = self.root/'engineering/verify.py'
         verifier.write_bytes((ROOT/'engineering/verify.py').read_bytes())
@@ -55,10 +57,17 @@ class PublicationGate(unittest.TestCase):
         self.data['source'] = a.sources(self.root)
         return policy, verifier, manifest
 
-    def record_png_case(self, policy, verifier, manifest, rows):
+    def record_png_case(self, policy, verifier, manifest, rows, *, replacement_driver=None, wrong_log=False):
         path = self.root/'native-case-results.json'
         observations = self.root/'native-observations.json'
         environment = self.root/'native-environment.json'
+        log = self.root/'native-paste.log'
+        log.write_text('Generated native keyboard fixture\n')
+        target = self.root/'target/release'
+        template = json.loads(policy.read_text())['checks']['native-paste']['argv']
+        command = [arg.format(python=sys.executable, binary=target/'ruwac', desktop=target/'ruwac-desktop',
+                              driver=replacement_driver or target/'examples/files-fixture',
+                              evidence=self.root/'fixture/native-paste') for arg in template]
         observations.write_text(json.dumps(rows))
         environment.write_text(json.dumps(dict(operating_system='fedora', os_version='45',
             compositor='mutter fixture', gtk='4 fixture', input='generated keyboard events')))
@@ -68,7 +77,8 @@ class PublicationGate(unittest.TestCase):
                        'driver': self.data['binaries']['examples/files-fixture']},
             source_snapshot_sha256=hashlib.sha256(json.dumps(self.data['source'], sort_keys=True).encode()).hexdigest(),
             policy_sha256=a.digest(policy), verifier_sha256=a.digest(verifier),
-            checks={'native-paste': dict(state='PASS', exit=0, command=['generated', 'fixture'],
+            checks={'native-paste': dict(state='PASS', exit=0, command=command,
+                log_sha256=a.digest(self.proof if wrong_log else log),
                 cases_sha256=a.digest(observations), case_manifest_sha256=hashlib.sha256(
                     json.dumps(manifest, sort_keys=True).encode()).hexdigest())})))
         gate = next(row for row in self.data['gates'] if row['name'] == 'png-attachment')
@@ -77,6 +87,7 @@ class PublicationGate(unittest.TestCase):
             for role, file in [('result', path), ('cases', observations), ('environment', environment)]
         }}
         gate['evidence'] = [dict(path=str(self.proof), sha256=a.digest(self.proof)),
+                            dict(path=str(log), sha256=a.digest(log)),
                             *gate['case_checks']['native-paste'].values()]
         self.write()
 
@@ -101,6 +112,20 @@ class PublicationGate(unittest.TestCase):
         self.record_png_case(policy, verifier, manifest, [good])
         with self.assertRaisesRegex(ValueError, 'Required release testcases failed: LOCAL-PNG'):
             a.validate(self.root, self.receipt)
+
+    def test_native_release_binds_exact_driver_and_archived_log(self):
+        policy, verifier, manifest = self.register_png_contract()
+        good = {'id': 'LOCAL-PNG', 'status': 'PASS', 'observations': {'path_count': 1, 'submitted': False}}
+        self.record_png_case(policy, verifier, manifest, [good])
+        self.assertEqual(a.validate(self.root, self.receipt)['status'], 'PASS')
+        for substitutions, explanation in (
+            ({'replacement_driver': self.root/'unrelated-driver'}, 'command differs for native-paste'),
+            ({'wrong_log': True}, 'log differs for native-paste'),
+        ):
+            with self.subTest(substitutions=substitutions):
+                self.record_png_case(policy, verifier, manifest, [good], **substitutions)
+                with self.assertRaisesRegex(ValueError, explanation):
+                    a.validate(self.root, self.receipt)
 
     def record_terminal_persistence(self):
         specification = json.loads((ROOT/'engineering/policy.json').read_text())
