@@ -13,6 +13,7 @@ pub struct Pending {
     process: offer::Process,
     provider: offer::Process,
     agent: guard::Agent,
+    desktop_kimi: bool,
     receive: mpsc::Receiver<io::Result<(UnixStream, PathBuf)>>,
     _cancel: offer::Cancel,
 }
@@ -47,11 +48,12 @@ impl Pending {
         if managed_ssh && !native_clipboard {
             return Ok(None);
         }
-        if !native_clipboard || job["session"] != frame["session"] || job["selected"] != true {
+        if job["session"] != frame["session"] || job["selected"] != true {
             return Err(io::Error::other(
                 "PNG handoff requires the selected local agent",
             ));
         }
+        let desktop_kimi = !native_clipboard;
         let (send, receive) = mpsc::sync_channel(1);
         std::thread::spawn(move || {
             let _worker = worker;
@@ -65,6 +67,11 @@ impl Pending {
                 let reply: Value = serde_json::from_slice(&message)?;
                 if reply["version"] != 1 {
                     return Err(io::Error::other("PNG handoff version rejected"));
+                }
+                if desktop_kimi && reply["desktop_clipboard"] != true {
+                    return Err(io::Error::other(
+                        "Kimi desktop clipboard attachment was not requested",
+                    ));
                 }
                 let path = reply["path"]
                     .as_str()
@@ -83,6 +90,7 @@ impl Pending {
             process,
             provider,
             agent,
+            desktop_kimi,
             receive,
             _cancel: cancel,
         }))
@@ -155,11 +163,12 @@ impl Pending {
                 )?;
                 json!({"adapter":"claude","legacy_daemon":true})
             } else {
-                call(
-                    rpc,
-                    "pane.attachImage",
-                    json!({"pane":self.pane,"path":path,"foreground_pid":self.process.pid}),
-                )?
+                let mut request =
+                    json!({"pane":self.pane,"path":path,"foreground_pid":self.process.pid});
+                if self.desktop_kimi {
+                    request["desktop_clipboard"] = json!(true);
+                }
+                call(rpc, "pane.attachImage", request)?
             };
             let mut response = json!({"version":1,"queued":true,"submitted":false,
                                       "adapter":receipt["adapter"]});
