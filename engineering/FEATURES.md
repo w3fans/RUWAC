@@ -86,10 +86,10 @@ Mouse, scrollback and selection preserve application reporting and long-history 
 
 - **Platforms** — Linux engine, Fedora desktop
 - **Source components** — ruwac/desktop/src/view.rs, ruwac/desktop/src/terminal_history.rs
-- **Current verification** — mouse, styles, native-paste
-- **Required testcases** — NATIVE-DOUBLE-CLICK-WORD-SELECTION, NATIVE-WHEEL-DRAG-UNICODE-PRIMARY, NATIVE-KIMI-NODE-MOUSE-SELECTION
+- **Current verification** — mouse, styles, native-paste, local-image-hover
+- **Required testcases** — NATIVE-DOUBLE-CLICK-WORD-SELECTION, NATIVE-WHEEL-DRAG-UNICODE-PRIMARY, NATIVE-KIMI-NODE-MOUSE-SELECTION, LOCAL-IMAGE-HOVER-PRESERVES-OFFER, LOCAL-IMAGE-SHIFT-HOVER-PRESERVES-OFFER, LOCAL-IMAGE-DRAG-CANCELS-OFFER, LOCAL-IMAGE-WHEEL-CANCELS-OFFER
 - **Related feature contracts** — Pending reconciliation
-- **Evidence and contracts** — ruwac/tests/integration/nested_mouse.py, ruwac/tests/integration/terminal_styles_apps.py, ruwac/tests/integration/screen_copy.py, ruwac/tests/integration/native_word_selection.py, ruwac/tests/integration/native_nested_clipboard.py, ruwac/tests/integration/native_program_selection.py, ruwac/tests/integration/native_wrapped_link_copy.py, ruwac/tests/integration/selection_history.py
+- **Evidence and contracts** — ruwac/tests/integration/nested_mouse.py, ruwac/tests/integration/terminal_styles_apps.py, ruwac/tests/integration/screen_copy.py, ruwac/tests/integration/native_word_selection.py, ruwac/tests/integration/native_nested_clipboard.py, ruwac/tests/integration/native_program_selection.py, ruwac/tests/integration/native_wrapped_link_copy.py, ruwac/tests/integration/selection_history.py, ruwac/tests/integration/local_image_hover_handoff.py
 - **Historical evidence** — Signed v0.6.13 desktop retained both colors across 38 scrollback rows and reached 67 visual rows by outside-edge drag on isolated Mutter. See the acceptance status record.
 - **Failure and cancellation** — Preserve application mouse events, selection modifiers, scrollback bounds and release after a drag exits the viewport.
 - **Qualification** — fixture
@@ -246,10 +246,10 @@ In a ready local Codex or Claude Code pane, Ctrl+V with a PNG-only desktop clipb
 
 - **Platforms** — Fedora Linux GTK, GNOME Wayland
 - **Source components** — ruwac/desktop/src/image_attach.rs, ruwac/crates/ruwac-tui/src/local_image.rs
-- **Current verification** — native-paste
-- **Required testcases** — LOCAL-PNG-CODEX-DIRECT, LOCAL-PNG-CLAUDE-DIRECT, LOCAL-PNG-CODEX-NESTED, LOCAL-PNG-CLAUDE-NESTED, LOCAL-PNG-FOREGROUND-REPLACEMENT, CONTROLS-PNG-CODEX-DIRECT, CONTROLS-PNG-CLAUDE-DIRECT, CONTROLS-PNG-CODEX-NESTED, CONTROLS-PNG-CLAUDE-NESTED
+- **Current verification** — native-paste, local-image-hover
+- **Required testcases** — LOCAL-PNG-CODEX-DIRECT, LOCAL-PNG-CLAUDE-DIRECT, LOCAL-PNG-CODEX-NESTED, LOCAL-PNG-CLAUDE-NESTED, LOCAL-PNG-FOREGROUND-REPLACEMENT, CONTROLS-PNG-CODEX-DIRECT, CONTROLS-PNG-CLAUDE-DIRECT, CONTROLS-PNG-CODEX-NESTED, CONTROLS-PNG-CLAUDE-NESTED, LOCAL-IMAGE-HOVER-PRESERVES-OFFER, LOCAL-IMAGE-SHIFT-HOVER-PRESERVES-OFFER, LOCAL-IMAGE-DRAG-CANCELS-OFFER, LOCAL-IMAGE-WHEEL-CANCELS-OFFER
 - **Related feature contracts** — Pending reconciliation
-- **Evidence and contracts** — ruwac/tests/integration/local_image_native.py, ruwac/tests/integration/desktop_local_image_key.py, ruwac/tests/fixtures/delayed_png_offer.c, ruwac/tests/integration/run_native_clipboard.py, ruwac/tests/integration/native_local_ctrl_v.py
+- **Evidence and contracts** — ruwac/tests/integration/local_image_native.py, ruwac/tests/integration/desktop_local_image_key.py, ruwac/tests/fixtures/delayed_png_offer.c, ruwac/tests/integration/run_native_clipboard.py, ruwac/tests/integration/native_local_ctrl_v.py, ruwac/tests/integration/local_image_hover_handoff.py
 - **Historical evidence** — v0.4.84 source predates the v0.4.85 removal in 53be3a0209c830f8ada6ec1e76cebcd9fd2b8b98. Signed Fedora v0.6.13 fails the native Ctrl+V assertion. Signed Fedora v0.6.14 passes direct and nested generated receiver coverage for Codex and Claude. Signed Fedora v0.6.17 attached the exact PNG to actual Codex 0.177.1 and Claude Code 2.1.334 drafts in headless local PTYs with an isolated native desktop clipboard, without submitting.
 - **Failure and cancellation** — Reject malformed PNGs and changed focus, ownership or destination. Preserve the active process and avoid sending Enter.
 - **Qualification** — partial-native
