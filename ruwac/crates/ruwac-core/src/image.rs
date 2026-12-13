@@ -43,7 +43,11 @@ impl State {
     }
 
     pub(super) fn attach_image(&mut self, v: &Value) -> Result<Value> {
-        if v.as_object().is_none_or(|o| o.len() != 3) {
+        let desktop_clipboard = v.get("desktop_clipboard") == Some(&Value::Bool(true));
+        if v.as_object()
+            .is_none_or(|o| o.len() != 3 + usize::from(desktop_clipboard))
+            || v.get("desktop_clipboard").is_some() && !desktop_clipboard
+        {
             return Err(Error::new(
                 "INVALID_PARAMS",
                 "pane, path and foreground_pid required",
@@ -92,16 +96,18 @@ impl State {
                             "adapter":agent.name(),"foreground_pid":group});
         if agent == attachment::Agent::Kimi {
             let process = Process::read(agent_pid)
-                .ok()
-                .filter(|process| provider::enabled(*process))
-                .ok_or_else(|| {
-                    Error::new(
-                        "UNSUPPORTED_TARGET",
-                        "Kimi needs its managed headless clipboard helper",
-                    )
-                })?;
-            let pending = queue_provider_image(pty, p.id.clone(), process, group, file)?;
-            self.provider_images.push(pending);
+                .map_err(|_| Error::new("STALE_TARGET", "Kimi foreground changed"))?;
+            if provider::enabled(process) {
+                let pending = queue_provider_image(pty, p.id.clone(), process, group, file)?;
+                self.provider_images.push(pending);
+            } else if desktop_clipboard {
+                queue_kimi_key(pty, process, group, Arc::new(AtomicBool::new(true)))?;
+            } else {
+                return Err(Error::new(
+                    "UNSUPPORTED_TARGET",
+                    "Kimi needs its managed headless clipboard helper",
+                ));
+            }
         } else {
             pty.send(format!("\x1b[200~{path}\x1b[201~").into_bytes())
                 .map_err(|e| Error::new("BACKPRESSURE", e))?;
@@ -118,11 +124,9 @@ fn queue_provider_image(
     file: File,
 ) -> Result<PendingImage> {
     let unavailable = |e: std::io::Error| Error::new("CLIPBOARD_UNAVAILABLE", e.to_string());
-    let until = Instant::now() + LEASE;
     let worker = Worker::reserve().map_err(unavailable)?;
     let offer = Offer::for_provider(process).map_err(unavailable)?;
     let foreground = pty.foreground_guard(group).map_err(unavailable)?;
-    let at_write = pty.foreground_guard(group).map_err(unavailable)?;
     let pending = PendingImage {
         pane,
         group,
@@ -144,10 +148,18 @@ fn queue_provider_image(
             }
         })
         .map_err(unavailable)?;
+    queue_kimi_key(pty, process, group, pending.keep.clone())?;
+    Ok(pending)
+}
+
+fn queue_kimi_key(pty: &Pty, process: Process, group: i32, keep: Arc<AtomicBool>) -> Result<()> {
+    let until = Instant::now() + LEASE;
+    let at_write = pty
+        .foreground_guard(group)
+        .map_err(|e| Error::new("CLIPBOARD_UNAVAILABLE", e.to_string()))?;
     if pty.foreground_group() != Some(group) || !process.live() {
         return Err(Error::new("STALE_TARGET", "Kimi foreground changed"));
     }
-    let keep = pending.keep.clone();
     pty.send_guarded(vec![0x16], move || {
         keep.load(Ordering::Acquire)
             && Instant::now() < until
@@ -157,5 +169,5 @@ fn queue_provider_image(
                 == Some((attachment::Agent::Kimi, process.pid))
     })
     .map_err(|e| Error::new("BACKPRESSURE", e))?;
-    Ok(pending)
+    Ok(())
 }
