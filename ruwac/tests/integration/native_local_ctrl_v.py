@@ -155,7 +155,7 @@ try:
      'input_route':'mutter-controls-click', 'acknowledgment_visible':True, 'history_preserved':True}},
    ])
   before = receipt.read_bytes()
-  controls_click(command, control, 'attach-terminal-png')
+  controls_case = f'CONTROLS-PNG-{a.agent.upper()}-{a.mode.upper()}'
   def controls_path():
    added = receipt.read_bytes()[len(before):]
    if not added.endswith(b'\x1b[201~'):
@@ -163,11 +163,32 @@ try:
    assert added.startswith(b'\x1b[200~') and added.count(b'\x1b[200~') == added.count(b'\x1b[201~') == 1
    assert b'\r' not in added and b'\n' not in added
    return Path(added[6:-6].decode())
-  attached_file = eventually(controls_path, 10)
+  phase = 'activate-controls'
+  try:
+   controls_click(command, control, 'attach-terminal-png')
+   phase = 'receive-attachment'
+   attached_file = eventually(controls_path, 10)
+  except AssertionError:
+   failure = {'id': controls_case, 'status': 'FAIL', 'observations': {
+       'phase': phase, 'input_route': 'mutter-controls-click',
+       'added_foreground_bytes': len(receipt.read_bytes()) - len(before),
+       'decoy_bytes': other_file.stat().st_size,
+       'staged_png_count': len(list((root / 'stage').rglob('*.png')))}}
+   failure_path = root / 'acceptance.json'
+   failure_path.write_text(json.dumps({'status': 'FAIL', 'cases': [failure]}, indent=2) + '\n')
+   try:
+    paste_state = command('gui', 'ssh-image-paste', timeout=2)
+    failure['observations'].update(pending=paste_state['pending'], image_offer=paste_state['image_offer'],
+        delivery_status=paste_state['status'].replace(str(root), '<fixture>'))
+    failure_path.write_text(json.dumps({'status': 'FAIL', 'cases': [failure]}, indent=2) + '\n')
+   except (AssertionError, KeyError, OSError):
+    pass
+   print(json.dumps(failure), flush=True)
+   raise
   assert other_file.read_bytes() == b''
   attached_digest = hashlib.sha256(attached_file.read_bytes()).hexdigest()
   assert attached_digest == digest
-  controls_cases.append({'id': f'CONTROLS-PNG-{a.agent.upper()}-{a.mode.upper()}', 'status':'PASS',
+  controls_cases.append({'id': controls_case, 'status':'PASS',
                          'observations': {'submitted':False, 'decoy_bytes':0, 'path_count':1,
                                           'input_route':'mutter-controls-click',
                                           'source_png_sha256':digest, 'staged_png_sha256':attached_digest}})
