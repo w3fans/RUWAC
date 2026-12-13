@@ -111,6 +111,16 @@ enum UploadResult {
     KimiDraft,
 }
 
+// The Kimi receiver can report a transport failure before GDK finishes
+// reading the image. GTK also drains this channel, so a second error must
+// never wait for the first one to be consumed.
+fn report_clipboard_error(
+    tx: &std::sync::mpsc::SyncSender<Result<UploadResult, String>>,
+    error: String,
+) {
+    let _ = tx.try_send(Err(error));
+}
+
 fn try_ssh_paste(view: &Rc<View>, explicit_png: bool) -> bool {
     use std::sync::atomic::Ordering;
     let clipboard = view.area.display().clipboard();
@@ -245,13 +255,13 @@ fn try_ssh_paste(view: &Rc<View>, explicit_png: bool) -> bool {
             let image = match result {
                 Ok(v) => v,
                 Err(e) => {
-                    let _ = tx.send(Err(e));
+                    report_clipboard_error(&tx, e);
                     return;
                 }
             };
             if !valid() {
                 let _ = std::fs::remove_file(&image.path);
-                let _ = tx.send(Err("Image paste cancelled before upload".into()));
+                report_clipboard_error(&tx, "Image paste cancelled before upload".into());
                 return;
             }
             std::thread::spawn(move || {
@@ -403,6 +413,33 @@ fn try_ssh_paste(view: &Rc<View>, explicit_png: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipboard_error_never_waits_for_an_earlier_ssh_failure() {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        assert!(tx.try_send(Err("SSH target closed".into())).is_ok());
+
+        // Simulate the GTK callback without risking a hung test on regression.
+        let (returned, completion) = std::sync::mpsc::channel();
+        let callback = std::thread::spawn(move || {
+            report_clipboard_error(&tx, "Clipboard changed".into());
+            let _ = returned.send(());
+        });
+        let result = completion.recv_timeout(Duration::from_secs(2));
+        let first = rx.try_recv();
+        drop(rx);
+        callback.join().unwrap();
+        assert!(result.is_ok(), "Clipboard callback blocked the UI thread");
+        assert!(matches!(first, Ok(Err(message)) if message == "SSH target closed"));
+    }
+
+    #[test]
+    fn clipboard_error_reaches_the_ui_when_it_arrives_first() {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        report_clipboard_error(&tx, "Clipboard changed".into());
+        assert!(matches!(rx.try_recv(), Ok(Err(message)) if message == "Clipboard changed"));
+    }
+
     #[test]
     fn endpoint_binding_ignores_recency_but_rejects_retargeting_or_credentials() {
         let p:Profile=serde_json::from_value(serde_json::json!({"id":"endpoint_generated","machine_id":"machine_generated","name":"Generated","group":"","protocol":"SSH","server":"127.0.0.1:22222","username":"","secret_reference":"generated","favorite":false,"last_used":0,"tags":[]})).unwrap();
