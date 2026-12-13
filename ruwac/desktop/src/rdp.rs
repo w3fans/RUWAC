@@ -621,19 +621,35 @@ impl Connection {
         fixture_secret: Option<String>,
         frame_wake: Option<Arc<FrameWake>>,
     ) -> Self {
+        Self::start_with_spawner(p, fixture_secret, frame_wake, |run| {
+            std::thread::Builder::new()
+                .name("ruwac-rdp".into())
+                .spawn(run)
+                .map(drop)
+        })
+    }
+
+    fn start_with_spawner(
+        p: Profile,
+        fixture_secret: Option<String>,
+        frame_wake: Option<Arc<FrameWake>>,
+        spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<()>,
+    ) -> Self {
         let (tx, rx) = tokio::sync::mpsc::channel(128);
         let stop = Arc::new(AtomicBool::new(false));
         let recovery = Arc::new(AtomicBool::new(true));
         let finished = Arc::new(AtomicBool::new(false));
-        let done = finished.clone();
+        // Own the guard before spawning so a rejected start also releases
+        // the reconnect barrier when the unstarted closure is dropped.
+        let completion = WorkerFinished(finished.clone());
         let state = Arc::new(Mutex::new(State {
             phase: "connecting".into(),
             frame_wake,
             ..State::default()
         }));
         let (halt, st, retry) = (stop.clone(), state.clone(), recovery.clone());
-        std::thread::spawn(move || {
-            let _done = WorkerFinished(done);
+        let worker = move || {
+            let _done = completion;
             let result = (|| -> Result<(), String> {
                 let password = if let Some(secret) = fixture_secret {
                     secret
@@ -667,7 +683,14 @@ impl Connection {
                     .or_else(|| state.protocol_error.clone())
                     .unwrap_or_else(|| "RDP disconnected".into()),
             );
-        });
+        };
+        if spawn(Box::new(worker)).is_err() {
+            let failure = "Unable to start the RDP connection worker".to_owned();
+            let mut state = state.lock().unwrap();
+            state.phase = "error".into();
+            state.protocol_error = Some(failure.clone());
+            state.status = Some(failure);
+        }
         Self {
             id: ruwac_protocol::id("rdp-transport"),
             tx,
@@ -5744,6 +5767,32 @@ impl RdpView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unavailable_rdp_worker_reports_failure_and_releases_reconnect() {
+        let profile = Profile {
+            host: "127.0.0.1".into(),
+            port: 3389,
+            user: "generated".into(),
+            reference: String::new(),
+            ca: None,
+            reconnect: true,
+            desktop_size: (800, 600),
+            graphics: false,
+            clipboard: false,
+            handover: None,
+        };
+        let connection = Connection::start_with_spawner(profile, None, None, |_| {
+            Err(std::io::ErrorKind::WouldBlock.into())
+        });
+        assert!(connection.finished.load(Ordering::Acquire));
+        assert!(connection.tx.is_closed());
+        let mut state = connection.state.lock().unwrap();
+        assert_eq!(state.phase, "error");
+        let message = "Unable to start the RDP connection worker";
+        assert_eq!(state.status.take().as_deref(), Some(message));
+        assert_eq!(state.protocol_error.as_deref(), Some(message));
+    }
+
     #[test]
     fn explicit_retry_survives_a_later_handover_but_needs_a_verified_live_greeter() {
         let mut a = AutoGdm::default();
