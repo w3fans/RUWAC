@@ -115,10 +115,13 @@ def validate_named_cases(root, expected_source, binaries, gates):
         observations = read(reports['cases']['path'], 1024 * 1024)
         manifest = check['required_cases']
         manifest_hash = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+        elapsed = execution.get('seconds')
         if (execution.get('case_manifest_sha256') != manifest_hash or
             execution.get('cases_sha256') != hashlib.sha256(observations).hexdigest() or
             execution.get('state') != 'PASS' or type(execution.get('exit')) is not int or
-            execution['exit'] != 0):
+            execution['exit'] != 0 or 'error' not in execution or execution['error'] is not None or
+            execution.get('case_error') is not None or type(elapsed) not in (int, float) or
+            not (0 < elapsed <= check['seconds'])):
             raise ValueError(f'Release testcase execution differs for {name}')
         decoded = json.loads(observations, object_pairs_hook=verifier['unique_json_object'])
         cases = verifier['check_case_results'](manifest, decoded)
