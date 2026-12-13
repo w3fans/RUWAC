@@ -8,6 +8,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  statuses: write
 concurrency:
   group: engineering-policy-${{ github.event.workflow_run.id || github.ref }}
   cancel-in-progress: true
@@ -43,6 +44,8 @@ jobs:
           run = event["workflow_run"]
           origin = run["head_repository"]
           assert run["event"] == "pull_request" and run["path"] == ".github/workflows/quality.yml"
+          if run["conclusion"] != "success":
+              raise SystemExit("The exact source checks did not pass")
           assert re.fullmatch(r"[a-f0-9]{40}", run["head_sha"])
           parameters = [
               "state=open", "base=main", f"head={origin['owner']['login']}:{run['head_branch']}",
@@ -73,7 +76,32 @@ jobs:
               echo 'Merge candidate parents differ from the selected PR.' >&2
               exit 1
             fi
-            python3 engineering/verify.py check --base "$BASE" --candidate "$candidate" --report "$report"
+            candidate_tree=$(git rev-parse "$candidate^{tree}")
+            if ! git merge-base --is-ancestor "$BASE" "$PR_HEAD" ||
+                [[ "$(git rev-parse "$PR_HEAD^{tree}")" != "$candidate_tree" ]]; then
+              echo 'Update the branch to the reviewed base before reporting its policy status.' >&2
+              exit 1
+            fi
+            if python3 engineering/verify.py check --base "$BASE" --candidate "$candidate" --report "$report"; then
+              state=success
+            else
+              state=failure
+            fi
+            current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" \
+              --jq 'select(.state == "open" and .base.ref == "main") | [.base.sha, .head.sha, .merge_commit_sha] | join(" ")')
+            if [[ "$current" != "$BASE $PR_HEAD $candidate" ]] ||
+                [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$BASE" ]]; then
+              echo 'The open PR or main changed during verification.' >&2
+              exit 1
+            fi
+            # The existing quality and privacy checks are recorded on the PR head.
+            # Only publish there when its tree is the exact reviewed merge tree.
+            gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$PR_HEAD" \
+              -f context=ruwac/trusted-engineering-policy -f state="$state" \
+              -f description="Reviewed tree ${candidate_tree:0:12} on base ${BASE:0:12}" \
+              -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+              --jq '{context, state}'
+            test "$state" = success
           fi
       - name: Upload policy result
         if: ${{ always() }}
