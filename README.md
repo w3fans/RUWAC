@@ -712,6 +712,14 @@ Remmina's TLS-error bypass is not imported. On a self-signed RDP server, use
 Login needs the RDP service account and the separate GNOME desktop account;
 configure both before enabling automatic sign-in.
 
+Since v0.6.23, **Copy machine…** clears saved RDP endpoint fingerprints from
+the copy and keeps configured CA file references. If an older copy reports
+**Saved RDP certificate belongs to another endpoint; review trust again**, open
+**Machines → Edit** for the copied endpoint and expand **Advanced connection
+settings**. Clear the inherited fingerprint in **RDP CA file or approved
+certificate fingerprint**. Choose **Save & Connect**, then verify the new
+endpoint's certificate in **Review certificate** before approving it.
+
 Terminal selection joins soft screen wraps and retains actual line breaks. It
 also removes row padding after shell continuation backslashes. Current daemons supply wrap metadata directly. Compatible older daemons supply it
 through a read-only history check that must match the displayed cells. Live engines
