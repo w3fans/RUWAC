@@ -1,5 +1,5 @@
-RUWAC v0.6.22
+RUWAC v0.6.23
 
-- You can select and scroll through Claude Code classic output even when its prompt contains a nonbreaking space. The correction also preserves that character in live terminal history.
-- Verified on genuine Claude Code 2.1.334 running with a generated model in direct and nested terminals under Wayland.
-- Release checks now verify that PRIMARY and CLIPBOARD survive a cleared highlight and that middle-click paste reaches the selected nested SSH terminal.
+- Copy machine now omits saved endpoint certificate fingerprints from copied RDP connections, including GNOME Remote Login and Desktop Sharing. Configured CA files and the original profiles are preserved.
+- For a copy created before this fix, open its Advanced connection settings, clear the old saved fingerprint and verify the certificate for the destination when reconnecting.
+- The Controls attachment action works with an image-capable local Kimi Code draft in direct or nested RUWAC, including a clipboard offer with both text and an image. The screenshot is attached without submitting the draft.

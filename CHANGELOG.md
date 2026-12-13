@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.6.23 — 2026-12-13 — Stable source release
+
+- Require fresh endpoint certificate approval when copying a machine with saved RDP fingerprints.
+- Attach screenshots from Controls to local Kimi Code drafts in direct and nested terminals.
+
 ## v0.6.22 — 2026-12-12 — Stable source release
 
 - Fix terminal drag selection when an application leaves a nonbreaking space at the end of a line.
