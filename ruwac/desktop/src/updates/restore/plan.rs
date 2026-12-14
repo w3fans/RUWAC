@@ -431,6 +431,7 @@ mod tests {
             pair(
                 Layout::Web {
                     endpoint: Some("generated".into()),
+                    view_id: ruwac_protocol::id("view"),
                 },
                 leaf("second"),
             ),
