@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.6.26 — 2026-12-14 — Stable source release
+
+- Restore saved terminal workspaces by default and offer live sessions from older engines after an update.
+- Add a confirmed move to fresh local shells that saves the new layout before closing the listed old programs.
+- Remove finished GUI terminal sessions after an explicit exit, including the last ordinary shell and sessions with multiple ended windows.
+
 ## v0.6.25 — 2026-12-13 — Stable source release
 
 - Keep other tabs and sessions open when a new RDP connection worker cannot start.
