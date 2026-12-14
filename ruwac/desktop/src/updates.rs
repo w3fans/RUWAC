@@ -1,5 +1,6 @@
 //! GitHub checks, opt-in unattended updates and reversible source installation off the GTK thread.
 mod restart;
+pub(crate) mod restore;
 use adw::prelude::*;
 use gtk::glib;
 use serde_json::Value;

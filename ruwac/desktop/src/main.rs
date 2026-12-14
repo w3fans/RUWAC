@@ -289,7 +289,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         sessions.push(session.clone());
     }
     let available = rpc.call("session.list", json!({}))?;
-    let saved = workspace::load(&socket);
+    let explicit_attachment = !sessions.is_empty();
+    let ordinary_window = !explicit_attachment && window_id.is_empty() && !new_instance;
+    // Explicit window and session requests keep their own routing and layout.
+    let restore = !ordinary_window || sidebar_shell::Shell::prefs().restore_workspace;
+    let saved = if restore {
+        workspace::load(&socket)
+    } else {
+        Ok(workspace::Workspace::default())
+    };
+    let offer_previous = ordinary_window
+        && restore
+        && !new_window_request
+        && saved
+            .as_ref()
+            .is_ok_and(|w| w.sessions.is_empty() && w.tabs.is_empty());
     let workspace_warning = saved
         .as_ref()
         .err()
@@ -528,6 +542,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
   tools.append(&attach_button);
   for session in &sessions {
       let view = sessions::append(&tabs,&all,&socket,&broker,session,session_names.get(session).map(String::as_str).unwrap_or("Terminal"));
+      view.explicit_attachment.set(explicit_attachment);
       if let Some((_, window, pane, pid)) = initial_agent.as_ref().filter(|agent| &agent.0 == session) {
           view.focus_launch_pane(window, pane, *pid);
       }
@@ -712,7 +727,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
   detached_windows.set_recorder(recorder.clone());
   workspace::watch(&window,recorder.clone());
   let workspace_lifecycle=workspace_store::folder(&socket).ok().map(|folder|Rc::new(workspace_control::Control{tabs:tabs.clone(),memory:focus_memory.clone(),permission:control_policy.clone(),gate:control_gate.clone(),record:recorder.clone(),create:create_saved_view.clone(),known_sessions:known_sessions.clone(),socket:socket.clone(),folder,state:RefCell::new(Default::default()),workers:std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),window:{let dw=detached_windows.clone();Rc::new(move||dw.open_window(false))},windows:{let dw=detached_windows.clone();Rc::new(move||dw.tabs().into_iter().map(|(t,_)|t).collect())}}));
-  if let Some(control)=workspace_lifecycle.as_ref(){chrome.actions.append(&workspace_picker::button(&window,control.clone()));}
+  if let Some(control)=workspace_lifecycle.as_ref(){
+      chrome.actions.append(&workspace_picker::button(&window,control.clone()));
+      updates::restore::install(&window,&choices,control,offer_previous);
+  }
   chrome::walk(chrome.actions.upcast_ref(),&|w|{if let Some(b)=w.downcast_ref::<gtk::Button>(){let label=b.label().unwrap_or_default();let item=match label.as_str(){"New RDP tab"=>Some(("video-display-symbolic","New RDP")),"New terminal"=>Some(("utilities-terminal-symbolic","New term")),"Sessions…"=>Some(("view-list-symbolic","Sessions")),"Jobs…"=>Some(("checkbox-checked-symbolic","Jobs")),"Machines"=>Some(("computer-symbolic","Machines")),"Workspaces…"=>Some(("view-grid-symbolic","Workspaces")),_=>None};if let Some((icon,name))=item{let tip=b.tooltip_text().map(|s|s.to_string()).unwrap_or(label.to_string());chrome::action(b,icon,name,&tip);}}});
   let (exit_tabs,exit_views,exit_close,exit_window)=(tabs.clone(),all.clone(),close_view.clone(),window.downgrade());
   glib::timeout_add_local(Duration::from_millis(50),move||{
