@@ -48,6 +48,26 @@ Updates preserve terminal processes and saved configuration. Reopen the GUI to
 load updated code; RDP connections reconnect after reopening. Already running
 programs and daemons keep the code and environment they started with.
 
+**Preferences → Restore previous workspace on startup** is on by default.
+Closing the desktop saves the tab layout and leaves terminal processes running.
+Opening it again reconnects to those sessions. Turn this off to start with a
+fresh workspace. You can still attach to existing terminals through **Sessions**.
+
+When the updated engine has no saved layout, startup offers detached workspaces
+on older engines. You can also use **Preferences → Restore from older engine…**
+in the updated desktop. Close the older desktop and detach its clients first.
+
+* **Reopen live** opens the old workspace in a separate window. Programs,
+  connections and process IDs stay on their original engine.
+* **Move to fresh shells…** lists the sessions for review. After confirmation,
+  RUWAC starts one new local shell per eligible session, restores terminal tab
+  titles and splits alongside your current tabs, and saves the new layout.
+  It then closes the listed old panes and retires the older engine if empty.
+  Save your work first. This ends old jobs and SSH connections. Shell state,
+  working directories and scrollback do not transfer. Commands are never replayed.
+  Sessions outside the saved layout and sessions containing ended or restored
+  panes stay on their original engine.
+
 To check which engine your terminals actually use, run `ruwac engine status`.
 It reports both the installed CLI and the running engine without starting or
 restarting anything. The GUI terminal footer also identifies a preserved older
@@ -60,8 +80,7 @@ information on an authenticated SSH endpoint. Use `--json` for automation.
 
 After updating, open **Updates → Open updated engine**, or run `ruwac engine gui`. This opens a separate
 GUI window with its own socket, workspace and durable terminal history. Your
-original window and terminals keep running. Sessions are not migrated between
-engines. For terminal-only use, `ruwac engine new` returns argument arrays for
+original window and terminals keep running. Programs stay on the engine that owns them. For terminal-only use, `ruwac engine new` returns argument arrays for
 launching a new session or GUI; retain the included `RUWAC_STATE_FILE` setting
 when reconnecting so engine restarts recover the same history. For the normal
 per-user route, `ruwac engine activate` starts the installed engine from an
@@ -446,7 +465,9 @@ The per-user installer adds a RUWAC desktop launcher and commands in the standar
 
 Tab widths stay steady during title/status updates, hovering and switching. Short names use shorter tabs when the tab set changes; long titles ellipsize within the existing width. Inactive tabs have borders and visible close buttons. **Compact tabs** reduces padding while keeping text and status icons readable; **Two tab rows** is also available in Preferences. Hold **Alt** to show the first ten shortcuts (**1–9**, then **0**); Map keys mode continues to send them to the application.
 
-When the last local shell ends, its tab keeps the output and offers **Recreate**, **New terminal**, and **New & close**. Recreate starts a fresh local shell or uses the saved remote launch. New terminal keeps the ended tab; New & close creates a local terminal before closing it. If creation fails, the old tab remains open.
+Type `exit` and press Enter in a GUI terminal to remove the finished session. If another window in that session is still running, RUWAC switches to it. Exiting the last ordinary local shell closes the empty window. A clean SSH logout after an explicit `exit` also closes its tab. Closing a tab with its close button simply detaches it.
+
+A dropped SSH connection, restored history or the final tab of an explicit `--session` attachment keeps recovery controls. **Recreate** starts a fresh local shell or uses the saved remote launch. **New terminal** keeps the ended tab. **New & close** creates a local terminal before closing it. If creation fails, the old tab remains open.
 
 The full headless suite and three genuine SSH remote-PTY detach/reattach cycles also pass on an authorized Fedora host. This does not establish external RDP login or physical-desktop acceptance. See [all remaining product gates](spec/RUWAC_PRODUCT_COMPLETION.md).
 

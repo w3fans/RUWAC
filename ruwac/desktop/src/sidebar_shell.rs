@@ -48,11 +48,19 @@ pub struct Settings {
     pub compact_tabs: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub primary_receive: bool,
+    #[serde(default = "restore_default", skip_serializing_if = "is_enabled")]
+    pub restore_workspace: bool,
 
     pinned: bool,
     width: u16,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     collapsed_groups: std::collections::BTreeSet<String>,
+}
+fn restore_default() -> bool {
+    true
+}
+fn is_enabled(enabled: &bool) -> bool {
+    *enabled
 }
 fn default_terminal_shortcuts() -> String {
     "desktop".into()
@@ -121,6 +129,7 @@ impl Default for Settings {
             two_tab_rows: false,
             compact_tabs: false,
             primary_receive: false,
+            restore_workspace: restore_default(),
             pinned: false,
             width: 260,
             collapsed_groups: Default::default(),
@@ -382,6 +391,22 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn workspace_restore_defaults_on_and_opt_out_round_trips() {
+        let mut old: Settings =
+            serde_json::from_str(r#"{"schema":3,"pinned":true,"width":320}"#).unwrap();
+        assert!(Settings::default().restore_workspace && old.restore_workspace);
+        assert!(
+            serde_json::to_value(&old)
+                .unwrap()
+                .get("restore_workspace")
+                .is_none()
+        );
+        old.restore_workspace = false;
+        let restored: Settings =
+            serde_json::from_value(serde_json::to_value(old).unwrap()).unwrap();
+        assert!(!restored.restore_workspace && restored.pinned && restored.width == 320);
+    }
     #[test]
     fn tab_preferences_preserve_old_settings_and_omit_unused_keys() {
         let old: Settings = serde_json::from_str(r#"{"schema":3,"pinned":true,"width":320,"term_size_pt":14,"collapsed_groups":["Generated/Group"]}"#).unwrap();
