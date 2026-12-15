@@ -232,6 +232,17 @@ pub(crate) fn launch_argv(
             "Invalid agent command; keep credentials in the remote agent's own login store".into(),
         );
     }
+    // Older hosts and custom commands retain the original launch. Probe only
+    // inside the dedicated voice session, after its private settings exist.
+    let adapted;
+    let command = if voice_id.is_some() && agent == 0 && command == default && binary == "ruwac" {
+        adapted = format!(
+            "if ruwac codex-voice --check >/dev/null 2>&1; then ruwac codex-voice; else {default}; fi"
+        );
+        adapted.as_str()
+    } else {
+        command
+    };
     let installed;
     let command = if profile.preferences.agent_install_missing {
         installed = format!(
@@ -590,6 +601,24 @@ mod tests {
         let mut missing = profile.clone();
         missing.preferences.identity_file.clear();
         assert!(argv(&missing, 4, "ruwac", "").is_err());
+    }
+
+    #[test]
+    fn only_dedicated_default_codex_launches_probe_for_native_audio() {
+        let mut profile: profiles::Profile = serde_json::from_value(json!({"id":"endpoint_demo","machine_id":"machine_demo","name":"Demo","group":"Test","protocol":"SSH","server":"127.0.0.1:2222","username":"generated-user","secret_reference":"GENERATED-SECRET-REF","favorite":false,"last_used":0,"tags":[]})).unwrap();
+        let launch = |profile: &profiles::Profile, agent, voice| {
+            launch_argv(profile, agent, "ruwac", "", voice)
+                .unwrap()
+                .pop()
+                .unwrap()
+                .contains("codex-voice --check")
+        };
+        let voice = Some("voice_0123456789abcdef0123456789abcdef");
+        assert!(!launch(&profile, 0, None));
+        assert!(!launch(&profile, 1, voice));
+        assert!(launch(&profile, 0, voice));
+        profile.preferences.codex_command = "codex --model generated".into();
+        assert!(!launch(&profile, 0, voice));
     }
 
     #[test]

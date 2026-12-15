@@ -490,7 +490,7 @@ fn gui_entry() -> io::Result<PathBuf> {
     Ok(entry)
 }
 
-fn update_command(program: &str, package_tool: bool) -> std::process::Command {
+fn helper_command(program: &str, package_tool: bool) -> std::process::Command {
     let mut command = std::process::Command::new(program);
     if package_tool {
         // The system updater receives no caller-selected search path or configuration.
@@ -533,6 +533,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or("Private clipboard helper path cannot be exported")?;
         println!("{path}");
         return Ok(());
+    }
+    if a.first().is_some_and(|s| s == "codex-voice") {
+        use std::os::unix::process::CommandExt;
+        // Reuse the same graph setup and cleanup as the desktop. Load the
+        // helper as a module so its desktop-only main does not run here.
+        const ADAPTER: &str = concat!(
+            "__name__ = 'ruwac_voice'\n",
+            include_str!("../../../../scripts/voice-audio.py"),
+            "\n",
+            include_str!("../../../gui/codex_voice.py")
+        );
+        return Err(helper_command("python3", false)
+            .args(["-I", "-c", ADAPTER])
+            .args(&a[1..])
+            .exec()
+            .into());
     }
     flags::normalize(&mut a);
     let mut socket = PathBuf::from(std::env::var("RUWAC_SOCKET").unwrap_or_else(|_| {
@@ -606,7 +622,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if !engine::package_update_supported() {
                 return Err(ruwac_protocol::DISTRIBUTION_UPDATE_HINT.into());
             }
-            let output = update_command(engine::PACKAGE_UPDATE, true)
+            let output = helper_command(engine::PACKAGE_UPDATE, true)
                 .arg("--check")
                 .output()?;
             engine::update_check_result(output)?
@@ -689,7 +705,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             "python3"
         };
-        let mut update = update_command(program, apply);
+        let mut update = helper_command(program, apply);
         if apply {
             if program == "/usr/bin/pkexec" {
                 update.arg("--disable-internal-agent");
@@ -1488,6 +1504,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", call(&request(&a[0], json!({})))?);
         }
         Some("--help" | "help") | None => {
+            println!(
+                "ruwac codex-voice   Resume Codex inside a voice-enabled RUWAC SSH agent session"
+            );
             println!(
                 "Global short options: {}\nCommand short options: {}\nGUI short options: {}\nUse ruwac update -h for update short options (including -i install). Values after short options are literal; combined short options are not supported.",
                 flags::help(flags::GLOBAL),
