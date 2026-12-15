@@ -458,6 +458,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
       target
     })
   };
+  let dictate = gtk::Button::with_label("Dictate…");
+  menu_body.append(&dictate);
+  let (target, menu) = (control_target.clone(), preferences.clone());
+  dictate.connect_clicked(move |_| {
+    menu.popdown();
+    if let Some(view) = target() {
+      voice::dictation::open(&view);
+    }
+  });
   let clear = gtk::Button::with_label("Clear message");
   clear.set_widget_name("clear-terminal-message");
   tools.append(&clear);

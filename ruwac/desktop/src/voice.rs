@@ -9,6 +9,14 @@ use std::{
     time::Duration,
 };
 
+pub(crate) mod dictation;
+
+fn audio_helper(script: &'static str) -> Command {
+    let mut helper = Command::new("python3");
+    helper.arg("-I").arg("-c").arg(script);
+    helper
+}
+
 enum Event {
     StartFailed,
     Ready,
@@ -94,11 +102,8 @@ impl Sharing {
         // Create the consent pipe before dispatch. Dropping its writer revokes
         // sharing even if the worker has not started the helper yet.
         let (input, consent) = io::pipe()?;
-        let mut helper = Command::new("python3");
+        let mut helper = audio_helper(include_str!("../../../scripts/voice-audio.py"));
         helper
-            .arg("-I")
-            .arg("-c")
-            .arg(include_str!("../../../scripts/voice-audio.py"))
             .args([
                 voice_id,
                 std::env::current_exe()?.to_str().ok_or_else(|| {
