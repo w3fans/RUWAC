@@ -1,5 +1,5 @@
-RUWAC v0.6.26
+RUWAC v0.6.27
 
-- Preferences now includes Restore previous workspace on startup. Close the desktop to keep your programs running and reopen it to return to your tabs.
-- After an update, choose Reopen live to keep the original processes. Move to fresh shells ends the listed programs after confirmation and opens one new local shell per session. Save your work first because shell state, SSH connections and terminal history do not transfer.
-- Type exit to remove a finished terminal session from the workspace. A live window in the same session stays available. Dropped SSH connections and explicitly attached final sessions retain recovery controls.
+- Choose Open remote agent, select Codex and enable audio controls in a separate RUWAC session. Click Share microphone and speakers before using /voice or F8 in Codex. The microphone stays on between turns until you stop sharing or leave the pane.
+- An updated SSH host with PipeWire and pipewire-alsa can use the private Codex route. Older desktops with audio controls can enter ruwac codex-voice in the Command field. Ordinary terminals and custom commands keep their previous behavior.
+- Main menu → Dictate lets you review up to 60 seconds of locally transcribed speech before pasting one line without Enter. Install whisper-cli and the multilingual base model separately as described in the README.

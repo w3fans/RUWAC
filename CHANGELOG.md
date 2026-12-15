@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.6.27 — 2026-12-15 — Stable source release
+
+- Route native Codex voice through a private PipeWire connection when sharing audio with an SSH agent.
+- Add optional local dictation from a microphone or WAV file with an editable draft and explicit paste.
+- Find Fedora ALSA plugins for new local terminals while preserving explicit plugin paths.
+
 ## v0.6.26 — 2026-12-14 — Stable source release
 
 - Restore saved terminal workspaces by default and offer live sessions from older engines after an update.
