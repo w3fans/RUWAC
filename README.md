@@ -361,6 +361,29 @@ again; late clipboard replies are ignored until then.
 
 “Machines” toggles the sidebar; Alt+M searches names, full groups, endpoints and tags. Favorites and recent-use filters are available. All matching profiles appear in one scrollable list; group headings collapse or expand their machines. Choose a Remmina file explicitly to preview approved nonsecret metadata, then import it. The keyring checkbox copies available saved service passwords into RUWAC's Secret Service entries; existing RUWAC passwords are retained. Certificates and private key files are excluded. To update an existing endpoint's metadata, preview the file, explicitly select its endpoint identity, and use Review merge into selected endpoint. Review the field changes before Apply; local IDs, credential references, trust/key paths and preferences are preserved. Active endpoints and changes made after review require closing tabs or reviewing again. Cancel leaves metadata unchanged; Undo restores the previous private library. RDP entries open native tabs; SSH entries create daemon-owned SSH terminals. Native profile editing and Set/replace/forget credential controls are implemented.
 
+## Dictate into a terminal
+
+Choose a terminal, open **Main menu → Dictate…** and select **Start recording**.
+Choose **Stop and transcribe**, edit the draft and select **Paste into terminal**.
+RUWAC pastes one line without sending Enter. This also works inside existing
+SSH or agent terminals. The pasted text goes to the foreground program and
+can appear in its history. Audio stays on the desktop running RUWAC.
+
+Recording uses the desktop's default microphone through `pactl` and `parec`.
+Select the input in Sound settings first. If you connect over RDP, enable
+microphone redirection in the connecting client and reconnect if supported.
+**Open WAV…** accepts a local 16-bit PCM recording (mono or stereo, 8–48 kHz).
+Both paths accept up to 60 seconds. Losing dialog focus during capture cancels
+the recording. Closing the dialog discards the draft.
+
+For offline recognition, install [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.3)
+and place `whisper-cli` in your PATH or `~/.local/share/RUWAC/dictation/`.
+Place the multilingual [ggml-base.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin)
+model in that directory. The tested model's SHA-256 is
+`60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe`.
+These optional files are installed separately. RUWAC does not download them
+or contact a transcription service. Native agent voice controls remain separate.
+
 ## Pasting screenshots and clipboard text
 
 Press **Ctrl+V** to attach a screenshot to a ready Codex, Claude Code, or Kimi
