@@ -361,6 +361,29 @@ again; late clipboard replies are ignored until then.
 
 “Machines” toggles the sidebar; Alt+M searches names, full groups, endpoints and tags. Favorites and recent-use filters are available. All matching profiles appear in one scrollable list; group headings collapse or expand their machines. Choose a Remmina file explicitly to preview approved nonsecret metadata, then import it. The keyring checkbox copies available saved service passwords into RUWAC's Secret Service entries; existing RUWAC passwords are retained. Certificates and private key files are excluded. To update an existing endpoint's metadata, preview the file, explicitly select its endpoint identity, and use Review merge into selected endpoint. Review the field changes before Apply; local IDs, credential references, trust/key paths and preferences are preserved. Active endpoints and changes made after review require closing tabs or reviewing again. Cancel leaves metadata unchanged; Undo restores the previous private library. RDP entries open native tabs; SSH entries create daemon-owned SSH terminals. Native profile editing and Set/replace/forget credential controls are implemented.
 
+## Use Codex voice over SSH
+
+1. On the computer with the microphone, select your microphone and speakers in Sound settings.
+2. In RUWAC, choose **Open remote agent…**, the SSH machine, **Codex** and the **RUWAC** backend.
+   Keep the default command and check **Enable audio controls in a separate agent session**.
+3. Choose a conversation. Click **Share microphone and speakers** and wait for confirmation.
+   Give the remote audio devices a moment to connect, then press **F8** or enter `/voice`
+   in a Codex session with voice access. Codex handles the conversation and sends voice
+   data to its service. Use `/voice stop` and stop sharing when done.
+4. Sharing stays on between turns. Leaving the pane stops it. To resume, share again
+   before restarting voice. An ordinary SSH terminal cannot gain the private audio
+   connection retroactively.
+
+On supported Linux hosts the launcher uses `ruwac codex-voice` to resume Codex with
+a private PipeWire connection. An older desktop with audio controls can use that
+command directly in **Command** against an updated host. Custom commands and older
+hosts retain their original launch. The adapter needs Python 3, Codex, PipeWire
+with its ALSA plugin, WirePlumber, `dbus-run-session`, `pacat` and `pactl` on the SSH
+host. On Fedora install `pipewire-alsa` alongside the [audio prerequisites](spec/RUWAC_REMOTE_VOICE.md#optional-fedora-setup).
+The remote computer needs no physical sound hardware. The test used the Codex
+0.177.4 voice helper, generated audio, OpenSSH and a local WebRTC peer. Account
+access and physical microphone quality depend on your setup.
+
 ## Dictate into a terminal
 
 Choose a terminal, open **Main menu → Dictate…** and select **Start recording**.
