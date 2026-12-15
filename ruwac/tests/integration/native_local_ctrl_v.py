@@ -8,7 +8,8 @@ from spike import Client,eventually
 from native_controls_actions import click_widget, controls_click
 from PIL import Image
 from gi.repository import Gio,GLib
-p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--gui',required=True);p.add_argument('--engine',required=True);p.add_argument('--evidence',type=Path,required=True);p.add_argument('--mode',choices=['direct','nested'],default='nested');p.add_argument('--configured-paste',action='store_true');p.add_argument('--agent',choices=['codex','claude'],default='codex');p.add_argument('--replace-foreground',action='store_true');p.add_argument('--controls-attach',action='store_true');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--binary',required=True);p.add_argument('--gui',required=True);p.add_argument('--engine',required=True);p.add_argument('--evidence',type=Path,required=True);p.add_argument('--mode',choices=['direct','nested'],default='nested');p.add_argument('--configured-paste',action='store_true');p.add_argument('--agent',choices=['codex','claude','kimi'],default='codex');p.add_argument('--replace-foreground',action='store_true');p.add_argument('--controls-attach',action='store_true');a=p.parse_args()
+assert a.agent != 'kimi' or a.controls_attach and not a.configured_paste
 assert not a.replace_foreground or (a.mode=='direct' and a.agent=='codex' and not a.configured_paste)
 assert os.environ.get('WAYLAND_DISPLAY')=='ruwac-test' and os.environ.get('RUWAC_TEST_MUTTER_INPUT')=='1'
 root=Path(tempfile.mkdtemp(prefix='lni-',dir=Path(os.environ["XDG_RUNTIME_DIR"])));root.chmod(0o700)
@@ -18,8 +19,9 @@ env.pop('RUWAC_SHORTCUTS',None)
 if a.configured_paste:
  env['RUWAC_SHORTCUTS']=json.dumps({'paste':'<Control><Shift>Insert'})
 headless={k:v for k,v in env.items()if k not in ['DISPLAY','WAYLAND_DISPLAY','XAUTHORITY']}
-agent=root/a.agent;READY='GPT-' if a.agent=='codex' else 'shift+tab to cycle';shutil.copy2(sys.executable,agent);agent.chmod(0o700)
-footer={'codex':"b'\\x1b[?2004hGPT-6.1-Sol\\r\\n> Ask Codex\\r\\n'",'claude':"'\\x1b[?2004h\\u276f \\r\\n  \\u23f5\\u23f5 auto mode on (shift+tab to cycle)\\r\\n'.encode()"}[a.agent]
+agent=root/a.agent;shutil.copy2(sys.executable,agent);agent.chmod(0o700)
+READY={'codex':'GPT-','claude':'shift+tab to cycle','kimi':'context: 0%'}[a.agent]
+footer={'codex':"b'\\x1b[?2004hGPT-6.1-Sol\\r\\n> Ask Codex\\r\\n'",'claude':"'\\x1b[?2004h\\u276f \\r\\n  \\u23f5\\u23f5 auto mode on (shift+tab to cycle)\\r\\n'.encode()",'kimi':"b'\\x1b[?2004hcontext: 0%\\r\\n'"}[a.agent]
 receiver=root/'receiver.py';receiver.write_text("""FOOTER="""+footer+"""\nimport os,sys,tty\nfrom pathlib import Path\nassert not any(os.environ.get(k)for k in ['DISPLAY','WAYLAND_DISPLAY','XAUTHORITY'])\ntty.setraw(0);out=Path(sys.argv[1]);out.touch(mode=0o600)\nos.write(1,FOOTER)\nwith out.open('ab',buffering=0)as f:\n while True:\n  b=os.read(0,8192)\n  if not b:break\n  f.write(b)\n""")
 processes=[];logs=[];sequence={};engines=[]
 bus=Gio.bus_get_sync(Gio.BusType.SESSION,None);service='org.gnome.Mutter.RemoteDesktop';seat=None
@@ -47,14 +49,27 @@ def focus(who):
    return
   key(56,True);key(15,True);key(15,False);key(56,False);time.sleep(.2)
  raise AssertionError('Isolated compositor focus unavailable')
+def offer_text(payload):
+ (root/'generated.txt').write_bytes(payload)
+ focus('peer')
+ offer=command('peer','set-text',file='generated.txt')
+ expected=hashlib.sha256(payload).hexdigest()
+ assert offer['sha256']==expected and offer['mime']=='text/plain;charset=utf-8'
+ formats=command('peer','inspect')['formats']
+ assert any(item.startswith('text/plain') for item in formats) and not any(item.startswith('image/') for item in formats)
+ focus('gui')
+ assert command('gui','read-text')['sha256']==expected
+ return expected
 try:
  seat=bus.call_sync(service,'/org/gnome/Mutter/RemoteDesktop',service,'CreateSession',None,None,Gio.DBusCallFlags.NONE,5000,None).unpack()[0];control('Start');control('NotifyPointerMotionRelative',GLib.Variant('(dd)',(1.,1.)));key(194,True);key(194,False)
  inner=root/'inner.sock';outer=root/'outer.sock'
  for name,sock in [('inner',inner),('outer',outer)]:
-  server=start([a.engine,'--socket',str(sock),'serve'],name,headless);engines.append((sock,server));eventually(sock.exists)
+  environment=env if a.agent=='kimi' and name=='inner' else headless
+  server=start([a.engine,'--socket',str(sock),'serve'],name,environment);engines.append((sock,server));eventually(sock.exists)
  receipt=root/'agent.bin'
  replacement=root/'replacement.bin'
- agent_argv=[str(agent),str(receiver),str(receipt)]
+ fixture=Path(__file__).resolve().parents[1]/'fixtures/kimi_clipboard_receiver.py' if a.agent=='kimi' else receiver
+ agent_argv=[str(agent),str(fixture),str(receipt)]
  if a.replace_foreground:
   second_argv=[str(agent),str(receiver),str(replacement)]
   agent_argv=['/usr/bin/bash','--noprofile','--norc','-mic',
@@ -69,8 +84,10 @@ try:
   selected=rpc(outer,'session.create',{'name':'Local nested TUI','argv':[a.binary,'--socket',str(inner),'attach','--session',session['session']]})
   rpc(outer,'pane.wait',{'pane':selected['pane'],'contains':READY,'timeout_ms':5000})
  other_file=root/'ordinary.bin'
- ordinary=rpc(gui_socket,'session.create',{'name':'Ordinary terminal','argv':[sys.executable,str(receiver),str(other_file)]})
- rpc(gui_socket,'pane.wait',{'pane':ordinary['pane'],'contains':READY,'timeout_ms':5000})
+ ordinary_fixture=Path(__file__).resolve().parents[1]/'fixtures/receiver.py' if a.agent=='kimi' else receiver
+ ordinary=rpc(gui_socket,'session.create',{'name':'Ordinary terminal','argv':[sys.executable,str(ordinary_fixture),str(other_file)]})
+ ordinary_ready='RUWAC_RECEIVER_READY' if a.agent=='kimi' else READY
+ rpc(gui_socket,'pane.wait',{'pane':ordinary['pane'],'contains':ordinary_ready,'timeout_ms':5000})
  window=start([a.gui,'--socket',str(gui_socket),'--session',selected['session'],'--session',ordinary['session'],'--fixture-dir',str(root),'--staging-dir',str(root/'stage')],'gui',env)
  peer_script=Path(__file__).resolve().parents[1]/'fixtures/desktop_clipboard.py';peer=start(['python3',str(peer_script),str(root)],'peer',env);eventually(lambda:(root/'peer-ready.json').exists());eventually(lambda:command('gui','inspect')['tabs']==2,20)
  command('gui','tab-select',tab=0)
@@ -83,6 +100,47 @@ try:
  for code,state in ((29,True),(47,True),(47,False),(29,False)):
   key(code,state)
  time.sleep(.3);diagnostic('after-paste')
+ if a.agent=='kimi':
+  cases=[]
+  for count,case,input_route in (
+      (1,f'LOCAL-PNG-KIMI-{a.mode.upper()}','mutter-ctrl-v'),
+      (2,f'CONTROLS-PNG-KIMI-{a.mode.upper()}','mutter-controls-click')):
+   if count==2:
+    controls_click(command,control,'attach-terminal-png')
+   copied=root/f'agent-clipboard-{count}.png'
+   eventually(copied.exists,10)
+   consumed=hashlib.sha256(copied.read_bytes()).hexdigest()
+   assert consumed==digest
+   assert receipt.read_bytes()==b'\x16'*count and other_file.read_bytes()==b''
+   foreground=rpc(inner,'job.query',{'pane':session['pane']})['foreground']['pid']
+   assert foreground==agent_pid
+   assert Path(f'/proc/{foreground}/stat').read_text().rsplit(') ',1)[1].split()[19]==agent_start
+   cases.append({'id':case,'status':'PASS','observations':{
+      'input_route':input_route,'provider_clipboard':'wayland-image/png',
+      'source_png_sha256':digest,'consumed_png_sha256':consumed,
+      'key_hex':'16','decoy_bytes':0,'submitted':False,'original_foreground':True}})
+  before=receipt.read_bytes()
+  staged_before=set((root/'stage').rglob('*.png'))
+  consumed_before=set(root.glob('agent-clipboard-*.png'))
+  text_sha=offer_text(b'generated text-only clipboard')
+  (root/'expect-text-only').touch()
+  for code,state in ((29,True),(47,True),(47,False),(29,False),(45,True),(45,False)):
+   key(code,state)
+  eventually(lambda:(root/'text-clipboard-verified').exists() and receipt.read_bytes()==before+b'\x16x',8)
+  staged_after=set((root/'stage').rglob('*.png'))
+  assert staged_after==staged_before and set(root.glob('agent-clipboard-*.png'))==consumed_before
+  assert other_file.read_bytes()==b''
+  foreground=rpc(inner,'job.query',{'pane':session['pane']})['foreground']['pid']
+  assert foreground==agent_pid
+  assert Path(f'/proc/{foreground}/stat').read_text().rsplit(') ',1)[1].split()[19]==agent_start
+  cases.append({'id':f'LOCAL-TEXT-CTRL-V-KIMI-{a.mode.upper()}','status':'PASS','observations':{
+      'keyboard_route':'mutter','received_hex':receipt.read_bytes()[len(before):].hex(),
+      'decoy_bytes':len(other_file.read_bytes()),'new_staged_files':len(staged_after-staged_before),
+      'foreground_preserved':True,'text_only_clipboard_observed':True,'clipboard_text_sha256':text_sha}})
+  (root/'acceptance.json').write_text(json.dumps({'status':'PASS','cases':cases,
+      'scope':'Mutter input, GDK owner, real PTY, generated Kimi clipboard consumer'},indent=2)+'\n')
+  print(f'Native Kimi Controls PASS {a.mode}',flush=True)
+  sys.exit(0)
  def attached():
   data=receipt.read_bytes()
   assert b'\x16' not in data, 'Native Ctrl+V reached the local agent without attaching the clipboard PNG'
@@ -110,12 +168,52 @@ try:
   expected_path = os.fsencode(file)
   assert copied.get('bytes') == len(expected_path)
   assert copied.get('sha256') == hashlib.sha256(expected_path).hexdigest()
-  command('peer', 'set-png', file='generated.png')
-  focus('gui')
-  history = rpc(inner, 'pane.capture', {'pane': session['pane']})['text']
-  controls_click(command, control, 'clear-terminal-message')
-  eventually(lambda: command('gui', 'inspect')['status'] == 'Delivery warning acknowledged')
-  assert rpc(inner, 'pane.capture', {'pane': session['pane']})['text'] == history
+  before = receipt.read_bytes()
+  controls_case = f'CONTROLS-PNG-{a.agent.upper()}-{a.mode.upper()}'
+  def controls_path():
+   added = receipt.read_bytes()[len(before):]
+   if not added.endswith(b'\x1b[201~'):
+    return None
+   assert added.startswith(b'\x1b[200~') and added.count(b'\x1b[200~') == added.count(b'\x1b[201~') == 1
+   assert b'\r' not in added and b'\n' not in added
+   return Path(added[6:-6].decode())
+  replacement_offer = command('peer', 'set-png', file='generated.png')
+  phase = 'replace-text-clipboard-with-png'
+  try:
+   assert replacement_offer['accepted'] is True and replacement_offer['sha256'] == digest
+   # The peer still owns keyboard focus while publishing its replacement.
+   # Confirm the offer there and in the desktop before native Controls input.
+   eventually(lambda: 'image/png' in command('peer', 'inspect')['formats'], 5)
+   focus('gui')
+   eventually(lambda: command('gui', 'ssh-image-paste')['image_offer'], 5)
+   phase = 'acknowledge-delivery-warning'
+   history = rpc(inner, 'pane.capture', {'pane': session['pane']})['text']
+   controls_click(command, control, 'clear-terminal-message')
+   eventually(lambda: command('gui', 'inspect')['status'] == 'Delivery warning acknowledged')
+   assert rpc(inner, 'pane.capture', {'pane': session['pane']})['text'] == history
+   assert command('gui', 'ssh-image-paste')['image_offer'], 'Acknowledgment changed the image offer'
+   phase = 'activate-controls'
+   controls_click(command, control, 'attach-terminal-png')
+   phase = 'receive-attachment'
+   attached_file = eventually(controls_path, 10)
+  except AssertionError:
+   failure = {'id': controls_case, 'status': 'FAIL', 'observations': {
+       'phase': phase, 'input_route': 'mutter-controls-click',
+       'added_foreground_bytes': len(receipt.read_bytes()) - len(before),
+       'decoy_bytes': other_file.stat().st_size,
+       'replacement_accepted': replacement_offer['accepted'],
+       'staged_png_count': len(list((root / 'stage').rglob('*.png')))}}
+   failure_path = root / 'acceptance.json'
+   failure_path.write_text(json.dumps({'status': 'FAIL', 'cases': [failure]}, indent=2) + '\n')
+   try:
+    paste_state = command('gui', 'ssh-image-paste', timeout=2)
+    failure['observations'].update(pending=paste_state['pending'], image_offer=paste_state['image_offer'],
+        delivery_status=paste_state['status'].replace(str(root), '<fixture>'))
+    failure_path.write_text(json.dumps({'status': 'FAIL', 'cases': [failure]}, indent=2) + '\n')
+   except (AssertionError, KeyError, OSError):
+    pass
+   print(json.dumps(failure), flush=True)
+   raise
   if a.agent == 'codex' and a.mode == 'direct':
    controls_cases.extend([
     {'id':'CONTROLS-STAGE-PNG', 'status':'PASS', 'observations':{
@@ -125,20 +223,10 @@ try:
     {'id':'CONTROLS-CLEAR-MESSAGE', 'status':'PASS', 'observations':{
      'input_route':'mutter-controls-click', 'acknowledgment_visible':True, 'history_preserved':True}},
    ])
-  before = receipt.read_bytes()
-  controls_click(command, control, 'attach-terminal-png')
-  def controls_path():
-   added = receipt.read_bytes()[len(before):]
-   if not added.endswith(b'\x1b[201~'):
-    return None
-   assert added.startswith(b'\x1b[200~') and added.count(b'\x1b[200~') == added.count(b'\x1b[201~') == 1
-   assert b'\r' not in added and b'\n' not in added
-   return Path(added[6:-6].decode())
-  attached_file = eventually(controls_path, 10)
   assert other_file.read_bytes() == b''
   attached_digest = hashlib.sha256(attached_file.read_bytes()).hexdigest()
   assert attached_digest == digest
-  controls_cases.append({'id': f'CONTROLS-PNG-{a.agent.upper()}-{a.mode.upper()}', 'status':'PASS',
+  controls_cases.append({'id': controls_case, 'status':'PASS',
                          'observations': {'submitted':False, 'decoy_bytes':0, 'path_count':1,
                                           'input_route':'mutter-controls-click',
                                           'source_png_sha256':digest, 'staged_png_sha256':attached_digest}})
@@ -150,9 +238,21 @@ try:
  assert receipt.read_bytes()==agent_bytes
  image_case = f'LOCAL-PNG-{a.agent.upper()}-{a.mode.upper()}'
  text = b'generated explicit paste'
- (root/'generated.txt').write_bytes(text)
- focus('peer');command('peer','set-text',file='generated.txt')
- focus('gui');command('gui','focus-view',view=1)
+ text_sha=offer_text(text)
+ # An eligible foreground agent still receives the literal key with text
+ # alone in the clipboard. Neither attachment nor desktop paste may run.
+ command('gui','tab-select',tab=0)
+ command('gui','focus-view',view=0)
+ staged_before=set((root/'stage').rglob('*.png'))
+ for code,state in ((29,True),(47,True),(47,False),(29,False),(45,True),(45,False)):
+  key(code,state)
+ eventually(lambda:receipt.read_bytes()==agent_bytes+b'\x16x',5)
+ text_only_received=receipt.read_bytes()[len(agent_bytes):]
+ assert other_file.read_bytes()==b'\x16x'
+ assert set((root/'stage').rglob('*.png'))==staged_before
+ assert rpc(inner,'job.query',{'pane':session['pane']})['foreground']['pid']==agent_pid
+ agent_bytes=receipt.read_bytes()
+ command('gui','tab-select',tab=1);command('gui','focus-view',view=1)
  paste_key=110 if a.configured_paste else 47
  for code,state in ((29,True),(42,True),(paste_key,True),(paste_key,False),(42,False),(29,False)):
   key(code,state)
@@ -164,6 +264,9 @@ try:
    'keyboard_route':'mutter','path_count':1,'submitted':False,'decoy_bytes_during_image':0,
    'source_png_sha256':digest,'staged_png_sha256':hashlib.sha256(Path(staged).read_bytes()).hexdigest(),
    'foreground_preserved':True}},
+  {'id':f'LOCAL-TEXT-CTRL-V-{a.agent.upper()}-{a.mode.upper()}','status':'PASS','observations':{
+   'keyboard_route':'mutter','received_hex':text_only_received.hex(),
+   'decoy_bytes':0,'new_staged_files':0,'foreground_preserved':True,'clipboard_text_sha256':text_sha}},
   {'id':'NATIVE-ORDINARY-CTRL-V-PNG','status':'PASS','observations':{
    'keyboard_route':'mutter','received_hex':expected[:2].hex(),'draft_preserved':True}},
   {'id':'NATIVE-CONFIGURED-PASTE' if a.configured_paste else 'NATIVE-EXPLICIT-TEXT-PASTE','status':'PASS','observations':{

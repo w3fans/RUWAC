@@ -158,6 +158,16 @@ struct Group {
     credential_profile: String,
 }
 impl Profile {
+    fn assign_machine_copy_identity(&mut self, machine: &str) {
+        self.id = ruwac_protocol::id("endpoint");
+        self.machine_id = machine.to_owned();
+        self.secret_reference = self.id.clone();
+        if !self.preferences.gnome_secret_reference.is_empty() {
+            self.preferences.gnome_secret_reference = format!("{}.gnome", self.id);
+        }
+        crate::rdp_trust::clear_copied_pin(&mut self.preferences.trust);
+    }
+
     fn identify(&mut self) {
         if self.id.is_empty() {
             self.id = ruwac_protocol::id("endpoint");
@@ -4622,12 +4632,29 @@ fn editor_seed(
         }
         if response!=gtk::ResponseType::Accept && response!=gtk::ResponseType::Other(1) && response!=gtk::ResponseType::Other(3) && response!=gtk::ResponseType::Other(5){d.close();return;}
         let mut p=original.clone();p.preferences.primary_sync=primary_sync.is_active();p.preferences.primary_paste=primary_paste.is_active();let sharing=primary_sync.is_active()||primary_paste.is_active();p.preferences.primary_user=if sharing||!original.preferences.primary_user.is_empty(){primary_user.text().into()}else{String::new()};p.preferences.primary_display=match primary_display.text().trim(){"" if primary_sync.is_active()=>"wayland-0".into(),t=>t.into()};p.preferences.primary_port=primary_port.value() as u16;p.preferences.ssh_auth=if p.protocol=="SSH"&&login.selected()==1{"password".into()}else{String::new()};p.preferences.kimi_command=kimi_command.text().into();p.preferences.agent_install_missing=auto_install.is_active();p.preferences.ruwac_install_missing=ruwac_install.is_active();p.preferences.agent_session=agent_session.text().into();p.preferences.codex_command=codex_command.text().into();p.preferences.claude_command=claude_command.text().into();p.preferences.agent_backend=if original.preferences.agent_backend.is_empty()&&backend.selected()==0{String::new()}else{["ruwac","screen","tmux","direct"][backend.selected()as usize].into()};p.name=fields[0].text().into();p.group=fields[1].text().into();p.machine_id=fields[2].text().into();p.server=fields[3].text().into();p.username=fields[4].text().into();p.preferences.label=fields[5].text().into();p.preferences.network=fields[6].text().into();p.preferences.gateway=fields[7].text().into();p.preferences.ssh_jump_alias=ssh_jump.text().into();p.preferences.startup_command=startup.text().trim().into();p.tags=fields[8].text().split(',').map(str::trim).filter(|s|!s.is_empty()).map(str::to_owned).collect();p.secret_reference=fields[9].text().into();p.preferences.trust=fields[10].text().into();p.preferences.identity_file=fields[11].text().into();p.preferences.identity_secret_reference=identity_reference.text().into();p.preferences.known_hosts=fields[12].text().into();p.protocol=if protocol.selected()==1{"SSH"}else{"RDP"}.into();p.preferences.display=["fit","native","stretch","dynamic"][display.selected() as usize].into();p.preferences.clipboard=clipboard.selected();p.preferences.zoom=zoom.value();p.preferences.fullscreen=full.is_active();p.preferences.reconnect=retry.is_active();p.inherit=inherit.is_active();p.inherit_connection=inherit_connection.is_active();p.inherit_credential=inherit_credential.is_active();p.preferences.rdp_mode=["","gnome-remote-login","gnome-desktop-sharing"][rdp_mode.selected() as usize].into();p.preferences.gnome_auto_login=gnome_auto.is_active();p.preferences.gnome_username=gnome_user.text().into();p.preferences.gnome_secret_reference=if p.preferences.rdp_mode=="gnome-remote-login"||!original.preferences.gnome_secret_reference.is_empty(){gnome_ref.text().into()}else{String::new()};
-        if response==gtk::ResponseType::Other(1){p.id=ruwac_protocol::id("endpoint");p.machine_id=ruwac_protocol::id("machine");p.secret_reference=p.id.clone();if !p.preferences.gnome_secret_reference.is_empty(){p.preferences.gnome_secret_reference=format!("{}.gnome",p.id);}p.name.push_str(" (copy)");}
+        if response==gtk::ResponseType::Other(1){
+            p.assign_machine_copy_identity(&ruwac_protocol::id("machine"));
+            p.name.push_str(" (copy)");
+        }
         if response==gtk::ResponseType::Other(3){p.name=original.name.clone();p.group=original.group.clone();p.id=ruwac_protocol::id("endpoint");p.secret_reference=p.id.clone();if !p.preferences.gnome_secret_reference.is_empty(){p.preferences.gnome_secret_reference=format!("{}.gnome",p.id);}}
         if let Err(e)=p.validate(){info.set_text(&e);return;}
         let saved_id=p.id.clone();let mut s=store.borrow_mut();let old=s.items.clone();
         if let Some(i)=s.items.iter().position(|x|x.id==p.id){for item in &mut s.items{if item.machine_id==p.machine_id{item.name=p.name.clone();item.group=p.group.clone();item.tags=p.tags.clone();}}s.items[i]=p;}else{if s.items.len()>=1000{info.set_text("Profile limit reached");return;}let new_machine=p.machine_id.clone();let new_name=p.name.clone();let new_group=p.group.clone();let new_tags=p.tags.clone();s.items.push(p);
-            if response==gtk::ResponseType::Other(1){for endpoint in old.iter().filter(|x|x.machine_id==original.machine_id&&x.id!=original.id){if s.items.len()>=1000{s.items=old.clone();info.set_text("Profile limit reached");return;}let mut copy=endpoint.clone();copy.id=ruwac_protocol::id("endpoint");copy.secret_reference=copy.id.clone();if !copy.preferences.gnome_secret_reference.is_empty(){copy.preferences.gnome_secret_reference=format!("{}.gnome",copy.id);}copy.machine_id=new_machine.clone();copy.name=new_name.clone();copy.group=new_group.clone();copy.tags=new_tags.clone();s.items.push(copy);}}
+            if response==gtk::ResponseType::Other(1){
+                for endpoint in old.iter().filter(|x|x.machine_id==original.machine_id&&x.id!=original.id){
+                    if s.items.len()>=1000{
+                        s.items=old.clone();
+                        info.set_text("Profile limit reached");
+                        return;
+                    }
+                    let mut copy=endpoint.clone();
+                    copy.assign_machine_copy_identity(&new_machine);
+                    copy.name=new_name.clone();
+                    copy.group=new_group.clone();
+                    copy.tags=new_tags.clone();
+                    s.items.push(copy);
+                }
+            }
         }
         if !linked_login { if let Some(saved)=s.items.iter().find(|x|x.id==saved_id).cloned() {
             for sibling in s.items.iter_mut().filter(|x|x.machine_id==saved.machine_id) {

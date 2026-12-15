@@ -476,6 +476,7 @@ pub enum Command {
     GuardedPaste {
         pane: String,
         text: String,
+        keyboard: bool,
         allowed: Arc<AtomicBool>,
         done: SyncSender<Result<(), String>>,
     },
@@ -484,6 +485,7 @@ pub enum Command {
         pane: String,
         path: std::path::PathBuf,
         native_clipboard_key: bool,
+        desktop_clipboard: bool,
         expected: Option<crate::image_attach::ImagePasteProcess>,
         allowed: Arc<AtomicBool>,
         done: SyncSender<Result<Value, String>>,
@@ -504,7 +506,8 @@ impl Command {
 #[derive(Default)]
 pub struct State {
     pub frame: Option<Value>,
-    pub session_ended: bool,
+    /// Non-restored ended panes across every window, only after the whole session ended.
+    pub ended_panes: Option<Vec<String>>,
     /// The daemon no longer lists this session (killed or removed elsewhere).
     pub session_gone: bool,
     /// The connection failed while the session may still exist.
@@ -747,6 +750,7 @@ impl Worker {
                                 pane,
                                 path,
                                 native_clipboard_key,
+                                desktop_clipboard,
                                 expected,
                                 allowed,
                                 done,
@@ -763,6 +767,7 @@ impl Worker {
                                         expected,
                                         allowed.clone(),
                                         done.clone(),
+                                        desktop_clipboard,
                                     ) {
                                         Ok(true) => {
                                             budget.fetch_sub(size, Ordering::Relaxed);
@@ -785,6 +790,7 @@ impl Worker {
                                     &allowed,
                                     native_api,
                                     native_clipboard_key,
+                                    desktop_clipboard,
                                 )
                                 .map_err(|e| e.to_string());
                                 let _ = done.try_send(result.clone());
@@ -952,17 +958,32 @@ impl Worker {
                             Command::GuardedPaste {
                                 pane,
                                 text,
+                                keyboard,
                                 allowed,
                                 done,
                             } => {
-                                let result = paste(
-                                    &mut rpc,
-                                    &pane,
-                                    &text,
-                                    capabilities["atomic_paste"] == true,
-                                    &halt,
-                                    Some(&allowed),
-                                );
+                                let result = if keyboard {
+                                    if halt.load(Ordering::Acquire)
+                                        || !allowed.load(Ordering::Acquire)
+                                    {
+                                        Err(io::Error::other("Image delivery cancelled"))
+                                    } else {
+                                        rpc.call(
+                                            "client.input",
+                                            json!({"pane":pane,"kind":"keyboard","text":text}),
+                                        )
+                                        .map(|_| ())
+                                    }
+                                } else {
+                                    paste(
+                                        &mut rpc,
+                                        &pane,
+                                        &text,
+                                        capabilities["atomic_paste"] == true,
+                                        &halt,
+                                        Some(&allowed),
+                                    )
+                                };
                                 let _ = done.try_send(
                                     result.as_ref().map(|_| ()).map_err(|e| e.to_string()),
                                 );
@@ -1016,8 +1037,8 @@ impl Worker {
                         "client.render",
                         revision.map(|r| json!({"revision":r})).unwrap_or(json!({})),
                     )?;
+                    let mut ended_panes = None;
                     if frame["unchanged"] != true {
-                        st.lock().unwrap().session_ended = false;
                         if frame["panes"].as_array().is_some_and(|panes| {
                             !panes.is_empty() && panes.iter().all(|p| p["ended"] == true)
                         }) {
@@ -1030,7 +1051,15 @@ impl Worker {
                                 rpc.call("pane.select", json!({"pane":live["id"]}))?;
                                 frame = rpc.call("client.render", json!({}))?;
                             } else {
-                                st.lock().unwrap().session_ended = true;
+                                let rows = panes
+                                    .as_array()
+                                    .ok_or_else(|| io::Error::other("Missing session panes"))?;
+                                ended_panes = Some(
+                                    rows.iter()
+                                        .filter(|p| p["ended"] == true && p["restored"] != true)
+                                        .filter_map(|p| p["id"].as_str().map(str::to_owned))
+                                        .collect(),
+                                );
                             }
                         }
                     }
@@ -1052,6 +1081,7 @@ impl Worker {
                         if s.frame.is_some() {
                             s.coalesced += 1;
                         }
+                        s.ended_panes = ended_panes;
                         s.frame = Some(frame);
                         drop(s);
                         notify_view(wake_writer.as_ref());

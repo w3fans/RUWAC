@@ -268,6 +268,34 @@ pub fn image_transport(session: &str, pane: &str, pid: u32) -> Option<String> {
     }
     e.transport
 }
+pub struct KimiImageEndpoint {
+    pub profile: String,
+    pub socket: String,
+    pub binary: String,
+}
+
+/// Keep attachment tied to the saved endpoint of this live Kimi tab.
+pub fn kimi_image_endpoint(session: &str, pane: &str, pid: u32) -> Option<KimiImageEndpoint> {
+    let entry = entry(session, pane)?;
+    let Recipe::Agent {
+        provider,
+        backend,
+        socket,
+        binary,
+        ..
+    } = &entry.recipe
+    else {
+        return None;
+    };
+    if entry.pid != pid || provider != "kimi" || !matches!(backend.as_str(), "" | "ruwac") {
+        return None;
+    }
+    Some(KimiImageEndpoint {
+        profile: profile(&entry)?.id,
+        socket: socket.clone(),
+        binary: binary.clone(),
+    })
+}
 /// Voice routing is an identity from the launch catalog. Capture consent
 /// belongs only to a live view and is never part of a saved recipe.
 pub fn voice_route(session: &str, pane: &str) -> Option<(u32, String)> {

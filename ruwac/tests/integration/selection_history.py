@@ -10,12 +10,16 @@ parser.add_argument("--history-delay-ms",type=int)
 parser.add_argument("--edge",choices=["inside","outside"],default="inside")
 parser.add_argument("--plain-shell",action="store_true")
 parser.add_argument("--external-unicode-primary",action="store_true")
+parser.add_argument("--nonbreaking-space",action="store_true")
 parser.add_argument("--dense-scroll-styles",action="store_true")
 parser.add_argument("--truncate-history",action="store_true")
 parser.add_argument("--cancel-selection",choices=["focus","typing","timeout"])
 a=parser.parse_args()
 if a.external_unicode_primary and (not a.plain_shell or a.history_delay_ms is not None or a.dense_scroll_styles):
  parser.error("--external-unicode-primary requires the ordinary shell history scenario")
+if a.nonbreaking_space and (not a.plain_shell or a.external_unicode_primary
+                            or a.dense_scroll_styles or a.history_delay_ms is not None):
+ parser.error("--nonbreaking-space requires a separate ordinary history scenario")
 if a.history_delay_ms is not None:assert 0<=a.history_delay_ms<=6000
 assert os.environ.get('WAYLAND_DISPLAY')=='ruwac-test','Requires owned compositor'
 r=Path(tempfile.mkdtemp(prefix='selection-history-',dir=a.evidence));r.chmod(0o700)
@@ -44,14 +48,49 @@ def command(root,action,**kw):
   time.sleep(.001)
  raise RuntimeError('GUI fixture response timeout')
 def text(root):return '\n'.join(''.join(c[0]for c in row)for row in command(root,'history-viewport')['cells'])
+def independent_primary(root):
+ import gi
+ gi.require_version('Gtk','4.0')
+ gi.require_version('Gdk','4.0')
+ from gi.repository import Gdk,Gtk
+ Gtk.init()
+ independent=Gtk.Window()
+ independent.set_default_size(200,100)
+ actual=[]
+ def pump():
+  while GLib.MainContext.default().pending(): GLib.MainContext.default().iteration(False)
+ def owner_has_focus():
+  pump()
+  return independent.is_active()
+ independent.present()
+ try:
+  eventually(owner_has_focus,8)
+  clipboard=Gdk.Display.get_default().get_primary_clipboard()
+  def read_selection(obj,result):
+   actual.append(obj.read_text_finish(result))
+  clipboard.read_text_async(None,read_selection)
+  def offered():
+   pump()
+   return actual or None
+  return eventually(offered,8)[0]
+ finally:
+  independent.close()
+  pump()
+  eventually(lambda:command(root,'inspect')['active'],8)
+  command(root,'focus-view',view=0)
+
 receiver=r/'echo.py';receiver.write_text('import os,tty\ntty.setraw(0)\nfor i in range(60):os.write(1,("\\x1b[32mROW%04d \\x1b[0m"%i+"abcdefghijklmNOPQRSTUVWXYZ0123456789 "*5+"\\r\\n").encode())\nos.write(1,b"\\r\\nBENCH_READY\\r\\n\\x1b[?1000h\\x1b[?1006h")\ni=0\nwhile True:\n b=os.read(0,1)\n if not b:break\n i+=1\n os.write(1,("ACK%04d\\r\\n"%i).encode())\n')
 if a.plain_shell:receiver.write_text(receiver.read_text().replace(r'\x1b[?1000h\x1b[?1006h',''))
 unicode_sample='žółć🧪'
-if a.external_unicode_primary:
+if a.external_unicode_primary or a.nonbreaking_space:
  original=receiver.read_text()
  token='abcdefghijklmNOPQRSTUVWXYZ0123456789 '
  assert original.count(token)==1
  receiver.write_text(original.replace(token, f'{unicode_sample} {token}'))
+if a.nonbreaking_space:
+ receiver.write_text(receiver.read_text().replace(
+     '\ni=0', '\nos.write(1,"❯\\u00a0".encode())\ni=0', 1))
+
 if a.dense_scroll_styles:
  receiver.write_text(r"""import os, tty
 tty.setraw(0)
@@ -81,6 +120,58 @@ try:
  position=[0.,0.];control('NotifyPointerMotionRelative',GLib.Variant('(dd)',(-10000.,-10000.)))
  def move(x,y):
   control('NotifyPointerMotionRelative',GLib.Variant('(dd)',(float(x)-position[0],float(y)-position[1])));position[:]=[float(x),float(y)];time.sleep(.08)
+ if a.nonbreaking_space:
+  prompt='❯\u00a0'
+  assert prompt in text(root), 'Generated nonbreaking prompt cell is missing'
+  def interior(viewport, before=60):
+   markers=[]
+   for number,cells in enumerate(viewport['cells']):
+    if number<5 or number>=len(viewport['cells'])-5:
+     continue
+    line=''.join(c[0] for c in cells if c[1] is not True)
+    match=re.search(r'ROW([0-9]{4})',line)
+    if match and int(match[1])<before:
+     markers.append((number,match.start(),int(match[1])))
+   return markers[len(markers)//2] if markers else None
+  latest=command(root,'history-viewport')
+  later=interior(latest)
+  assert later and latest['offset']==0 and latest['focus']
+  later_row,later_column,later_number=later
+  move(ox+(later_column+10.5)*cw,oy+(later_row+.5)*ch)
+  control('NotifyPointerButton',GLib.Variant('(ib)',(272,True)))
+  move(ox+(later_column+15.5)*cw,oy+(later_row+.5)*ch)
+  def anchored():
+   status=command(root,'inspect')['status']
+   if 'Output changed before selection loaded' in status:
+    (r/'unexpected-rejection.json').write_text(json.dumps({'status':status,'live_nonbreaking_prompt':True})+'\n')
+    raise AssertionError(status)
+   viewport=command(root,'history-viewport')
+   return not viewport['pending'] and bool(command(root,'copy-state')['selection'])
+  eventually(anchored,6)
+  control('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,-220.,0)))
+  control('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,-220.,1)))
+  def scroll_position():
+   viewport=command(root,'history-viewport')
+   if viewport['offset']>0 and not viewport['pending']:
+    return interior(viewport,later_number)
+  earlier_row,earlier_column,earlier_number=eventually(scroll_position,6)
+  move(ox+(earlier_column+.5)*cw,oy+(earlier_row+.5)*ch)
+  control('NotifyPointerButton',GLib.Variant('(ib)',(272,False)))
+  selected=command(root,'copy-state')['selection']
+  assert f'ROW{earlier_number:04d}' in selected and f'ROW{later_number:04d}' in selected
+  assert unicode_sample in selected and len(selected.splitlines())>1
+  assert any(len(line)>info['grid_size'][0] for line in selected.splitlines()), 'Selected text lost its soft wrap'
+  copied=independent_primary(root)
+  assert selected==copied
+  assert 'ACK' not in rpc(sock,'pane.capture',{'pane':row['pane'],'lines':100})['text']
+  case={'id':'NATIVE-NONBREAKING-SPACE-HISTORY-PRIMARY','status':'PASS','observations':{
+       'input_route':'mutter-drag-wheel','live_nonbreaking_prompt':True,'earlier_and_later_markers':True,
+       'wrapped_multiline_unicode':True,'application_input':False,
+       'source_selected_sha256':hashlib.sha256(selected.encode()).hexdigest(),
+       'external_primary_sha256':hashlib.sha256(copied.encode()).hexdigest()}}
+  (r/'acceptance.json').write_text(json.dumps({'PASS':True,'cases':[case]},indent=2)+'\n')
+  print('Native nonbreaking space history PASS',flush=True)
+  raise SystemExit(0)
  if a.dense_scroll_styles:
   with Client(sock) as history:
    pin=history.call('pane.history.freeze',{'pane':row['pane'],'styles':True})
@@ -241,9 +332,13 @@ try:
  bottom=command(root,'history-viewport')['offset']
  assert bottom<middle,'Visible bottom edge did not scroll toward newer history'
  if a.external_unicode_primary:
+  # Having verified the bottom edge, move off it so its scroll timer cannot
+  # undo the earlier-history wheel motion before the viewport is observed.
+  move(ox+15*cw,oy+3*ch)
+  wheel_start=command(root,'history-viewport')['offset']
   control('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,-90.,0)))
   control('NotifyPointerAxis',GLib.Variant('(ddu)',(0.,-90.,1)))
-  eventually(lambda:command(root,'history-viewport')['offset']>bottom)
+  eventually(lambda:command(root,'history-viewport')['offset']>wheel_start)
  control('NotifyPointerButton',GLib.Variant('(ib)',(272,False)));key(42,False)
  released=command(root,'history-viewport')['offset'];time.sleep(.2)
  assert command(root,'history-viewport')['offset']==released,'Released selection kept scrolling'
@@ -251,44 +346,16 @@ try:
  assert 'ACK'not in rpc(sock,'pane.capture',{'pane':row['pane'],'lines':100})['text'],'Selection leaked mouse input'
  external_case=None
  if a.external_unicode_primary:
-  import gi
-  gi.require_version('Gtk','4.0')
-  gi.require_version('Gdk','4.0')
-  from gi.repository import Gdk,Gtk
-  Gtk.init()
-  independent=Gtk.Window()
-  independent.set_default_size(200,100)
   selected_at_edge=command(root,'copy-state')['selection']
   assert unicode_sample in selected_at_edge and len(selected_at_edge.splitlines())>1
   assert any(len(line)>info['grid_size'][0] for line in selected_at_edge.splitlines()), 'Soft wrap interrupted a selected logical line'
-  actual=[]
-  def pump():
-   while GLib.MainContext.default().pending(): GLib.MainContext.default().iteration(False)
-  def owner_has_focus():
-   pump()
-   return independent.is_active()
-  independent.present()
-  try:
-   eventually(owner_has_focus,8)
-   clipboard=Gdk.Display.get_default().get_primary_clipboard()
-   def read_selection(obj,result):
-    actual.append(obj.read_text_finish(result))
-   clipboard.read_text_async(None,read_selection)
-   def offered():
-    pump()
-    return actual or None
-   copied=eventually(offered,8)[0]
-   assert copied==selected_at_edge
-   external_case={'id':'NATIVE-WHEEL-DRAG-UNICODE-PRIMARY','status':'PASS','observations':{
-       'input_route':'mutter-drag-wheel-and-edge-release','wrapped_and_multiline':True,
-       'unicode_sample':unicode_sample,'source_selected_sha256':hashlib.sha256(selected_at_edge.encode()).hexdigest(),
-       'external_primary_sha256':hashlib.sha256(copied.encode()).hexdigest(),
-       'edge_release_stops_scrolling':True}}
-  finally:
-   independent.close()
-   pump()
-   eventually(lambda:command(root,'inspect')['active'],8)
-   command(root,'focus-view',view=0)
+  copied=independent_primary(root)
+  assert copied==selected_at_edge
+  external_case={'id':'NATIVE-WHEEL-DRAG-UNICODE-PRIMARY','status':'PASS','observations':{
+      'input_route':'mutter-drag-wheel-and-edge-release','wrapped_and_multiline':True,
+      'unicode_sample':unicode_sample,'source_selected_sha256':hashlib.sha256(selected_at_edge.encode()).hexdigest(),
+      'external_primary_sha256':hashlib.sha256(copied.encode()).hexdigest(),
+      'edge_release_stops_scrolling':True}}
  # A key cancels the pinned snapshot, returns to live output and cannot
  # resurrect the old selection when a subsequent history reply arrives.
  command(root,'switch',view=0,text='x')

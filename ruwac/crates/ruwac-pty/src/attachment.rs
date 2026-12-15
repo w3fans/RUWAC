@@ -112,7 +112,7 @@ fn kimi_node_entry(proc_dir: &str, script: &Path) -> bool {
     fs::canonicalize(script_path).is_ok_and(|path| path.ends_with(entry))
 }
 
-fn agent_in_group(pid: u32, group: i32, depth: usize, budget: &mut usize) -> Option<Agent> {
+fn agent_in_group(pid: u32, group: i32, depth: usize, budget: &mut usize) -> Option<(Agent, u32)> {
     if depth > 4 || *budget == 0 {
         return None;
     }
@@ -128,7 +128,7 @@ fn agent_in_group(pid: u32, group: i32, depth: usize, budget: &mut usize) -> Opt
         return None;
     }
     if let Some(agent) = agent_of(&root) {
-        return Some(agent);
+        return Some((agent, pid));
     }
     fs::read_to_string(format!("{root}/task/{pid}/children"))
         .unwrap_or_default()
@@ -137,11 +137,16 @@ fn agent_in_group(pid: u32, group: i32, depth: usize, budget: &mut usize) -> Opt
         .filter_map(|s| s.parse().ok())
         .find_map(|child| agent_in_group(child, group, depth + 1, budget))
 }
-/// The coding agent in this foreground process group, if any.
-pub fn foreground_provider(foreground: u32) -> Option<Agent> {
+/// The coding agent and its process ID within this foreground group.
+pub fn foreground_provider_process(foreground: u32) -> Option<(Agent, u32)> {
     (foreground != 0)
         .then(|| agent_in_group(foreground, foreground as i32, 0, &mut 64))
         .flatten()
+}
+
+/// The coding agent in this foreground process group, if any.
+pub fn foreground_provider(foreground: u32) -> Option<Agent> {
+    foreground_provider_process(foreground).map(|(agent, _)| agent)
 }
 
 /// The foreground agent that supports the existing literal PNG-path adapter.
@@ -150,6 +155,12 @@ pub fn foreground_agent(foreground: u32) -> Option<Agent> {
 }
 
 pub fn validate_file(path: &str) -> io::Result<()> {
+    open_image(path).map(|_| ())
+}
+
+/// Pin the validated inode so a clipboard worker does not reopen a path.
+pub fn open_image(path: &str) -> io::Result<fs::File> {
+    use std::io::Seek;
     // A short literal path is essential: never send shell syntax, newlines or large-paste text.
     if !Path::new(&path).is_absolute()
         || path.len() > 512
@@ -173,10 +184,10 @@ pub fn validate_file(path: &str) -> io::Result<()> {
     {
         return Err(invalid("staging parent must be owned and 0700"));
     }
-    let file = fs::OpenOptions::new()
+    let mut file = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
-        .open(&path)
+        .open(path)
         .map_err(|_| invalid("staged PNG unavailable"))?;
     let m = file
         .metadata()
@@ -199,7 +210,8 @@ pub fn validate_file(path: &str) -> io::Result<()> {
         return Err(invalid("PNG signature rejected"));
     }
 
-    Ok(())
+    file.rewind()?;
+    Ok(file)
 }
 pub fn validate_process(foreground: u32) -> io::Result<Agent> {
     foreground_agent(foreground)
@@ -228,6 +240,43 @@ fn claude_ready(screen: &str) -> bool {
                     .is_some_and(|mode| mode.ends_with(" on"))
         })
 }
+/// Kimi Code's full-screen composer displays a boxed draft immediately above
+/// its context meter. Restrict acknowledgments to this draft, since history or
+/// model output may also contain text rendered as an image marker.
+pub fn kimi_draft_image(screen: &str) -> Option<u64> {
+    let lines: Vec<_> = screen.lines().collect();
+    let bottom = lines
+        .iter()
+        .rposition(|line| line.trim().starts_with('╰') && line.trim().ends_with('╯'))?;
+    if !lines[bottom + 1..]
+        .iter()
+        .any(|line| line.trim_start().starts_with("context:"))
+    {
+        return None;
+    }
+    let top = lines[..bottom]
+        .iter()
+        .rposition(|line| line.trim().starts_with('╭') && line.trim().ends_with('╮'))?;
+    let draft = lines.get(top + 1..bottom)?;
+    if !draft.first()?.trim_start().starts_with("│ >") {
+        return None;
+    }
+    let highest = draft
+        .iter()
+        .flat_map(|line| line.split("[image #").skip(1))
+        .filter_map(|marker| {
+            let (index, dimensions) = marker.split_once(" (")?;
+            let (width, height) = dimensions.split_once(")]")?.0.split_once('×')?;
+            if width.parse::<u32>().ok()? == 0 || height.parse::<u32>().ok()? == 0 {
+                return None;
+            }
+            index.parse().ok()
+        })
+        .max()
+        .unwrap_or(0);
+    Some(highest)
+}
+
 pub fn ready(agent: Agent, screen: &str) -> bool {
     match agent {
         Agent::Codex => model_ready(screen),
@@ -291,6 +340,19 @@ fn retry_test_spawn<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_kimi_draft_image_can_acknowledge_attachment() {
+        let header = " previous response [image #88 (128×128)]\n \n";
+        let footer = "\n ╰────────────────────────╯\n fixture-image  ~\n              context: 0% (0/62.5k)\n";
+        let draft =
+            |line: &str| format!("{header} ╭────────────────────────╮\n │ > {line} │{footer}");
+        assert_eq!(kimi_draft_image(&draft("")), Some(0));
+        assert_eq!(kimi_draft_image(&draft("[image #1 (16×12)]")), Some(1));
+        assert_eq!(kimi_draft_image(&draft("[image #4 (0×12)]")), Some(0));
+        assert_eq!(kimi_draft_image(&draft("[image #4 (16x12)]")), Some(0));
+        assert_eq!(kimi_draft_image("an answer [image #1 (16×12)]"), None);
+    }
+
     #[test]
     fn history_and_model_output_cannot_acknowledge_a_draft() {
         assert_eq!(
@@ -369,13 +431,14 @@ mod tests {
                 spawn_test_command(std::process::Command::new(&exe).arg("5").process_group(0))
                     .unwrap();
             std::thread::sleep(std::time::Duration::from_millis(50));
-            let found = foreground_provider(child.id());
-            if found == Some(Agent::Kimi) {
-                assert!(foreground_agent(child.id()).is_none());
+            let pid = child.id();
+            let found = foreground_provider_process(pid);
+            if found.is_some_and(|(agent, _)| agent == Agent::Kimi) {
+                assert!(foreground_agent(pid).is_none());
             }
             child.kill().unwrap();
             child.wait().unwrap();
-            assert_eq!(found, expected, "{relative}");
+            assert_eq!(found, expected.map(|agent| (agent, pid)), "{relative}");
         }
         fs::remove_dir_all(dir).unwrap();
     }

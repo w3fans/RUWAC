@@ -13,7 +13,7 @@ from contextlib import ExitStack
 from pathlib import Path
 import gi
 gi.require_version('Gdk','4.0');gi.require_version('Gtk','4.0')
-from gi.repository import Gdk,Gio,GLib,Gtk
+from gi.repository import Gdk,Gio,GLib,GObject,Gtk
 Gtk.init()
 from spike import Client,eventually
 from remote_audio_forward import start_fixture_sshd
@@ -25,11 +25,16 @@ p.add_argument('--delayed-primary-only', action='store_true',
                help='Run only the delayed desktop PRIMARY regression')
 p.add_argument('--cross-ssh-primary', action='store_true',
                help='Select shell output in an SSH-attached RUWAC and paste PRIMARY into an independent SSH terminal')
+p.add_argument('--osc52-only', action='store_true',
+               help='Verify nested application OSC 52 writes with and without native mouse consent')
 p.add_argument('--kimi-node-selection', action='store_true',
                help='Verify nested selection and application mouse routing for the Kimi Code Node process title')
 p.add_argument('--inner-binary',type=Path);p.add_argument('--outer-binary',type=Path);p.add_argument('--baseline',action='store_true')
 a=p.parse_args();assert os.environ.get('WAYLAND_DISPLAY')=='ruwac-test'
-if (a.cross_ssh_primary or a.kimi_node_selection) and (a.delayed_primary or a.delayed_primary_only or a.baseline or (a.cross_ssh_primary and a.kimi_node_selection)):
+if sum((a.cross_ssh_primary, a.kimi_node_selection, a.osc52_only)) > 1 or (
+    (a.cross_ssh_primary or a.kimi_node_selection or a.osc52_only)
+    and (a.delayed_primary or a.delayed_primary_only or a.baseline)
+):
  p.error('Choose an individual native clipboard acceptance scenario')
 inner_binary=a.inner_binary or a.binary;outer_binary=a.outer_binary or a.binary;legacy_inner=a.inner_binary is not None
 r=Path(tempfile.mkdtemp(prefix='nested-clipboard-',dir=a.evidence));r.chmod(0o700)
@@ -44,6 +49,7 @@ os.write(1,b'\\x1b[?1000h\\x1b[?1006hOSC52_PRODUCER_READY\\r\\n')
 def offer(text):os.write(1,b'\\x1b]52;c;'+base64.b64encode(text.encode())+b'\\x07')
 if sys.argv[1:]==['unsolicited']:
  time.sleep(1.5);offer('UNSOLICITED clipboard write')
+ os.write(1,b'OSC52_UNSOLICITED_SENT\\r\\n')
 count=0;pending=b''
 while True:
  data=os.read(0,256)
@@ -59,7 +65,7 @@ while True:
 # The release runner nests evidence directories, which may exceed the Unix socket limit.
 sockets=tempfile.TemporaryDirectory(prefix='ncp-',dir=os.environ.get('RUWAC_VERIFICATION_TMP','/tmp'))
 socket_root=Path(sockets.name)
-children=[];seq=0;outer=socket_root/'outer'/'c.sock';inner=socket_root/'inner'/'c.sock';seat_path=None;display=None
+children=[];seq=0;outer=socket_root/'outer'/'c.sock';inner=socket_root/'inner'/'c.sock';peer_socket=socket_root/'peer'/'c.sock';seat_path=None;display=None
 for q in [outer,inner]:q.parent.mkdir(mode=0o700)
 bus=Gio.bus_get_sync(Gio.BusType.SESSION,None);service='org.gnome.Mutter.RemoteDesktop'
 def seat(method,args=None):return bus.call_sync(service,seat_path,service+'.Session',method,args,None,Gio.DBusCallFlags.NONE,5000,None)
@@ -68,7 +74,10 @@ def start(argv,name):
 def rpc(sock,method,args=None):
  with Client(sock)as c:return c.call(method,args)
 def pump():
- while GLib.MainContext.default().pending():GLib.MainContext.default().iteration(False)
+ context=GLib.MainContext.default()
+ for _ in range(64):
+  if not context.pending():break
+  context.iteration(False)
 def command(action,**kw):
  global seq
  seq+=1;tmp=r/'request.tmp';tmp.write_text(json.dumps(dict(seq=seq,action=action,**kw)));tmp.replace(r/'gui-request.json')
@@ -85,19 +94,34 @@ def chord(code,shift=False):
  if shift:key(42,False)
  key(29,False);time.sleep(.3)
 def clipboard_text(primary=False, view=0):
- """The desktop selection as another native client reads it."""
- results=[];reader=Gtk.Window();reader.set_default_size(200,100);reader.present()
- def focused():
-  pump();return reader.is_active()
- eventually(focused,8)
- clip=display.get_primary_clipboard()if primary else display.get_clipboard()
+ """Read the compositor offer with this independent native client."""
+ results=[]
+ reader=Gtk.Window()
+ reader.set_default_size(200,100)
+ reader.present()
+ clip=display.get_primary_clipboard() if primary else display.get_clipboard()
+ selection='PRIMARY' if primary else 'CLIPBOARD'
+ def offered_text():
+  pump()
+  return reader.is_active() and clip.get_formats().contain_gtype(GObject.TYPE_STRING)
  def done(obj,result):
   try:results.append(obj.read_text_finish(result))
-  except GLib.Error:results.append(None)
- clip.read_text_async(None,done)
+  except GLib.Error as error:results.append(error)
  def value():
-  pump();return results if results else None
- try:eventually(value,8);return results[0]
+  pump()
+  return results if results else None
+ try:
+  # On Wayland, a new window can become active before the compositor
+  # announces the selection and GDK advertises its text representation.
+  try:eventually(offered_text,8)
+  except AssertionError as error:
+   raise AssertionError({'selection':selection,'reader_active':reader.is_active(),
+                         'offered_formats':list(clip.get_formats().get_mime_types())}) from error
+  clip.read_text_async(None,done)
+  eventually(value,8)
+  if isinstance(results[0],GLib.Error):
+   raise AssertionError(f'Could not read independent Wayland {selection}: {results[0]}')
+  return results[0]
  finally:
   reader.close();pump()
   eventually(lambda:command('inspect',view=view)['active'],8);command('focus-view',view=view);time.sleep(.2)
@@ -124,7 +148,13 @@ def locate(text, view=0):
 def pointer_to(col,row,view=0):
  info=command('inspect',view=view);assert info['active'];ox,oy=info['area_origin'];cw,ch=info['cell_metrics']
  seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(-10000.,-10000.)));time.sleep(.03)
- seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(ox+(col+.5)*cw,oy+(row+.5)*ch)));time.sleep(.08)
+ dx,dy=ox+(col+.5)*cw,oy+(row+.5)*ch
+ # Use the same small pointer motions as the native word-selection fixture.
+ steps=12 if a.cross_ssh_primary or a.osc52_only else 1
+ for _ in range(steps):
+  seat('NotifyPointerMotionRelative',GLib.Variant('(dd)',(dx/steps,dy/steps)))
+  time.sleep(.015)
+ time.sleep(.08)
  return cw
 def drag(text,shift=False,view=0):
  row,col=locate(text,view=view);cw=pointer_to(col,row,view=view)
@@ -193,6 +223,26 @@ try:
    target = rpc(outer, 'session.create', {'name': f'{route} shell selection', 'argv': argv})
    shell_targets.append((route, target['pane'], marker))
    tabs.extend(['--session', target['session']])
+  received_nested = r / 'nested-primary-receiver.bin'
+  nested = rpc(inner, 'session.create', {'name': 'Nested PRIMARY receiver',
+      'argv': [sys.executable, str(receiver), str(received_nested)]})
+  nested_argv = [*inner_client[:-1], shlex.join([str(a.binary), '--socket', str(inner), '-r', nested['session']])]
+  nested_view = rpc(outer, 'session.create', {'name': 'SSH nested receiver', 'argv': nested_argv})
+  received_local = r / 'local-primary-receiver.bin'
+  local = rpc(outer, 'session.create', {'name': 'Local PRIMARY receiver',
+      'argv': [sys.executable, str(receiver), str(received_local)]})
+  for target in (nested_view, local):
+   tabs.extend(['--session', target['session']])
+  # The second SSH host models its own engine, PTY and Screen clipboard buffer.
+  peer_socket.parent.mkdir(mode=0o700)
+  start([inner_binary, '--socket', peer_socket, 'serve'], 'peer-daemon')
+  eventually(peer_socket.exists)
+  received_peer = r / 'peer-primary-receiver.bin'
+  peer_receiver = rpc(peer_socket, 'session.create', {'name': 'Peer nested PRIMARY receiver',
+      'argv': [sys.executable, str(receiver), str(received_peer)]})
+  peer_argv = [*receiver_route[:-1], shlex.join([str(a.binary), '--socket', str(peer_socket), '-r', peer_receiver['session']])]
+  peer_view = rpc(outer, 'session.create', {'name': 'Peer SSH nested receiver', 'argv': peer_argv})
+  tabs.extend(['--session', peer_view['session']])
  app=start([a.gui,'--new-instance','--socket',outer,*tabs,'--fixture-dir',r],'GUI')
  eventually(lambda:command('inspect')['tabs']==len(tabs)//2,15)
  if a.cross_ssh_primary:
@@ -276,6 +326,66 @@ try:
   case = 'NATIVE-PRIMARY-CROSS-SSH'
   cases.append({'id': case, 'status': 'PASS' if passed else 'FAIL', 'observations': observations})
   check(case, passed, observations)
+  shell_panes = {2: shell_targets[0][1], 3: shell_targets[1][1]}
+  nested_receivers = {4: (inner, nested['session']), 6: (peer_socket, peer_receiver['session'])}
+  def transfer_primary(route, source_view, target_view, target, receiver_file):
+   if source_view == 0:
+    source_socket, source_pane, visible_pane = inner, inner_ids['pane'], outer_ids['pane']
+   else:
+    source_socket = outer
+    source_pane = visible_pane = shell_panes[source_view]
+   marker = 'PRIMARY_' + route.lower().replace('-', '_')
+   listed = generated / route
+   listed.mkdir(mode=0o700)
+   (listed / marker).touch()
+   select_view(source_view, visible_pane)
+   rpc(source_socket, 'pane.sendText', {'pane': source_pane,
+       'text': 'clear; ls -1 -- ' + shlex.quote(str(listed)) + '\r'})
+   drag(marker, view=source_view)
+   desktop_text = clipboard_text(primary=True, view=source_view)
+   source_before = rpc(source_socket, 'pane.capture', {'pane': source_pane})['text']
+   select_view(target_view, target['pane'])
+   rpc(outer, 'buffer.set', {'session': target['session'], 'text': 'Obsolete outer selection'})
+   if target_view in nested_receivers:
+    nested_socket, nested_session = nested_receivers[target_view]
+    rpc(nested_socket, 'buffer.set', {'session': nested_session, 'text': 'Obsolete nested selection'})
+   row, col = locate('RUWAC_RECEIVER_READY', view=target_view)
+   pointer_to(col, row, view=target_view)
+   receivers = (received_ssh, received_nested, received_local, received_peer)
+   before = {path: path.read_bytes() for path in receivers}
+   seat('NotifyPointerButton', GLib.Variant('(ib)', (274, True)))
+   time.sleep(.08)
+   seat('NotifyPointerButton', GLib.Variant('(ib)', (274, False)))
+   try:
+    eventually(lambda: receiver_file.stat().st_size > len(before[receiver_file]), 6)
+   except AssertionError:
+    # Record the observed bytes and fail this named case even if none arrived.
+    pass
+   time.sleep(.15)
+   after = {path: path.read_bytes() for path in receivers}
+   actual = after[receiver_file][len(before[receiver_file]):]
+   wrong_bytes = sum(len(after[path]) - len(before[path]) for path in receivers if path != receiver_file)
+   source_unchanged = rpc(source_socket, 'pane.capture', {'pane': source_pane})['text'] == source_before
+   observations = {'selection_route': 'mutter-unmodified-drag', 'paste_route': 'mutter-middle-click',
+       'desktop_primary_hex': (desktop_text or '').encode().hex(), 'received_hex': actual.hex(),
+       'expected_hex': marker.encode().hex(), 'inactive_receiver_bytes': wrong_bytes,
+       'source_unchanged': source_unchanged}
+   if target_view in nested_receivers:
+    observations['independent_ssh_endpoints'] = distinct
+   case = 'NATIVE-PRIMARY-' + route
+   passed = desktop_text == marker and actual == marker.encode() and wrong_bytes == 0 and source_unchanged
+   cases.append({'id': case, 'status': 'PASS' if passed else 'FAIL', 'observations': observations})
+   check(case, passed, observations)
+
+  def select_view(view, pane):
+   command('tab-select', tab=view)
+   command('focus-view', view=view)
+   def ready():
+    info = command('inspect', view=view)
+    return (info['active'] and info['target'] == pane and info['selected_tab'] == view
+        and command('history-viewport', view=view)['focus'])
+   eventually(ready, 5)
+
   for view, (route, pane, marker) in enumerate(shell_targets, start=2):
    listed = generated / f'case-{view}'
    listed.mkdir(mode=0o700)
@@ -293,7 +403,14 @@ try:
    passed = independent_text == marker
    cases.append({'id': case, 'status': 'PASS' if passed else 'FAIL', 'observations': observations})
    check(case, passed, observations)
- elif not a.delayed_primary_only:
+  for path in (received_nested, received_local, received_peer):
+   eventually(path.exists, 5)
+  transfer_primary('LOCAL-TO-SSH', 2, 1, other, received_ssh)
+  transfer_primary('SSH-TO-NESTED', 3, 4, nested_view, received_nested)
+  transfer_primary('SSH-TO-LOCAL', 3, 5, local, received_local)
+  transfer_primary('LOCAL-TO-LOCAL', 2, 5, local, received_local)
+  transfer_primary('NESTED-TO-NESTED', 0, 6, peer_view, received_peer)
+ elif not a.delayed_primary_only and not a.osc52_only:
   rpc(inner,'pane.sendText',{'pane':inner_ids['pane'],'text':'clear; echo NESTCOPY_alpha_beta; echo SHIFTCOPY_delta_eps\r'})
   locate('SHIFTCOPY_delta_eps')
 
@@ -335,18 +452,37 @@ try:
   numbers=[int(n) for n in __import__('re').findall(r'edge-(\d+)',selected)]
   check('drag above the window selects history beyond the visible page',bool(numbers) and min(numbers)<min(visible),
    {'first_visible':min(visible),'selected_first':min(numbers) if numbers else None,'selected_lines':len(numbers)})
-  set_clipboard('clipboard sentinel 3')
-  rpc(inner,'pane.sendText',{'pane':inner_ids['pane'],'text':'clear; python3 '+str(producer)+' unsolicited\r'})
-  locate('OSC52_PRODUCER_READY');time.sleep(3.5)
-  got=clipboard_text()
-  check('unsolicited application OSC 52 CLIPBOARD write is ignored',got=='clipboard sentinel 3',{'clipboard':got})
+ if not (a.delayed_primary_only or a.kimi_node_selection or a.cross_ssh_primary):
+  original = 'clipboard sentinel 3'
+  set_clipboard(original)
+  rpc(inner, 'pane.sendText', {'pane': inner_ids['pane'],
+      'text': 'clear; ' + shlex.join([sys.executable, str(producer), 'unsolicited']) + '\r'})
+  locate('OSC52_PRODUCER_READY')
+  # Keep the existing observation window for unsolicited publication.
+  time.sleep(3.5)
+  # The marker follows the OSC write through the same nested PTY stream.
+  locate('OSC52_UNSOLICITED_SENT')
+  got = clipboard_text()
+  preserved = got == original
+  check('unsolicited application OSC 52 CLIPBOARD write is ignored', preserved, {'clipboard': got})
+  cases.append({'id': 'NATIVE-OSC52-NESTED-UNSOLICITED-REFUSED',
+                'status': 'PASS' if preserved else 'FAIL',
+                'observations': {'external_clipboard_hex': (got or '').encode().hex(),
+                                 'application_offer_emitted': True}})
 
   click('OSC52_PRODUCER_READY')
-  got=clipboard_text()
-  name='application OSC 52 CLIPBOARD write after a click reaches desktop CLIPBOARD'
+  got = clipboard_text()
+  name = 'application OSC 52 CLIPBOARD write after a click reaches desktop CLIPBOARD'
   if legacy_inner:
-   observed['legacy_inner_osc52_clipboard']=got;checks.append('legacy inner engine OSC 52 CLIPBOARD result recorded')
-  else:check(name,got=='osc52 clipboard text 1',{'clipboard':got})
+   observed['legacy_inner_osc52_clipboard'] = got
+   checks.append('legacy inner engine OSC 52 CLIPBOARD result recorded')
+  else:
+   published = got == 'osc52 clipboard text 1'
+   check(name, published, {'clipboard': got})
+   cases.append({'id': 'NATIVE-OSC52-NESTED-USER-CLICK-PUBLISHES',
+                 'status': 'PASS' if published else 'FAIL',
+                 'observations': {'external_clipboard_hex': (got or '').encode().hex(),
+                                  'consent_route': 'mutter-application-click'}})
 
  if a.delayed_primary or a.delayed_primary_only:
   # Change the foreground to the raw receiver, then offer PRIMARY from its
@@ -434,7 +570,7 @@ finally:
  if seat_path:
   try:seat('Stop')
   except Exception:pass
- for sock in [outer,inner]:
+ for sock in (outer, inner, peer_socket):
   if sock.exists():
    try:rpc(sock,'daemon.stop')
    except Exception:pass

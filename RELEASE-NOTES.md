@@ -1,6 +1,5 @@
-RUWAC v0.6.18
+RUWAC v0.6.27
 
-- Dragging over official Kimi Code output in nested RUWAC now copies the selected text to PRIMARY. Normal clicks and wheel input still reach the application. This fix covers Kimi's Node process title after startup.
-- A mouse report that stays in the same terminal cell while the button is held now preserves the application click on release.
-- Release acceptance checks the desktop clipboard and remote keyboard workflows listed in the owner checklist, including bidirectional desktop PRIMARY paste and real direct and nested SSH control bytes.
-- Kimi screenshot attachment on headless SSH remains pending. Ordinary local Kimi Ctrl+V uses its desktop clipboard support.
+- Choose Open remote agent, select Codex and enable audio controls in a separate RUWAC session. Click Share microphone and speakers before using /voice or F8 in Codex. The microphone stays on between turns until you stop sharing or leave the pane.
+- An updated SSH host with PipeWire and pipewire-alsa can use the private Codex route. Older desktops with audio controls can enter ruwac codex-voice in the Command field. Ordinary terminals and custom commands keep their previous behavior.
+- Main menu → Dictate lets you review up to 60 seconds of locally transcribed speech before pasting one line without Enter. Install whisper-cli and the multilingual base model separately as described in the README.

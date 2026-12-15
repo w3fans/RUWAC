@@ -1,7 +1,6 @@
-//! Ctrl+V with an image in an SSH tab: a program on the remote host (Codex,
-//! Claude) cannot read this computer's clipboard, so the PNG is copied over
-//! the tab's own SSH endpoint into a private remote folder and its remote
-//! path is pasted, which those agents attach as an image.
+//! Ctrl+V in a saved SSH terminal uses its original authenticated connection.
+//! Codex and Claude attach the uploaded path. Managed Kimi receives a native
+//! clipboard offer through the exact attached SSH terminal.
 use crate::{profiles::Profile, view::View};
 use gtk::{gdk, glib, prelude::*};
 use std::{
@@ -83,25 +82,45 @@ fn quote(path: &str) -> String {
     format!("'{}'", path.replace('\'', "'\\''"))
 }
 pub fn try_paste(view: &Rc<View>) -> bool {
-    try_ssh_paste(view, false) || try_local_paste(view, false)
+    try_ssh_paste(view, false) || try_local_paste(view, false, false)
 }
 
 pub fn try_image_key(view: &Rc<View>) -> bool {
-    try_ssh_paste(view, false) || try_local_paste(view, true)
+    try_ssh_paste(view, false) || try_local_paste(view, true, false)
+}
+
+pub fn kimi_image_endpoint(view: &View) -> Option<crate::launches::KimiImageEndpoint> {
+    let pane = view.target.borrow();
+    crate::launches::kimi_image_endpoint(&view.session, &pane, pane_pid(view, &pane)?)
 }
 
 /// The Controls action explicitly requests PNG even from a mixed-format offer.
 pub fn try_attach_from_controls(view: &Rc<View>) -> bool {
-    try_ssh_paste(view, true) || try_local_paste(view, true)
+    try_ssh_paste(view, true) || try_local_paste(view, true, true)
 }
 
-fn try_local_paste(view: &Rc<View>, require_foreground: bool) -> bool {
+fn try_local_paste(view: &Rc<View>, require_foreground: bool, desktop_clipboard: bool) -> bool {
     let stage = CONFIGURATION.with(|c| c.borrow().as_ref().and_then(|c| c.stage.clone()));
-    crate::image_attach::try_clipboard_paste(view, stage, require_foreground)
+    crate::image_attach::try_clipboard_paste(view, stage, require_foreground, desktop_clipboard)
 }
 
 /// Upload a PNG-only clipboard offer through the original saved SSH terminal.
 /// Other clipboard formats and unregistered panes retain their normal keys.
+enum UploadResult {
+    Path(String),
+    KimiDraft,
+}
+
+// The Kimi receiver can report a transport failure before GDK finishes
+// reading the image. GTK also drains this channel, so a second error must
+// never wait for the first one to be consumed.
+fn report_clipboard_error(
+    tx: &std::sync::mpsc::SyncSender<Result<UploadResult, String>>,
+    error: String,
+) {
+    let _ = tx.try_send(Err(error));
+}
+
 fn try_ssh_paste(view: &Rc<View>, explicit_png: bool) -> bool {
     use std::sync::atomic::Ordering;
     let clipboard = view.area.display().clipboard();
@@ -118,6 +137,7 @@ fn try_ssh_paste(view: &Rc<View>, explicit_png: bool) -> bool {
         return false;
     };
     let original_pid = pane_pid(view, &pane).unwrap_or(0);
+    let kimi = crate::launches::kimi_image_endpoint(&view.session, &pane, original_pid);
     let transport = crate::launches::image_transport(&view.session, &pane, original_pid);
     let explicit_fixture = TARGETS.with(|t| {
         t.borrow()
@@ -198,6 +218,31 @@ fn try_ssh_paste(view: &Rc<View>, explicit_png: bool) -> bool {
     view.status
         .set_text(&format!("Copying clipboard image to {}…", profile.name));
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let (notify_key, key_ready) = std::sync::mpsc::sync_channel(1);
+    let permit = std::sync::Arc::new(permit);
+    let uploaded = kimi.zip(transport.clone()).map(|(target, token)| {
+        let (path, pending) = std::sync::mpsc::sync_channel(1);
+        let (tx, allowed, permit) = (tx.clone(), allowed.clone(), permit.clone());
+        std::thread::spawn(move || {
+            let _permit = permit;
+            let response = crate::remote_paste_upload::attach_original(
+                &target.binary,
+                &target.socket,
+                pending,
+                &allowed,
+                &token,
+                original_pid,
+                || {
+                    notify_key
+                        .try_send(())
+                        .map_err(|_| "Image target closed".into())
+                },
+            )
+            .map(|()| UploadResult::KimiDraft);
+            let _ = tx.try_send(response);
+        });
+        path
+    });
     let (valid, ticket) = (current.clone(), allowed.clone());
     crate::clipboard::ingest_png(
         &clipboard,
@@ -210,40 +255,53 @@ fn try_ssh_paste(view: &Rc<View>, explicit_png: bool) -> bool {
             let image = match result {
                 Ok(v) => v,
                 Err(e) => {
-                    let _ = tx.send(Err(e));
+                    report_clipboard_error(&tx, e);
                     return;
                 }
             };
             if !valid() {
                 let _ = std::fs::remove_file(&image.path);
-                let _ = tx.send(Err("Image paste cancelled before upload".into()));
+                report_clipboard_error(&tx, "Image paste cancelled before upload".into());
                 return;
             }
             std::thread::spawn(move || {
                 let _permit = permit;
                 let result = std::fs::read(&image.path)
                     .map_err(|_| "Staged PNG unavailable".to_string())
-                    .and_then(|bytes| {
-                        if let Some(token) = transport.as_deref() {
-                            crate::remote_paste_upload::upload_original(
-                                &profile,
-                                &bytes,
-                                &ticket,
-                                Duration::from_secs(60),
-                                token,
-                                original_pid,
-                            )
-                        } else {
-                            crate::remote_paste_upload::upload(
-                                &profile,
-                                &bytes,
-                                &ticket,
-                                Duration::from_secs(60),
-                            )
-                        }
+                    .and_then(|bytes| match transport.as_deref() {
+                        Some(token) => crate::remote_paste_upload::upload_original(
+                            &profile,
+                            &bytes,
+                            &ticket,
+                            Duration::from_secs(60),
+                            token,
+                            original_pid,
+                        ),
+                        None => crate::remote_paste_upload::upload(
+                            &profile,
+                            &bytes,
+                            &ticket,
+                            Duration::from_secs(60),
+                        ),
                     });
                 let _ = std::fs::remove_file(&image.path);
-                let _ = tx.send(result);
+                match (result, uploaded) {
+                    (Ok(path), Some(receiver)) => {
+                        let delivered = serde_json::to_vec(&path)
+                            .map_err(|e| e.to_string())
+                            .and_then(|bytes| {
+                                receiver
+                                    .try_send(bytes)
+                                    .map_err(|_| "Original SSH image target closed".into())
+                            });
+                        if let Err(error) = delivered {
+                            let _ = tx.try_send(Err(error));
+                        }
+                    }
+                    (result, _) => {
+                        let _ = tx.try_send(result.map(UploadResult::Path));
+                    }
+                }
             });
         },
     );
@@ -255,6 +313,7 @@ fn try_ssh_paste(view: &Rc<View>, explicit_png: bool) -> bool {
             .map(|t| t.generation),
     );
     let deadline = Instant::now() + Duration::from_secs(75);
+    let mut key_delivery: Option<std::sync::mpsc::Receiver<Result<(), String>>> = None;
     let mut delivery: Option<std::sync::mpsc::Receiver<Result<(), String>>> = None;
     glib::timeout_add_local(Duration::from_millis(16), move || {
         let Some(view) = weak.upgrade() else {
@@ -266,6 +325,35 @@ fn try_ssh_paste(view: &Rc<View>, explicit_png: bool) -> bool {
                 view.status.set_text("Image paste cancelled: focus, pane, endpoint or clipboard changed. No alternate destination used.");
             }
             return glib::ControlFlow::Break;
+        }
+        if key_ready.try_recv().is_ok() {
+            match view.guarded_image_input(pane.clone(), "\u{16}".into(), true, allowed.clone()) {
+                Ok(receipt) => key_delivery = Some(receipt),
+                Err(error) => {
+                    if view.end_image_paste(&allowed) {
+                        view.warn(&error);
+                    }
+                    return glib::ControlFlow::Break;
+                }
+            }
+        }
+        if let Some(receive) = key_delivery.as_ref() {
+            match receive.try_recv() {
+                Ok(Ok(())) => key_delivery = None,
+                Ok(Err(error)) => {
+                    if view.end_image_paste(&allowed) {
+                        view.warn(&error);
+                    }
+                    return glib::ControlFlow::Break;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    if view.end_image_paste(&allowed) {
+                        view.warn("Original SSH terminal closed during image delivery");
+                    }
+                    return glib::ControlFlow::Break;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => (),
+            }
         }
         if let Some(receive) = delivery.as_ref() {
             match receive.try_recv() {
@@ -285,8 +373,8 @@ fn try_ssh_paste(view: &Rc<View>, explicit_png: bool) -> bool {
             }
         }
         match rx.try_recv() {
-            Ok(Ok(path)) => {
-                match view.guarded_image_path(pane.clone(), quote(&path), allowed.clone()) {
+            Ok(Ok(UploadResult::Path(path))) => {
+                match view.guarded_image_input(pane.clone(), quote(&path), false, allowed.clone()) {
                     Ok(receive) => delivery = Some(receive),
                     Err(e) => {
                         if view.end_image_paste(&allowed) {
@@ -295,6 +383,13 @@ fn try_ssh_paste(view: &Rc<View>, explicit_png: bool) -> bool {
                         return glib::ControlFlow::Break;
                     }
                 }
+            }
+            Ok(Ok(UploadResult::KimiDraft)) => {
+                if view.end_image_paste(&allowed) {
+                    view.status
+                        .set_text("PNG attached to the original Kimi draft");
+                }
+                return glib::ControlFlow::Break;
             }
             Ok(Err(e)) => {
                 if view.end_image_paste(&allowed) {
@@ -318,6 +413,33 @@ fn try_ssh_paste(view: &Rc<View>, explicit_png: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipboard_error_never_waits_for_an_earlier_ssh_failure() {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        assert!(tx.try_send(Err("SSH target closed".into())).is_ok());
+
+        // Simulate the GTK callback without risking a hung test on regression.
+        let (returned, completion) = std::sync::mpsc::channel();
+        let callback = std::thread::spawn(move || {
+            report_clipboard_error(&tx, "Clipboard changed".into());
+            let _ = returned.send(());
+        });
+        let result = completion.recv_timeout(Duration::from_secs(2));
+        let first = rx.try_recv();
+        drop(rx);
+        callback.join().unwrap();
+        assert!(result.is_ok(), "Clipboard callback blocked the UI thread");
+        assert!(matches!(first, Ok(Err(message)) if message == "SSH target closed"));
+    }
+
+    #[test]
+    fn clipboard_error_reaches_the_ui_when_it_arrives_first() {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        report_clipboard_error(&tx, "Clipboard changed".into());
+        assert!(matches!(rx.try_recv(), Ok(Err(message)) if message == "Clipboard changed"));
+    }
+
     #[test]
     fn endpoint_binding_ignores_recency_but_rejects_retargeting_or_credentials() {
         let p:Profile=serde_json::from_value(serde_json::json!({"id":"endpoint_generated","machine_id":"machine_generated","name":"Generated","group":"","protocol":"SSH","server":"127.0.0.1:22222","username":"","secret_reference":"generated","favorite":false,"last_used":0,"tags":[]})).unwrap();

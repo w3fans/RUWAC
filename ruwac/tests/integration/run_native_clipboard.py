@@ -36,6 +36,12 @@ def run_fixtures(args, evidence, env):
         ('word-selection', 'native_word_selection.py', ['--clipboard-preferences']),
         ('selection-history', 'selection_history.py', ['--plain-shell', '--edge', 'outside', '--external-unicode-primary']),
         ('kimi-selection', 'native_nested_clipboard.py', ['--kimi-node-selection']),
+        ('managed-kimi-attach', 'kimi_image_attachment.py', ['--generated-provider', '--ctrl-v']),
+        ('managed-kimi-cancel', 'kimi_image_attachment.py',
+         ['--generated-provider', '--ctrl-v', '--cancel-on-tab-switch']),
+        ('managed-kimi-controls', 'kimi_image_attachment.py', ['--generated-provider']),
+        ('rdp-copy-trust', 'native_rdp_copy_trust.py', []),
+        ('nonbreaking-history', 'selection_history.py', ['--plain-shell', '--nonbreaking-space']),
     ]
     identities.extend(
         (f'{agent}-{mode}', 'native_local_ctrl_v.py',
@@ -45,32 +51,50 @@ def run_fixtures(args, evidence, env):
          + (['--replace-foreground'] if (agent, mode) == ('codex', 'direct') else []))
         for agent in ('codex', 'claude') for mode in ('direct', 'nested')
     )
+    identities.extend(
+        (f'kimi-{mode}', 'native_local_ctrl_v.py',
+         ['--engine', str(args.binary), '--agent', 'kimi', '--mode', mode, '--controls-attach'])
+        for mode in ('direct', 'nested')
+    )
+    if args.nested_clipboard:
+        identities = [
+            ('osc52-consent', 'native_nested_clipboard.py', ['--osc52-only']),
+            ('application-selection', 'native_program_selection.py', []),
+        ]
+    if args.machine_search:
+        identities = [('machine-search', 'native_machine_filters.py', [])]
     cases = []
+    case_file = evidence / 'native-cases.json'
+    case_file.write_text('[]\n')
     for name, script, options in identities:
         print(f'Running native clipboard fixture {name}', flush=True)
         output = evidence / name
         output.mkdir(mode=0o700)
-        subprocess.run(
+        process = subprocess.run(
             [sys.executable, '-E', '-B', str(fixtures / script), '--binary', str(args.binary),
              '--gui', str(args.gui), '--evidence', str(output), *options],
-            env=env, check=True,
+            env=env, check=False,
         )
         receipts = list(output.glob('*/acceptance.json'))
         if (output / 'acceptance.json').is_file():
             receipts.append(output / 'acceptance.json')
         if len(receipts) != 1:
+            process.check_returncode()
             raise RuntimeError(f'Expected one native receipt for {name}')
         receipt = json.loads(receipts[0].read_text())
-        for case in receipt['cases']:
+        for case in receipt['keyboard_cases' if args.machine_search else 'cases']:
             # Each agent run checks these, while one run supplies the
             # ordinary terminal and explicit text contract evidence.
             if (
-                name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'word-selection', 'selection-history', 'kimi-selection', 'codex-direct')
-                or case['id'].startswith(('LOCAL-PNG-', 'CONTROLS-PNG-'))
+                args.nested_clipboard or args.machine_search
+                or name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'word-selection', 'selection-history', 'kimi-selection', 'rdp-copy-trust', 'nonbreaking-history', 'codex-direct')
+                or name.startswith('managed-kimi-')
+                or case['id'].startswith(('LOCAL-PNG-', 'LOCAL-TEXT-CTRL-V-', 'CONTROLS-PNG-'))
                 or case['id'] == 'NATIVE-CONFIGURED-PASTE'
             ):
                 cases.append(case)
-        (evidence / 'native-cases.json').write_text(json.dumps(cases, indent=2) + '\n')
+        case_file.write_text(json.dumps(cases, indent=2) + '\n')
+        process.check_returncode()
     return 0
 
 
@@ -78,6 +102,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('binary', 'gui', 'driver', 'evidence'):
         parser.add_argument('--' + name, type=Path, required=True)
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument('--nested-clipboard', action='store_true')
+    scope.add_argument('--machine-search', action='store_true')
     args = parser.parse_args()
 
     evidence = args.evidence.resolve(strict=True)

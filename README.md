@@ -48,6 +48,26 @@ Updates preserve terminal processes and saved configuration. Reopen the GUI to
 load updated code; RDP connections reconnect after reopening. Already running
 programs and daemons keep the code and environment they started with.
 
+**Preferences → Restore previous workspace on startup** is on by default.
+Closing the desktop saves the tab layout and leaves terminal processes running.
+Opening it again reconnects to those sessions. Turn this off to start with a
+fresh workspace. You can still attach to existing terminals through **Sessions**.
+
+When the updated engine has no saved layout, startup offers detached workspaces
+on older engines. You can also use **Preferences → Restore from older engine…**
+in the updated desktop. Close the older desktop and detach its clients first.
+
+* **Reopen live** opens the old workspace in a separate window. Programs,
+  connections and process IDs stay on their original engine.
+* **Move to fresh shells…** lists the sessions for review. After confirmation,
+  RUWAC starts one new local shell per eligible session, restores terminal tab
+  titles and splits alongside your current tabs, and saves the new layout.
+  It then closes the listed old panes and retires the older engine if empty.
+  Save your work first. This ends old jobs and SSH connections. Shell state,
+  working directories and scrollback do not transfer. Commands are never replayed.
+  Sessions outside the saved layout and sessions containing ended or restored
+  panes stay on their original engine.
+
 To check which engine your terminals actually use, run `ruwac engine status`.
 It reports both the installed CLI and the running engine without starting or
 restarting anything. The GUI terminal footer also identifies a preserved older
@@ -60,8 +80,7 @@ information on an authenticated SSH endpoint. Use `--json` for automation.
 
 After updating, open **Updates → Open updated engine**, or run `ruwac engine gui`. This opens a separate
 GUI window with its own socket, workspace and durable terminal history. Your
-original window and terminals keep running. Sessions are not migrated between
-engines. For terminal-only use, `ruwac engine new` returns argument arrays for
+original window and terminals keep running. Programs stay on the engine that owns them. For terminal-only use, `ruwac engine new` returns argument arrays for
 launching a new session or GUI; retain the included `RUWAC_STATE_FILE` setting
 when reconnecting so engine restarts recover the same history. For the normal
 per-user route, `ruwac engine activate` starts the installed engine from an
@@ -342,14 +361,66 @@ again; late clipboard replies are ignored until then.
 
 “Machines” toggles the sidebar; Alt+M searches names, full groups, endpoints and tags. Favorites and recent-use filters are available. All matching profiles appear in one scrollable list; group headings collapse or expand their machines. Choose a Remmina file explicitly to preview approved nonsecret metadata, then import it. The keyring checkbox copies available saved service passwords into RUWAC's Secret Service entries; existing RUWAC passwords are retained. Certificates and private key files are excluded. To update an existing endpoint's metadata, preview the file, explicitly select its endpoint identity, and use Review merge into selected endpoint. Review the field changes before Apply; local IDs, credential references, trust/key paths and preferences are preserved. Active endpoints and changes made after review require closing tabs or reviewing again. Cancel leaves metadata unchanged; Undo restores the previous private library. RDP entries open native tabs; SSH entries create daemon-owned SSH terminals. Native profile editing and Set/replace/forget credential controls are implemented.
 
-## Pasting images into SSH terminals
+## Use Codex voice over SSH
 
-Use Ctrl+V to attach a screenshot when an SSH bookmark's terminal
-is focused and the clipboard contains only a PNG. RUWAC copies it to the same
-SSH endpoint and pastes its remote path into that original pane. Continue typing
-in the same pane while it uploads. Ctrl+Shift+V also accepts PNG-only offers and
-pastes text from a text clipboard. Ordinary local Codex clipboard behavior and
-the explicit local/remote draft-attachment actions use their existing paths.
+1. On the computer with the microphone, select your microphone and speakers in Sound settings.
+2. In RUWAC, choose **Open remote agent…**, the SSH machine, **Codex** and the **RUWAC** backend.
+   Keep the default command and check **Enable audio controls in a separate agent session**.
+3. Choose a conversation. Click **Share microphone and speakers** and wait for confirmation.
+   Give the remote audio devices a moment to connect, then press **F8** or enter `/voice`
+   in a Codex session with voice access. Codex handles the conversation and sends voice
+   data to its service. Use `/voice stop` and stop sharing when done.
+4. Sharing stays on between turns. Leaving the pane stops it. To resume, share again
+   before restarting voice. An ordinary SSH terminal cannot gain the private audio
+   connection retroactively.
+
+On supported Linux hosts the launcher uses `ruwac codex-voice` to resume Codex with
+a private PipeWire connection. An older desktop with audio controls can use that
+command directly in **Command** against an updated host. Custom commands and older
+hosts retain their original launch. The adapter needs Python 3, Codex, PipeWire
+with its ALSA plugin, WirePlumber, `dbus-run-session`, `pacat` and `pactl` on the SSH
+host. On Fedora install `pipewire-alsa` alongside the [audio prerequisites](spec/RUWAC_REMOTE_VOICE.md#optional-fedora-setup).
+The remote computer needs no physical sound hardware. The test used the Codex
+0.177.4 voice helper, generated audio, OpenSSH and a local WebRTC peer. Account
+access and physical microphone quality depend on your setup.
+
+## Dictate into a terminal
+
+Choose a terminal, open **Main menu → Dictate…** and select **Start recording**.
+Choose **Stop and transcribe**, edit the draft and select **Paste into terminal**.
+RUWAC pastes one line without sending Enter. This also works inside existing
+SSH or agent terminals. The pasted text goes to the foreground program and
+can appear in its history. Audio stays on the desktop running RUWAC.
+
+Recording uses the desktop's default microphone through `pactl` and `parec`.
+Select the input in Sound settings first. If you connect over RDP, enable
+microphone redirection in the connecting client and reconnect if supported.
+**Open WAV…** accepts a local 16-bit PCM recording (mono or stereo, 8–48 kHz).
+Both paths accept up to 60 seconds. Losing dialog focus during capture cancels
+the recording. Closing the dialog discards the draft.
+
+For offline recognition, install [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.3)
+and place `whisper-cli` in your PATH or `~/.local/share/RUWAC/dictation/`.
+Place the multilingual [ggml-base.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin)
+model in that directory. The tested model's SHA-256 is
+`60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe`.
+These optional files are installed separately. RUWAC does not download them
+or contact a transcription service. Native agent voice controls remain separate.
+
+## Pasting screenshots and clipboard text
+
+Press **Ctrl+V** to attach a screenshot to a ready Codex, Claude Code, or Kimi
+Code draft in a supported terminal. This includes local and supported nested
+RUWAC sessions. Use an image-capable model in Kimi Code. When no image route
+applies, the terminal application receives Ctrl+V as a control key.
+
+Use **Ctrl+Shift+V** for explicit desktop clipboard paste. For an explicit
+screenshot attachment, choose the agent's PNG action in **Controls**. It can
+select the PNG from a clipboard offering both text and an image.
+
+In a supported saved SSH terminal, RUWAC sends the PNG through the original
+connection to the selected pane. The remote path route inserts the private PNG
+path into that pane. Managed Kimi uses the agent's clipboard image reader.
 
 Changing tabs, panes, active window, endpoint configuration or clipboard owner
 cancels pending path delivery. A new image paste supersedes the previous one.
@@ -440,7 +511,9 @@ The per-user installer adds a RUWAC desktop launcher and commands in the standar
 
 Tab widths stay steady during title/status updates, hovering and switching. Short names use shorter tabs when the tab set changes; long titles ellipsize within the existing width. Inactive tabs have borders and visible close buttons. **Compact tabs** reduces padding while keeping text and status icons readable; **Two tab rows** is also available in Preferences. Hold **Alt** to show the first ten shortcuts (**1–9**, then **0**); Map keys mode continues to send them to the application.
 
-When the last local shell ends, its tab keeps the output and offers **Recreate**, **New terminal**, and **New & close**. Recreate starts a fresh local shell or uses the saved remote launch. New terminal keeps the ended tab; New & close creates a local terminal before closing it. If creation fails, the old tab remains open.
+Type `exit` and press Enter in a GUI terminal to remove the finished session. If another window in that session is still running, RUWAC switches to it. Exiting the last ordinary local shell closes the empty window. A clean SSH logout after an explicit `exit` also closes its tab. Closing a tab with its close button simply detaches it.
+
+A dropped SSH connection, restored history or the final tab of an explicit `--session` attachment keeps recovery controls. **Recreate** starts a fresh local shell or uses the saved remote launch. **New terminal** keeps the ended tab. **New & close** creates a local terminal before closing it. If creation fails, the old tab remains open.
 
 The full headless suite and three genuine SSH remote-PTY detach/reattach cycles also pass on an authorized Fedora host. This does not establish external RDP login or physical-desktop acceptance. See [all remaining product gates](spec/RUWAC_PRODUCT_COMPLETION.md).
 
@@ -705,6 +778,14 @@ Remmina's TLS-error bypass is not imported. On a self-signed RDP server, use
 **Review certificate** and verify its identity before trusting it. Fedora Remote
 Login needs the RDP service account and the separate GNOME desktop account;
 configure both before enabling automatic sign-in.
+
+Since v0.6.23, **Copy machine…** clears saved RDP endpoint fingerprints from
+the copy and keeps configured CA file references. If an older copy reports
+**Saved RDP certificate belongs to another endpoint; review trust again**, open
+**Machines → Edit** for the copied endpoint and expand **Advanced connection
+settings**. Clear the inherited fingerprint in **RDP CA file or approved
+certificate fingerprint**. Choose **Save & Connect**, then verify the new
+endpoint's certificate in **Review certificate** before approving it.
 
 Terminal selection joins soft screen wraps and retains actual line breaks. It
 also removes row padding after shell continuation backslashes. Current daemons supply wrap metadata directly. Compatible older daemons supply it

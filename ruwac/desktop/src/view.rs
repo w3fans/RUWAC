@@ -517,6 +517,65 @@ pub(crate) fn watch_worker_wake(
     Some(task)
 }
 
+// Recognize a submitted exit without keeping terminal input or parsing shell history.
+// Only a subsequent end of the entire session can cause retirement.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+enum ExitInput {
+    #[default]
+    Start,
+    E,
+    Ex,
+    Exi,
+    Exit,
+    Other,
+    Submitted,
+}
+impl ExitInput {
+    fn feed(self, text: &str) -> Self {
+        use ExitInput::*;
+        text.bytes().fold(self, |state, b| match (state, b) {
+            (Exit | Submitted, b'\r' | b'\n') => Submitted,
+            (_, b'\r' | b'\n' | 0x15 | 3) => Start,
+            (Start | Submitted, b'e') => E,
+            (Start | Submitted, b' ') => Start,
+            (E, b'x') => Ex,
+            (Ex, b'i') => Exi,
+            (Exi, b't') | (Exit, b' ') => Exit,
+            _ => Other,
+        })
+    }
+}
+#[test]
+fn exit_requires_a_complete_command() {
+    use ExitInput::*;
+    assert_eq!(Start.feed("pwd\rex").feed("it\r"), Submitted);
+    assert_eq!(Start.feed(" exit \n"), Submitted);
+    for other in ["echo exit\r", "exit", "exiting\n", "exit\rmore", "exit\x03"] {
+        assert_ne!(Start.feed(other), Submitted);
+    }
+}
+
+fn retire_session(tabs: i32, attached: bool, remote: bool, submitted: bool, clean: bool) -> bool {
+    if tabs == 1 && attached {
+        return false;
+    }
+    if remote {
+        submitted && clean
+    } else {
+        tabs > 1 || submitted
+    }
+}
+
+#[test]
+fn explicit_exit_keeps_attached_history_and_failed_connections() {
+    assert!(retire_session(1, false, false, true, true));
+    assert!(!retire_session(1, true, false, true, true));
+    assert!(!retire_session(1, false, false, false, true));
+    assert!(retire_session(2, false, true, true, true));
+    assert!(!retire_session(2, false, true, true, false));
+    assert!(!retire_session(2, false, true, false, true));
+}
+
 pub struct View {
     pub session: String,
     pub root: gtk::Box,
@@ -550,6 +609,9 @@ pub struct View {
     retiring: Cell<bool>,
     /// Set once the person types or pastes here.
     typed: Cell<bool>,
+    pub explicit_attachment: Cell<bool>,
+    exit_input: Cell<ExitInput>,
+    exit_submitted: Cell<Option<std::time::Instant>>,
     pub broker: Broker,
     image_paste: RefCell<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>>,
     window_index: Cell<Option<usize>>,
@@ -754,6 +816,9 @@ impl View {
             seen_running: Cell::new(false),
             retiring: Cell::new(false),
             typed: Cell::new(false),
+            explicit_attachment: Cell::new(false),
+            exit_input: Cell::default(),
+            exit_submitted: Cell::default(),
             broker,
             image_paste: RefCell::new(None),
             window_index: Cell::new(None),
@@ -1206,6 +1271,7 @@ impl View {
         let w = Rc::downgrade(&v);
         wheel.connect_scroll(move |g, dx, dy| {
             if let Some(v) = w.upgrade() {
+                v.cancel_kimi_image_for_input();
                 if !v.selection_dragging.get()
                     && v.mouse_enabled()
                     && !g
@@ -1975,6 +2041,7 @@ impl View {
     }
     fn set_target(&self, target: String) {
         if *self.target.borrow() != target {
+            self.exit_input.set(ExitInput::Start);
             self.clear_selection();
             self.history_request
                 .set(self.history_request.get().saturating_add(1));
@@ -2037,6 +2104,11 @@ impl View {
             false
         }
     }
+    fn cancel_kimi_image_for_input(&self) {
+        if self.image_paste_pending() && crate::remote_paste::kimi_image_endpoint(self).is_some() {
+            self.cancel_image_paste();
+        }
+    }
     pub fn cancel_image_paste(&self) {
         if let Some(ticket) = self.image_paste.borrow_mut().take() {
             ticket.store(false, std::sync::atomic::Ordering::Release);
@@ -2050,17 +2122,20 @@ impl View {
         *self.image_paste.borrow_mut() = Some(ticket.clone());
         ticket
     }
-    pub fn guarded_image_path(
+    pub fn guarded_image_input(
         &self,
         pane: String,
         text: String,
+        keyboard: bool,
         allowed: std::sync::Arc<std::sync::atomic::AtomicBool>,
     ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
         self.typed.set(true);
+        self.exit_input.set(ExitInput::Other);
         let (done, rx) = std::sync::mpsc::sync_channel(1);
         self.worker.borrow().send(Command::GuardedPaste {
             pane,
             text,
+            keyboard,
             allowed,
             done,
         })?;
@@ -2101,7 +2176,14 @@ impl View {
             self.warn(&e);
         }
     }
+    fn observe_input(&self, text: &str) {
+        let state = self.exit_input.get().feed(text);
+        self.exit_input.set(state);
+        self.exit_submitted
+            .set((state == ExitInput::Submitted).then(std::time::Instant::now));
+    }
     pub fn input(&self, text: &str) {
+        self.cancel_kimi_image_for_input();
         self.clear_selection();
         self.cancel_inline_history();
         if self.history_offset.replace(0) > 0 {
@@ -2117,6 +2199,7 @@ impl View {
             }
             return;
         }
+        self.observe_input(text);
         self.copy_gesture.set(Some(std::time::Instant::now()));
         self.command(
             "client.input",
@@ -2138,6 +2221,7 @@ impl View {
             return;
         }
         self.typed.set(true);
+        self.observe_input(&text);
         if let Err(e) = self
             .worker
             .borrow()
@@ -2159,6 +2243,8 @@ impl View {
         // History restored without its process stays readable after an
         // explicit reconnect instead of closing like a fresh exit.
         self.seen_running.set(false);
+        self.exit_input.set(ExitInput::Start);
+        self.typed.set(false);
         self.status.set_text("Reconnecting to daemon…");
         let old = self
             .worker
@@ -2236,24 +2322,37 @@ impl View {
             {
                 self.seen_running.set(true);
             }
-            if s.session_ended && !self.finished.get() && !self.retiring.get() {
-                // A local shell the person exited closes. Remote sessions (a
-                // dropped SSH connection looks the same) and programs that
-                // ended by themselves stay readable with Reconnect / Close.
+            if let Some(ids) = &s.ended_panes
+                && !self.finished.get()
+                && !self.retiring.get()
+            {
+                // A dropped SSH connection must stay recoverable. Only a recent
+                // explicit exit followed by success counts as a remote logout.
+                let remote = crate::launches::is_remote(&self.session, &self.target.borrow());
+                let submitted = self.exit_input.get() == ExitInput::Submitted
+                    && self
+                        .exit_submitted
+                        .get()
+                        .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(5));
+                let clean = panes
+                    .iter()
+                    .any(|p| p["id"] == self.target.borrow().as_str() && p["exit_code"] == 0);
                 if self.seen_running.get()
                     && self.typed.get()
-                    && !crate::launches::is_remote(&self.session, &self.target.borrow())
                     && self
                         .root
                         .ancestor(adw::TabView::static_type())
                         .and_then(|w| w.downcast::<adw::TabView>().ok())
-                        .is_some_and(|tabs| tabs.n_pages() > 1)
+                        .is_some_and(|tabs| {
+                            retire_session(
+                                tabs.n_pages(),
+                                self.explicit_attachment.get(),
+                                remote,
+                                submitted,
+                                clean,
+                            )
+                        })
                 {
-                    let ids: Vec<_> = panes
-                        .iter()
-                        .filter(|p| p["ended"] == true && p["restored"] != true)
-                        .filter_map(|p| p["id"].as_str())
-                        .collect();
                     if ids.is_empty() {
                         self.finished.set(true);
                     } else {
@@ -2832,6 +2931,7 @@ impl View {
             }
         }
         if !release {
+            self.cancel_kimi_image_for_input();
             self.focus_at(x, y);
         }
         if button == 2 {

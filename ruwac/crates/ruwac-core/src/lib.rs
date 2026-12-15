@@ -136,6 +136,7 @@ struct State {
     sessions: HashMap<String, Session>,
     clients: HashMap<String, Client>,
     histories: HashMap<String, HistoryPin>,
+    provider_images: Vec<image::PendingImage>,
     tx: mpsc::Sender<Message>,
     cache: HashMap<(Option<String>, String), (String, Result<Value>)>,
     order: VecDeque<(Option<String>, String)>,
@@ -163,6 +164,7 @@ pub fn start_with_store(store: Option<Store>) -> std::io::Result<Handle> {
         sessions: HashMap::new(),
         clients: HashMap::new(),
         histories: HashMap::new(),
+        provider_images: Vec::new(),
         tx,
         cache: HashMap::new(),
         order: VecDeque::new(),
@@ -331,6 +333,7 @@ pub fn start_with_store(store: Option<Store>) -> std::io::Result<Handle> {
                     }
                 }
             }
+            s.refresh_provider_images();
         }
     });
     Ok(handle)
@@ -776,7 +779,7 @@ impl State {
                 json!({"name":"ruwac","implementation":"spike","package":env!("CARGO_PKG_VERSION"),"protocol":0}),
             ),
             "capabilities" => Ok(
-                json!({"terminal_size_limits":ruwac_protocol::TerminalLimits::CURRENT,"max_render_response_bytes":ruwac_protocol::MAX_RENDER_FRAME,"render_cell_encodings":["palette-v1"],"job_metadata":true,"job_metadata_no_argv":true,"structured_agent_state":false,"recovery":self.store.is_some(),"primary_buffer_history":true,"extended_terminal_styles":true,"kitty_keyboard_input":false,"history_checkpoints":"private canonical active and hidden primary tail, 50000 lines or 512 KiB per pane; processes restore ended","desktop_clipboard":false,"program_clipboard_offers":1,"primary":false,"graphics":false,"image_attachment":true,"image_attachment_adapters":["codex draft path"],"image_attachment_submits":false,"ssh_transport":"authenticated OpenSSH through CLI --host","shared_focus":false,"independent_client_focus":true,"non_sizing_viewer":1,"controller_owned_sizing":1,"pane_divider_cells":true,"client_zoom":true,"atomic_paste":true,"safe_stop":"daemon.stopIfIdle","confirmed_restart":self.store.is_some(),"max_paste_bytes":paste::MAX_BYTES,"pty_sizing":"legacy_minimum: minimum sizing attachments; controller_owned: canonical grid and explicit connection lease; viewers never vote","split":"persistent horizontal/vertical tree, sixteen panes","capture_limit":2000,"capture_formats":["plain","ansi"],"ansi_capture_max_bytes":65536,"history_page_limit":500,"history_style_encoding":"runs-v1","scrollback_default":50000,"max_text_bytes":ruwac_protocol::MAX_TEXT}),
+                json!({"terminal_size_limits":ruwac_protocol::TerminalLimits::CURRENT,"max_render_response_bytes":ruwac_protocol::MAX_RENDER_FRAME,"render_cell_encodings":["palette-v1"],"job_metadata":true,"job_metadata_no_argv":true,"structured_agent_state":false,"recovery":self.store.is_some(),"primary_buffer_history":true,"extended_terminal_styles":true,"kitty_keyboard_input":false,"history_checkpoints":"private canonical active and hidden primary tail, 50000 lines or 512 KiB per pane; processes restore ended","desktop_clipboard":false,"program_clipboard_offers":1,"primary":false,"graphics":false,"image_attachment":true,"image_attachment_adapters":["codex draft path","claude draft path","kimi clipboard"],"kimi_headless_clipboard":true,"image_attachment_submits":false,"ssh_transport":"authenticated OpenSSH through CLI --host","shared_focus":false,"independent_client_focus":true,"non_sizing_viewer":1,"controller_owned_sizing":1,"pane_divider_cells":true,"client_zoom":true,"atomic_paste":true,"safe_stop":"daemon.stopIfIdle","confirmed_restart":self.store.is_some(),"max_paste_bytes":paste::MAX_BYTES,"pty_sizing":"legacy_minimum: minimum sizing attachments; controller_owned: canonical grid and explicit connection lease; viewers never vote","split":"persistent horizontal/vertical tree, sixteen panes","capture_limit":2000,"capture_formats":["plain","ansi"],"ansi_capture_max_bytes":65536,"history_page_limit":500,"history_style_encoding":"runs-v1","scrollback_default":50000,"max_text_bytes":ruwac_protocol::MAX_TEXT}),
             ),
             "schema" => Ok(schema()),
             "describe" => Ok(

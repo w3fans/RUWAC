@@ -2,6 +2,53 @@
 
 ## Unreleased
 
+## v0.6.27 — 2026-12-15 — Stable source release
+
+- Route native Codex voice through a private PipeWire connection when sharing audio with an SSH agent.
+- Add optional local dictation from a microphone or WAV file with an editable draft and explicit paste.
+- Find Fedora ALSA plugins for new local terminals while preserving explicit plugin paths.
+
+## v0.6.26 — 2026-12-14 — Stable source release
+
+- Restore saved terminal workspaces by default and offer live sessions from older engines after an update.
+- Add a confirmed move to fresh local shells that saves the new layout before closing the listed old programs.
+- Remove finished GUI terminal sessions after an explicit exit, including the last ordinary shell and sessions with multiple ended windows.
+
+## v0.6.25 — 2026-12-13 — Stable source release
+
+- Keep other tabs and sessions open when a new RDP connection worker cannot start.
+- Keep audio sharing off and allow a retry when the desktop cannot start the audio monitor.
+- Prevent the desktop from freezing when an SSH screenshot transfer and a clipboard read fail together.
+- Check clipboard, machine search and RDP behavior more closely during release testing and reject timed-out test results.
+
+## v0.6.24 — 2026-12-13 — Stable source release
+
+- Keep nested screenshot attachment active during pointer hover after closing Controls.
+
+## v0.6.23 — 2026-12-13 — Stable source release
+
+- Require fresh endpoint certificate approval when copying a machine with saved RDP fingerprints.
+- Attach screenshots from Controls to local Kimi Code drafts in direct and nested terminals.
+
+## v0.6.22 — 2026-12-12 — Stable source release
+
+- Fix terminal drag selection when an application leaves a nonbreaking space at the end of a line.
+- Verify retained desktop selections and middle-click paste between nested SSH terminals.
+
+## v0.6.21 — 2026-12-12 — Stable source release
+
+- Attach clipboard PNG screenshots with Ctrl+V in a foreground managed Kimi Code draft over saved SSH.
+- Cancel a pending remote screenshot attachment when switching away from its terminal before delivery.
+
+## v0.6.20 — 2026-12-12 — Stable source release
+
+- Attach PNG screenshots to managed headless Kimi drafts from the desktop Controls menu or the command line.
+- Extend native clipboard regression coverage for PRIMARY transfers between local and SSH terminals.
+
+## v0.6.19 — 2026-12-12 — Stable source release
+
+- Keep Alt+M machine searches out of saved connection addresses.
+
 ## v0.6.18 — 2026-12-12 — Stable source release
 
 - Restored ordinary mouse selection in nested terminals running the official Kimi Code CLI. When held mouse motion stays in the same terminal cell, the original application click is preserved.
