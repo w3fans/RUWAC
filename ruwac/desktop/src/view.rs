@@ -1,5 +1,7 @@
 #[path = "../../crates/ruwac-tui/src/word_boundary.rs"]
 mod word;
+#[path = "../../crates/ruwac-tui/src/wrapped_url.rs"]
+pub(crate) mod wrapped_url;
 use crate::terminal_history::History;
 use crate::{
     clipboard::{self, Broker},
@@ -84,13 +86,14 @@ fn copy_link_style(cell: &Value) -> Option<(&Value, &str, Option<&Value>)> {
     Some((cell.get(2)?, underline, extra.get("underline_color")))
 }
 // A TUI may render a hyperlink with an explicit newline and its own left
-// margin, losing terminal soft-wrap metadata. Repair only a matching styled
-// URL at the right edge; ordinary text/code continues to keep hard newlines.
-pub(crate) fn styled_url_continuation(
+// margin, losing terminal soft-wrap metadata. Match either an underlined
+// link or explicit query syntax at the right edge.
+pub(crate) fn grid_url_indent(
     previous: &Value,
     next: &Value,
     copied: &str,
     next_end: usize,
+    cols: usize,
 ) -> Option<usize> {
     let previous = previous.as_array()?;
     let next = next.as_array()?;
@@ -101,8 +104,25 @@ pub(crate) fn styled_url_continuation(
                 .is_some_and(|t| !t.is_empty() && !t.chars().all(char::is_whitespace))
     };
     let last = previous.iter().rposition(nonblank)?;
-    if previous.len().saturating_sub(last + 1) > 3 {
+    let gap = cols.max(previous.len()) - last - 1;
+    if gap > 3 {
         return None;
+    }
+    let first = next.iter().position(nonblank)?;
+    if first > 4 || first >= next_end {
+        return None;
+    }
+    // Never override a mismatch between styled links with plain-text inference.
+    if copy_link_style(&previous[last]).is_none() {
+        if first == 0 || copy_link_style(&next[first]).is_some() {
+            return None;
+        }
+        let text: String = next
+            .iter()
+            .filter(|c| c[1] != true)
+            .filter_map(|c| c[0].as_str())
+            .collect();
+        return wrapped_url::query_indent(copied, gap, &text, next_end);
     }
     let style = copy_link_style(&previous[last])?;
     for cell in previous[..=last].iter().rev() {
@@ -119,10 +139,6 @@ pub(crate) fn styled_url_continuation(
     }
     let token = copied.split_whitespace().next_back()?;
     if !token.starts_with("https://") && !token.starts_with("http://") {
-        return None;
-    }
-    let first = next.iter().position(nonblank)?;
-    if first > 4 || first >= next_end {
         return None;
     }
     let mut suffix = String::new();
@@ -153,14 +169,27 @@ pub(crate) fn styled_url_continuation(
     crate::web_route::parse(&format!("{token}{suffix}")).ok()?;
     Some(first)
 }
-fn selection_text(grid: &Value, mut a: (usize, usize), mut z: (usize, usize)) -> String {
+fn selection_text(grid: &Value, a: (usize, usize), z: (usize, usize)) -> String {
+    grid_text(grid, a, z, None).0
+}
+
+// Track the clicked cell through exactly the same margin removal as selection.
+// For hit testing retain only the logical line containing that cell.
+fn grid_text(
+    grid: &Value,
+    mut a: (usize, usize),
+    mut z: (usize, usize),
+    hit: Option<(usize, usize)>,
+) -> (String, Option<usize>) {
     if a > z {
         std::mem::swap(&mut a, &mut z);
     }
     let Some(rows) = grid["cells"].as_array() else {
-        return String::new();
+        return (String::new(), None);
     };
+    let cols = grid["cols"].as_u64().unwrap_or(0) as usize;
     let mut result = String::new();
+    let mut index = None;
     let mut skip_indent = 0;
     for r in a.0..=z.0.min(rows.len().saturating_sub(1)) {
         let Some(cells) = rows.get(r).and_then(Value::as_array) else {
@@ -173,13 +202,19 @@ fn selection_text(grid: &Value, mut a: (usize, usize), mut z: (usize, usize)) ->
             cells.len()
         };
         skip_indent = 0;
-        for cell in cells.iter().take(end).skip(start) {
+        for (c, cell) in cells.iter().enumerate().take(end).skip(start) {
+            if hit == Some((r, c)) {
+                index = Some(result.len());
+            }
             if cell[1] != true {
                 result.push_str(cell[0].as_str().unwrap_or(""));
             }
         }
         let wrapped = grid["wrapped"][r].as_bool().unwrap_or(false);
-        if r != z.0 && !wrapped {
+        if hit.is_some() && result.len() > crate::web_route::MAX_URL * 2 {
+            return (String::new(), None);
+        }
+        if r != z.0 {
             let next_end = if r + 1 == z.0 {
                 z.1.saturating_add(1)
             } else {
@@ -187,16 +222,57 @@ fn selection_text(grid: &Value, mut a: (usize, usize), mut z: (usize, usize)) ->
             };
             let continuation = rows
                 .get(r + 1)
-                .and_then(|next| styled_url_continuation(&rows[r], next, &result, next_end));
-            result.truncate(result.trim_end_matches(' ').len());
+                .and_then(|next| grid_url_indent(&rows[r], next, &result, next_end, cols));
             if let Some(indent) = continuation {
+                result.truncate(result.trim_end_matches(' ').len());
                 skip_indent = indent;
-            } else {
-                result.push('\n');
+            } else if !wrapped {
+                result.truncate(result.trim_end_matches(' ').len());
+                if let Some((target, _)) = hit {
+                    if r >= target {
+                        break;
+                    }
+                    result.clear();
+                } else {
+                    result.push('\n');
+                }
             }
         }
     }
-    result
+    (result, index)
+}
+fn grid_link_at(grid: &Value, row: usize, column: usize) -> Option<String> {
+    let rows = grid["cells"].as_array()?;
+    let mut first = row;
+    let mut budget = crate::web_route::MAX_URL * 2;
+    while first > 0 {
+        let prev = rows.get(first - 1)?.as_array()?;
+        if grid["wrapped"][first - 1] != true
+            && !prev
+                .iter()
+                .rev()
+                .take(4)
+                .any(|c| c[0].as_str().is_some_and(|s| !s.trim().is_empty()))
+        {
+            break;
+        }
+        let Some(left) = budget.checked_sub(prev.len()) else {
+            break;
+        };
+        budget = left;
+        first -= 1;
+    }
+    let (line, byte) = grid_text(
+        grid,
+        (first, 0),
+        (rows.len().checked_sub(1)?, usize::MAX),
+        Some((row, column)),
+    );
+    let byte = byte?;
+    if line.get(byte..)?.chars().next()?.is_whitespace() {
+        return None;
+    }
+    crate::web_route::link_at(&line, line[..byte].chars().count())
 }
 fn selected_word(grid: &Value, at: (usize, usize)) -> Option<(word::Point, word::Point)> {
     let rows = grid["cells"].as_array()?;
@@ -349,6 +425,71 @@ mod selection_tests {
         }
         (g, (0, prefix.find("from ").unwrap()), (1, second.len() - 1))
     }
+    #[test]
+    fn plain_query_across_four_rows_keeps_exact_bytes_in_both_directions() {
+        let lines = [
+            "  https://example.test/search?target=ht",
+            "  tps%3A%2F%2Fexample.test&tag=abcde12",
+            "  34xyz&label=keep%20%20this&site=examp",
+            "  le.test%2Fpath",
+        ];
+        let expected = lines.map(str::trim_start).concat();
+        let a = (0, 2);
+        let z = (3, lines[3].len() - 1);
+        for soft in [false, true] {
+            let g = grid(&lines, &[soft, soft, soft, false]);
+            assert_eq!(selection_text(&g, a, z), expected);
+            assert_eq!(selection_text(&g, z, a), expected);
+            for row in 0..lines.len() {
+                assert_eq!(grid_link_at(&g, row, 4).as_deref(), Some(expected.as_str()));
+            }
+            assert_eq!(grid_link_at(&g, 1, 0), None);
+            let mut history = History::default();
+            history.set(&lines.join("\n"));
+            history.reflow(40);
+            assert_eq!(history.selected(z, a), expected);
+        }
+    }
+
+    #[test]
+    fn plain_query_does_not_consume_unrelated_lines_or_partial_margins() {
+        let base = "https://example.test/items?q=one";
+        for tail in [
+            "  ordinary prose",
+            "  echo hi",
+            "  other=two",
+            "  https://else.test/?x=%20",
+            "  $(run)&x=bad",
+            "  x%20|run",
+            "     part&x=two",
+        ] {
+            let g = grid(&[base, tail], &[false, false]);
+            assert_eq!(
+                selection_text(&g, (0, 0), (1, tail.len() - 1)),
+                format!("{base}\n{tail}")
+            );
+        }
+        let mut g = grid(&[base, "  part&x=two"], &[false, false]);
+        assert_eq!(selection_text(&g, (0, 0), (1, 1)), format!("{base}\n  "));
+        g["cols"] = json!(base.len() + 5);
+        assert_eq!(
+            selection_text(&g, (0, 0), (1, 11)),
+            format!("{base}\n  part&x=two")
+        );
+    }
+
+    #[test]
+    fn escaped_query_can_break_inside_an_escape_or_before_a_parameter() {
+        for (prefix, tail) in [("%", "2Fpath"), ("%2", "Fpath"), ("one&", "key=two")] {
+            let first = format!("https://example.test/?q={prefix}  ");
+            let g = grid(&[&first, &format!("  {tail}")], &[false, false]);
+            assert_eq!(
+                selection_text(&g, (0, 0), (1, 1 + tail.len())),
+                format!("{}{tail}", first.trim_end())
+            );
+        }
+    }
+
     #[test]
     fn copied_wrapped_codex_url_has_no_padding_or_indent() {
         let (g, a, z) = styled_url_grid();
@@ -3012,30 +3153,7 @@ impl View {
         }) {
             return Some(link);
         }
-        let rows = grid["cells"].as_array()?;
-        let mut first = row;
-        while first > 0 && grid["wrapped"][first - 1] == true {
-            first -= 1;
-        }
-        let mut last = row;
-        while last + 1 < rows.len() && grid["wrapped"][last] == true {
-            last += 1;
-        }
-        let mut line = String::new();
-        let mut index = 0;
-        for (r, cells) in rows.iter().enumerate().take(last + 1).skip(first) {
-            for (c, cell) in cells.as_array()?.iter().enumerate() {
-                if r < row || (r == row && c < column) {
-                    if cell[1] != true {
-                        index += cell[0].as_str().unwrap_or("").chars().count();
-                    }
-                }
-                if cell[1] != true {
-                    line.push_str(cell[0].as_str().unwrap_or(""));
-                }
-            }
-        }
-        crate::web_route::link_at(&line, index)
+        grid_link_at(&grid, row, column)
     }
     pub fn link_menu(self: &Rc<Self>, x: f64, y: f64) -> Option<gtk::Box> {
         let url = self.url_at(x, y)?;

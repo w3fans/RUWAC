@@ -5,6 +5,7 @@ mod output_wakeup;
 mod refresh;
 mod status_commands;
 mod word;
+mod wrapped_url;
 use ruwac_protocol::{MAX_TEXT, request, write_frame};
 use serde_json::{Value, json};
 use std::{
