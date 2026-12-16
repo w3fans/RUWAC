@@ -233,13 +233,14 @@ fn claude_ready(screen: &str) -> bool {
         || screen.contains("? for shortcuts")
         || screen.lines().any(|line| {
             let line = line.trim_start();
-            // Claude Code may right-align a separate effort status on the same row.
-            let left = line.split_once("  ").map_or(line, |(left, _)| left);
-            (left.starts_with("⏵⏵ ") || left.starts_with("⏸ "))
-                && left
-                    .split(" · ")
-                    .next()
-                    .is_some_and(|mode| mode.ends_with(" on"))
+            (line.starts_with("⏵⏵ ") || line.starts_with("⏸ "))
+                && line.split(" · ").next().is_some_and(|status| {
+                    // A right-aligned effort indicator can share the mode row.
+                    status.ends_with(" on")
+                        || status
+                            .rsplit_once("  ")
+                            .is_some_and(|(mode, _)| mode.trim_end().ends_with(" on"))
+                })
         })
 }
 /// Kimi Code's full-screen composer displays a boxed draft immediately above
@@ -387,6 +388,7 @@ mod tests {
         for footer in [
             "  ⏵⏵ auto mode on · 1 shell",
             "  ⏵⏵ accept edits on",
+            "  ⏵⏵  accept edits on",
             "  ⏸ plan mode on · ← 1 agent",
             "  ⏸ plan mode on                     ◐ medium · /effort",
         ] {
