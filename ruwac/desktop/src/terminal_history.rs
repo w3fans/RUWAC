@@ -188,30 +188,36 @@ impl History {
                     line.push(ch);
                 }
             }
-            if row != z.0 && !wrapped {
-                result.push_str(line.trim_end_matches(' '));
-                // Only screen rows whose styles survived the frozen snapshot
-                // qualify. Unstyled history keeps every genuine hard newline.
-                let next_end = if row + 1 == z.0 {
-                    z.1.saturating_add(1)
-                } else {
-                    self.cols
-                };
-                let continuation = self
-                    .live_cells
-                    .iter()
-                    .find(|(n, _)| *n == row)
-                    .zip(self.live_cells.iter().find(|(n, _)| *n == row + 1))
-                    .and_then(|((_, previous), (_, next))| {
-                        crate::view::styled_url_continuation(previous, next, &result, next_end)
-                    });
-                if let Some(indent) = continuation {
-                    skip_indent = indent;
-                } else {
-                    result.push('\n');
-                }
+            result.push_str(&line);
+            if row == z.0 {
+                break;
+            }
+            let next_end = if row + 1 == z.0 {
+                z.1.saturating_add(1)
             } else {
-                result.push_str(&line);
+                self.cols
+            };
+            let live = self
+                .live_cells
+                .iter()
+                .find(|(n, _)| *n == row)
+                .zip(self.live_cells.iter().find(|(n, _)| *n == row + 1));
+            let continuation = if let Some(((_, previous), (_, next))) = live {
+                crate::view::grid_url_indent(previous, next, &result, next_end, self.cols)
+            } else {
+                // Older snapshots can lack live styles and trailing blank cells.
+                let padding = text.len() - text.trim_end_matches(' ').len();
+                let gap = self.cols.saturating_sub(col) + padding;
+                self.rows.get(row + 1).and_then(|(next, _)| {
+                    crate::view::wrapped_url::query_indent(&result, gap, next, next_end)
+                })
+            };
+            if let Some(indent) = continuation {
+                result.truncate(result.trim_end_matches(' ').len());
+                skip_indent = indent;
+            } else if !wrapped {
+                result.truncate(result.trim_end_matches(' ').len());
+                result.push('\n');
             }
         }
         result
