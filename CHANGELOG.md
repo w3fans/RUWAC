@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.28 — 2026-12-16 — Stable source release
+
+- Keep multi-row query links intact when copying terminal text, selecting through history or using the link menu.
+
 ## v0.6.27 — 2026-12-15 — Stable source release
 
 - Route native Codex voice through a private PipeWire connection when sharing audio with an SSH agent.
