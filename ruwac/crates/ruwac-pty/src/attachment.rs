@@ -158,6 +158,14 @@ pub fn validate_file(path: &str) -> io::Result<()> {
     open_image(path).map(|_| ())
 }
 
+/// Open a read-only descriptor without following the last symlink or blocking on a FIFO.
+pub fn open_unfollowed_nonblocking(path: &Path) -> io::Result<fs::File> {
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(path)
+}
+
 /// Pin the validated inode so a clipboard worker does not reopen a path.
 pub fn open_image(path: &str) -> io::Result<fs::File> {
     use std::io::Seek;
@@ -184,10 +192,7 @@ pub fn open_image(path: &str) -> io::Result<fs::File> {
     {
         return Err(invalid("staging parent must be owned and 0700"));
     }
-    let mut file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
-        .open(path)
+    let mut file = open_unfollowed_nonblocking(Path::new(path))
         .map_err(|_| invalid("staged PNG unavailable"))?;
     let m = file
         .metadata()

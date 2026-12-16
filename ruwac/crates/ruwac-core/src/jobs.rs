@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Read,
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::fs::MetadataExt,
     path::Path,
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -118,11 +118,8 @@ fn claude_process_version(pid: u32) -> Option<String> {
         if (named.dev(), named.ino()) != (running.dev(), running.ino()) {
             return None;
         }
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
-            .open(root.join(manifest.strip_prefix("/").ok()?))
-            .ok()?;
+        let manifest = root.join(manifest.strip_prefix("/").ok()?);
+        let file = ruwac_pty::attachment::open_unfollowed_nonblocking(&manifest).ok()?;
         let metadata = file.metadata().ok()?;
         if !metadata.is_file() || metadata.len() > 65_536 {
             return None;
