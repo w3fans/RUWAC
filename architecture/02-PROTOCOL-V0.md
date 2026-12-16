@@ -52,7 +52,13 @@ Remote use can pipe a JSON request into `ssh EXISTING_HOST ruwac request` using 
 
 ### Optional Codex process probe
 
-`agent.probe` takes `{"pane":"pane_ID"}` and returns `pane`, `adapter` (`codex`), `foreground_pid`, `process_detected` and `selected`. Discover support from `schema.methods`. This read-only operation reuses the bounded same-UID foreground-process-group check; it neither reads arguments/environment/terminal contents nor changes selection. Process presence does not establish login, model readiness, draft acceptance or image consumption. Extra fields, stale/wrong IDs and idempotency keys are rejected.
+`agent.probe` takes `{"pane":"pane_ID"}` and returns `pane`, `adapter` (`codex`, `claude` or `kimi`), `foreground_pid`, `process_detected` and `selected`. Discover support from `schema.methods`. This read-only operation reuses the bounded same-UID foreground-process-group check; it does not disclose process arguments, environment or terminal contents or change selection. Process presence does not establish login, model readiness, draft acceptance or image consumption. Extra fields, stale/wrong IDs and idempotency keys are rejected.
+
+For a detected Claude Code process, an optional `agent_version` reports a
+numeric version from its native versioned executable or colocated npm
+package metadata. The probe leaves the version absent when the executable's
+installation cannot be verified. Clients can check default shortcut support
+against the detected process and repeat the probe before sending a shortcut.
 
 ### Natural terminal grids
 
