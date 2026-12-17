@@ -55,6 +55,11 @@ The known desktop RSA advisory remains unresolved; see the installed testing not
 
 %install
 install -D -m 0755 target/release/ruwac %{buildroot}%{_bindir}/ruwac
+install -Dpm 0755 ruwac-mobile-voice.py %{buildroot}%{_libexecdir}/ruwac/ruwac-mobile-voice
+for helper in linux-voice-pcm-host.py remote-agent.py voice-audio.py; do
+    install -Dpm 0644 "$helper" "%{buildroot}%{_libexecdir}/ruwac/$helper"
+done
+ln -sr %{buildroot}%{_libexecdir}/ruwac/ruwac-mobile-voice %{buildroot}%{_bindir}/ruwac-mobile-voice
 install -D -m 0644 source.json %{buildroot}%{_datadir}/ruwac/rpm-installation.json
 install -D -m 0755 rpm-update.py %{buildroot}%{_datadir}/ruwac/rpm-update.py
 install -D -m 0644 update-user.py %{buildroot}%{_datadir}/ruwac/update-user.py
@@ -75,6 +80,12 @@ install -D -m 0644 ruwac.desktop %{buildroot}%{_datadir}/applications/si.z4.ruwa
 %{_bindir}/ruwac
 %{_mandir}/man1/ruwac.1*
 %dir %{_datadir}/ruwac
+%dir %{_libexecdir}/ruwac
+%{_bindir}/ruwac-mobile-voice
+%{_libexecdir}/ruwac/ruwac-mobile-voice
+%{_libexecdir}/ruwac/linux-voice-pcm-host.py
+%{_libexecdir}/ruwac/remote-agent.py
+%{_libexecdir}/ruwac/voice-audio.py
 %{_datadir}/ruwac/rpm-installation.json
 %{_datadir}/ruwac/rpm-update.py
 %{_datadir}/ruwac/update-user.py
