@@ -4,7 +4,9 @@ use ruwac_protocol::{Error, Result, target};
 use serde_json::{Value, json};
 use std::{
     fs,
+    io::Read,
     os::unix::fs::MetadataExt,
+    path::Path,
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 fn epoch_ms() -> u64 {
@@ -63,6 +65,69 @@ fn process(pid: u32) -> Option<Process> {
         command,
         cwd,
     })
+}
+fn plain_agent_version(version: &str) -> Option<&str> {
+    let mut parts = version.split('.');
+    (version.len() <= 32
+        && (0..3).all(|_| {
+            parts.next().is_some_and(|part| {
+                part.parse::<u32>().is_ok() && part.bytes().all(|byte| byte.is_ascii_digit())
+            })
+        })
+        && parts.next().is_none())
+    .then_some(version)
+}
+
+fn claude_executable_version(
+    executable: &Path,
+    read_package: impl FnOnce(&Path) -> Option<Value>,
+) -> Option<String> {
+    let filename = executable.file_name()?.to_str()?;
+    if executable.parent()?.ends_with("claude/versions") {
+        return plain_agent_version(filename).map(str::to_owned);
+    }
+    if !matches!(filename, "claude" | "claude.exe") {
+        return None;
+    }
+    let package_dir = executable.ancestors().skip(1).find(|dir| {
+        dir.parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == "@anthropic-ai")
+    })?;
+    let name = package_dir.file_name()?.to_str()?;
+    if name != "claude-code" && !name.starts_with("claude-code-linux-") {
+        return None;
+    }
+    let manifest = read_package(&package_dir.join("package.json"))?;
+    if manifest["name"].as_str()? != format!("@anthropic-ai/{name}") {
+        return None;
+    }
+    plain_agent_version(manifest["version"].as_str()?).map(str::to_owned)
+}
+
+fn claude_process_version(pid: u32) -> Option<String> {
+    let before = process(pid)?;
+    let exe = format!("/proc/{pid}/exe");
+    let executable = fs::read_link(&exe).ok()?;
+    let version = claude_executable_version(&executable, |manifest| {
+        // A replaced executable can survive under /proc. Use only a manifest
+        // beside the same executable in the running process's filesystem.
+        let root = Path::new("/proc").join(pid.to_string()).join("root");
+        let named = fs::metadata(root.join(executable.strip_prefix("/").ok()?)).ok()?;
+        let running = fs::metadata(&exe).ok()?;
+        if (named.dev(), named.ino()) != (running.dev(), running.ino()) {
+            return None;
+        }
+        let manifest = root.join(manifest.strip_prefix("/").ok()?);
+        let file = ruwac_pty::attachment::open_unfollowed_nonblocking(&manifest).ok()?;
+        let metadata = file.metadata().ok()?;
+        if !metadata.is_file() || metadata.len() > 65_536 {
+            return None;
+        }
+        serde_json::from_reader(file.take(65_536)).ok()
+    })?;
+    (process(pid)?.start == before.start && fs::read_link(&exe).ok()? == executable)
+        .then_some(version)
 }
 pub(super) struct Job {
     command: String,
@@ -199,6 +264,15 @@ impl State {
                 .is_ok_and(ruwac_pty::image_offer::provider::enabled);
             reply["native_image_clipboard"] = json!(native_clipboard);
         }
+        if let Some((ruwac_pty::attachment::Agent::Claude, agent_pid)) = provider
+            && let Some(version) = claude_process_version(agent_pid)
+            && pid
+                .and_then(|pid| u32::try_from(pid).ok())
+                .and_then(ruwac_pty::attachment::foreground_provider_process)
+                == provider
+        {
+            reply["agent_version"] = json!(version);
+        }
         Ok(reply)
     }
 
@@ -315,5 +389,39 @@ impl State {
         Ok(
             json!({"jobs":rows,"total":total,"offset":offset,"next_offset":if end<total{Some(end)}else{None},"max_jobs":128,"page_byte_limit":PAGE_BYTES,"membership":membership,"agent_state_inference":false}),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_version_uses_only_the_foreground_executable_installation() {
+        let native = Path::new("/tmp/fixture/.local/share/claude/versions/2.1.346");
+        assert_eq!(
+            claude_executable_version(native, |_| panic!("native version needs no manifest")),
+            Some("2.1.346".into())
+        );
+        assert_eq!(
+            claude_executable_version(Path::new("/tmp/2.1.346"), |_| None),
+            None
+        );
+        let npm = Path::new("/tmp/node_modules/@anthropic-ai/claude-code-linux-x64/bin/claude.exe");
+        assert_eq!(
+            claude_executable_version(npm, |manifest| {
+                assert_eq!(
+                    manifest,
+                    Path::new("/tmp/node_modules/@anthropic-ai/claude-code-linux-x64/package.json")
+                );
+                Some(json!({"name":"@anthropic-ai/claude-code-linux-x64","version":"2.1.346"}))
+            }),
+            Some("2.1.346".into())
+        );
+        assert_eq!(
+            claude_executable_version(npm, |_| Some(json!({"name":"other","version":"2.1.346"}))),
+            None
+        );
+        assert!(plain_agent_version("2.1.346-preview").is_none());
     }
 }
