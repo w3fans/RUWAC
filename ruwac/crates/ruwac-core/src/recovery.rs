@@ -78,7 +78,9 @@ impl Pane {
 pub struct Store {
     path: PathBuf,
     _lock: File,
-    written: Mutex<Option<u64>>,
+    // Last written revision and its outcome. An unchanged revision reports the
+    // same outcome again without rewriting the file.
+    written: Mutex<Option<(u64, std::result::Result<(), String>)>>,
 }
 fn private_file(file: &File) -> io::Result<()> {
     let m = file.metadata()?;
@@ -166,21 +168,59 @@ impl Store {
             .map_err(|_| io::Error::other("checkpoint JSON/schema rejected; original preserved"))?;
         Ok(Some(value))
     }
-    fn save(&self, checkpoint: Checkpoint, force_write: bool) -> std::result::Result<(), String> {
+    /// Invalid terminal data must neither reach the file nor stop the other
+    /// terminals from being saved. Such a pane keeps its last saved history, or
+    /// an empty terminal if it has none. The inner error reports it, so callers
+    /// that need complete history, such as a normal stop, still refuse.
+    fn retain_valid_panes(
+        &self,
+        checkpoint: &mut Checkpoint,
+    ) -> std::result::Result<std::result::Result<(), String>, String> {
+        let mut outcome = Ok(());
+        let mut saved = None;
+        for pane in &mut checkpoint.panes {
+            let Err(error) = pane.terminal.validate() else {
+                continue;
+            };
+            let error = format!("checkpoint validation failed for {}: {error}", pane.id);
+            let (rows, cols) = (pane.terminal.rows, pane.terminal.cols);
+            if !ruwac_protocol::TerminalLimits::CURRENT.valid(rows, cols) {
+                return Err(error);
+            }
+            let previous = saved
+                .get_or_insert_with(|| {
+                    let checkpoint = self.load().ok().flatten();
+                    checkpoint.map(|c| c.panes).unwrap_or_default()
+                })
+                .iter()
+                .find(|p| p.id == pane.id && p.terminal.validate().is_ok());
+            pane.terminal = match previous {
+                Some(previous) => Arc::clone(&previous.terminal),
+                None => Arc::new(Terminal::new(rows, cols).checkpoint_archive()),
+            };
+            pane.terminal.validate().map_err(|_| error.clone())?;
+            if outcome.is_ok() {
+                outcome = Err(format!("{error}; other terminals were saved"));
+            }
+        }
+        Ok(outcome)
+    }
+    fn save(
+        &self,
+        mut checkpoint: Checkpoint,
+        force_write: bool,
+    ) -> std::result::Result<(), String> {
         let mut written = self
             .written
             .lock()
             .map_err(|_| "checkpoint writer failed")?;
-        if written
-            .is_some_and(|r| r > checkpoint.revision || (!force_write && r == checkpoint.revision))
+        if let Some((revision, outcome)) = written.as_ref()
+            && (*revision > checkpoint.revision
+                || (!force_write && *revision == checkpoint.revision))
         {
-            return Ok(());
+            return outcome.clone();
         }
-        for pane in &checkpoint.panes {
-            pane.terminal
-                .validate()
-                .map_err(|e| format!("checkpoint validation failed: {e}"))?;
-        }
+        let outcome = self.retain_valid_panes(&mut checkpoint)?;
         let parent = self.path.parent().unwrap();
         let temp = parent.join(format!(".{}.tmp", id("checkpoint")));
         let result = (|| -> io::Result<()> {
@@ -211,8 +251,8 @@ impl Store {
             let _ = fs::remove_file(&temp);
         }
         result.map_err(|e| format!("checkpoint write failed: {e}"))?;
-        *written = Some(checkpoint.revision);
-        Ok(())
+        *written = Some((checkpoint.revision, outcome.clone()));
+        outcome
     }
 }
 struct LimitedWriter {
@@ -573,5 +613,130 @@ mod checkpoint_snapshot_tests {
         let restored = Terminal::restore(decoded.terminal.as_ref().clone()).unwrap();
         assert_eq!(restored.capture(20), p.term.capture(20));
         assert_eq!(restored.capture_primary(20), p.term.capture_primary(20));
+    }
+}
+
+#[cfg(test)]
+mod pane_isolation_tests {
+    use super::*;
+    use std::os::unix::fs::DirBuilderExt;
+
+    struct Fixture(PathBuf);
+    impl Fixture {
+        fn new() -> Self {
+            let root = std::env::temp_dir().join(id("isolation"));
+            fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+            Self(root)
+        }
+        fn store(&self) -> Store {
+            Store::open(&self.0.join("history.json")).unwrap()
+        }
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            for name in ["history.json", "history.checkpoint.lock"] {
+                let _ = fs::remove_file(self.0.join(name));
+            }
+            let _ = fs::remove_dir(&self.0);
+        }
+    }
+
+    fn archive(text: &str) -> Archive {
+        let mut term = Terminal::new(4, 24);
+        term.feed(text.as_bytes());
+        term.checkpoint_archive()
+    }
+    fn invalid(text: &str) -> Archive {
+        let mut archive = archive(text);
+        archive.grid["cell_palette"][0][0] = json!("x".repeat(4097));
+        assert!(archive.validate().is_err());
+        archive
+    }
+    fn checkpoint(revision: u64, panes: Vec<(&str, Archive)>) -> Checkpoint {
+        Checkpoint {
+            schema: 5,
+            revision,
+            sessions: Vec::new(),
+            windows: Vec::new(),
+            panes: panes
+                .into_iter()
+                .map(|(id, terminal)| SavedPane {
+                    id: id.into(),
+                    window: "window".into(),
+                    terminal: Arc::new(terminal),
+                    exit_code: None,
+                })
+                .collect(),
+        }
+    }
+    fn text(store: &Store, pane: &str) -> String {
+        let saved = store.load().unwrap().unwrap();
+        let pane = saved.panes.into_iter().find(|p| p.id == pane).unwrap();
+        Terminal::restore(pane.terminal.as_ref().clone())
+            .unwrap()
+            .capture(4)
+    }
+
+    #[test]
+    fn an_invalid_pane_keeps_its_saved_history_without_blocking_others() {
+        let fixture = Fixture::new();
+        let store = fixture.store();
+        store
+            .save(
+                checkpoint(1, vec![("a", archive("a one")), ("b", archive("b one"))]),
+                false,
+            )
+            .unwrap();
+        let broken = || {
+            checkpoint(
+                2,
+                vec![
+                    ("a", archive("a two")),
+                    ("b", invalid("b two")),
+                    ("c", invalid("c two")),
+                ],
+            )
+        };
+        let error = store.save(broken(), false).unwrap_err();
+        assert!(
+            error.contains("checkpoint validation failed for b"),
+            "{error}"
+        );
+        assert!(text(&store, "a").contains("a two"));
+        assert!(text(&store, "b").contains("b one"));
+        // A pane without earlier valid history is kept as an empty terminal.
+        assert_eq!(text(&store, "c").trim(), "");
+
+        // An idle engine must keep reporting the problem without rewriting.
+        let written = fs::metadata(&store.path).unwrap().ino();
+        assert_eq!(store.save(broken(), false).unwrap_err(), error);
+        assert_eq!(fs::metadata(&store.path).unwrap().ino(), written);
+
+        store
+            .save(
+                checkpoint(
+                    3,
+                    vec![("a", archive("a three")), ("b", archive("b three"))],
+                ),
+                false,
+            )
+            .unwrap();
+        assert!(text(&store, "b").contains("b three"));
+    }
+
+    #[test]
+    fn an_unrepresentable_pane_never_replaces_the_checkpoint() {
+        let fixture = Fixture::new();
+        let store = fixture.store();
+        store
+            .save(checkpoint(1, vec![("a", archive("kept"))]), false)
+            .unwrap();
+        let prior = fs::read(&store.path).unwrap();
+        let mut oversized = archive("lost");
+        (oversized.rows, oversized.cols) = (u16::MAX, u16::MAX);
+        store
+            .save(checkpoint(2, vec![("new", oversized)]), false)
+            .unwrap_err();
+        assert_eq!(fs::read(&store.path).unwrap(), prior);
     }
 }

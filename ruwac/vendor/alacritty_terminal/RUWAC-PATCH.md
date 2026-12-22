@@ -10,4 +10,8 @@ The ring clears each token before yielding a row for mutation or handing rows
 to the reflow code. Tokens never enter checkpoint files, and each row retains
 only its token.
 
+Each cell keeps at most 64 zero-width characters and drops the rest. Program
+output could otherwise grow one cell without limit, for example by repeating a
+zero-width character with REP, past the bound that checkpoints and clients accept.
+
 The normalized manifest disables upstream unit/reference targets in this source subset; their approximately 47 MB of fixtures remain in the pinned evaluation archive. RUWAC's own behavior, recovery and bounds tests exercise the adapter. An upstream refresh must review and reapply these patches and verify all checksums; this is a maintained local patch, not a new upstream release or a security remediation.
