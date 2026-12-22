@@ -16,6 +16,8 @@ use tokio::{
     net::{UnixListener, UnixStream},
     sync::{Notify, Semaphore},
 };
+/// Pause between accept attempts while the system refuses new connections.
+const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 struct Guard {
     socket: PathBuf,
     dev: u64,
@@ -93,8 +95,25 @@ pub async fn serve(socket: &Path) -> std::io::Result<()> {
     // Bound outstanding large snapshots independently of the small control API.
     let render_budget = Arc::new(Semaphore::new(2));
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let mut accept_failing = false;
     loop {
-        tokio::select! {_ = stop.notified()=>break,_=tokio::signal::ctrl_c()=>break,_=term.recv()=>break, accepted=listener.accept()=>{let(stream,_)=accepted?;if stream.peer_cred()?.uid()!=uid{continue}let Ok(permit)=limit.clone().try_acquire_owned()else{continue};let h=handle.clone();let stop=stop.clone();let renders=render_budget.clone();tokio::spawn(async move{let _permit=permit;let client=id("client");let _=connection(stream,&h,&client,stop,renders).await;let _=h.tx.send(Message::Disconnect(client)).await;});}}
+        tokio::select! {_ = stop.notified()=>break,_=tokio::signal::ctrl_c()=>break,_=term.recv()=>break, accepted=listener.accept()=>{
+        // The engine owns running terminals. A failed accept, such as a
+        // descriptor shortage, affects one client and must never end them.
+        let stream=match accepted{
+            Ok((stream,_))=>{accept_failing=false;stream}
+            Err(error)=>{
+                if !accept_failing{
+                    accept_failing=true;
+                    use std::io::Write;
+                    let _=writeln!(std::io::stderr(),"ruwac: cannot accept a client, retrying: {error}");
+                }
+                tokio::time::sleep(ACCEPT_RETRY).await;
+                continue
+            }
+        };
+        if !stream.peer_cred().is_ok_and(|peer|peer.uid()==uid){continue}
+        let Ok(permit)=limit.clone().try_acquire_owned()else{continue};let h=handle.clone();let stop=stop.clone();let renders=render_budget.clone();tokio::spawn(async move{let _permit=permit;let client=id("client");let _=connection(stream,&h,&client,stop,renders).await;let _=h.tx.send(Message::Disconnect(client)).await;});}}
     }
     let _ = handle
         .call(request("daemon.stop", json!({})), "shutdown")
