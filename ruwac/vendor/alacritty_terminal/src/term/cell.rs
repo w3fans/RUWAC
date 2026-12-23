@@ -115,6 +115,10 @@ impl ResetDiscriminant<Color> for Cell {
     }
 }
 
+/// Most zerowidth characters kept in one cell. Unicode's stream-safe text format allows 30
+/// consecutive combining marks.
+pub const MAX_ZEROWIDTH: usize = 64;
+
 /// Dynamically allocated cell content.
 ///
 /// This storage is reserved for cell attributes which are rarely set. This allows reducing the
@@ -160,8 +164,14 @@ impl Cell {
     }
 
     /// Write a new zerowidth character to this cell.
+    ///
+    /// RUWAC: characters beyond `MAX_ZEROWIDTH` are dropped, so program output cannot grow one
+    /// cell without limit.
     #[inline]
     pub fn push_zerowidth(&mut self, character: char) {
+        if self.zerowidth().is_some_and(|chars| chars.len() >= MAX_ZEROWIDTH) {
+            return;
+        }
         let extra = self.extra.get_or_insert(Default::default());
         Arc::make_mut(extra).zerowidth.push(character);
     }

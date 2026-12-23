@@ -2084,9 +2084,11 @@ mod tests {
     }
     #[test]
     fn unreadable_live_glyph_is_rejected_before_checkpoint_replacement() {
+        // Live output is bounded per cell, so build the unreadable archive here.
         let mut t = Terminal::new(4, 20);
-        t.feed(("e".to_owned() + &"\u{301}".repeat(3000)).as_bytes());
-        let value = t.checkpoint_archive();
+        t.feed("e\u{301}".as_bytes());
+        let mut value = t.checkpoint_archive();
+        value.grid["cell_palette"][0][0] = json!("e".to_owned() + &"\u{301}".repeat(3000));
         assert!(value.validate().is_err());
         assert!(Terminal::restore(value).is_err());
         t.feed(b"\x1b[2J\x1b[HRECOVERED");
@@ -2204,5 +2206,59 @@ mod selection_wrap_tests {
         let mut a = t.archive();
         a.grid.as_object_mut().unwrap().remove("wrapped");
         assert!(Terminal::restore(a).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod combining_bound_tests {
+    use super::*;
+
+    fn cell_bytes(t: &Terminal) -> usize {
+        t.snapshot()["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|row| row.as_array().unwrap())
+            .map(|cell| cell[0].as_str().unwrap().len())
+            .max()
+            .unwrap()
+    }
+
+    #[test]
+    fn repeated_zero_width_output_stays_saveable_and_bounded() {
+        for output in [
+            // A zero-width character repeated by REP, and the same without REP.
+            "\u{200d}\x1b[3000b".to_owned(),
+            format!("e{}", "\u{301}".repeat(3000)),
+            format!("界{}", "\u{fe0f}".repeat(3000)),
+            "x\u{e0100}\x1b[65535b".repeat(4),
+        ] {
+            for prefix in ["", "\x1b[?1049h"] {
+                let mut t = Terminal::new(4, 20);
+                t.feed(prefix.as_bytes());
+                t.feed(output.as_bytes());
+                assert!(cell_bytes(&t) <= 4096, "oversized cell");
+                let archive = t.checkpoint_archive();
+                archive.validate().unwrap();
+                t.archive().validate().unwrap();
+                let restored = Terminal::restore(archive).unwrap();
+                assert_eq!(restored.capture(4), t.capture(4));
+                t.feed(b"\r\nstill usable");
+                assert!(t.capture(4).contains("still usable"));
+            }
+        }
+    }
+
+    #[test]
+    fn ordinary_combining_sequences_are_unchanged() {
+        // Emoji families, stacked marks, and the 30 marks of Unicode's
+        // stream-safe text format all fit well inside the bound.
+        let family = "👩\u{200d}👩\u{200d}👧\u{200d}👦";
+        let marks = format!("e{}", "\u{301}".repeat(30));
+        let mut t = Terminal::new(4, 40);
+        t.feed(format!("{family}|{marks}|ž").as_bytes());
+        let text = t.capture(4);
+        assert!(text.contains(&format!("{marks}|ž")), "{text:?}");
+        assert_eq!(text.matches('\u{200d}').count(), 3);
     }
 }
