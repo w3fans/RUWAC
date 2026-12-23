@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.6.29 — 2026-12-23 — Stable source release
+
+- Limit zero-width characters in each terminal cell so unusual output cannot stop session history from being saved.
+- Keep the engine and its terminals running when a new client cannot be accepted.
+
 ## v0.6.28 — 2026-12-16 — Stable source release
 
 - Keep multi-row query links intact when copying terminal text, selecting through history or using the link menu.
