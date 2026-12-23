@@ -616,17 +616,18 @@ impl TabStrip {
                 continue;
             }
             let (left, right) = &inner.arrows[row];
-            // Pinning changes widths without changing the tab count.
+            // Pinning changes widths without changing the tab count, and
+            // replacing a tab in one turn adds an unsized one at the same
+            // count. Skip only when every flexible tab already has its share.
             if inner.allocated[row].get() == (full, members.len(), flexible, compact)
-                && flexible > 0
+                && equal_widths(
+                    members
+                        .iter()
+                        .filter(|t| !pinned(t))
+                        .map(|t| t.button.width_request()),
+                )
             {
-                let w = members
-                    .iter()
-                    .find(|t| !pinned(t))
-                    .map(|t| t.button.width_request());
-                if w.is_some_and(|w| w > 0) {
-                    continue;
-                }
+                continue;
             }
             let space = (full - fixed).max(0);
             // Each tab also has a 1 px margin on both sides.
@@ -893,6 +894,12 @@ impl TabStrip {
             .update_property(&[gtk::accessible::Property::Label(page.title().as_str())]);
     }
 }
+/// True when there is at least one width and all are the same explicit request.
+fn equal_widths(mut widths: impl Iterator<Item = i32>) -> bool {
+    widths
+        .next()
+        .is_some_and(|first| first > 0 && widths.all(|width| width == first))
+}
 /// Passive overlays follow the existing window-local Map keys policy. They never
 /// consume a key, change selection, or retain a repeating animation/timer.
 pub fn bind_key_hints(window: &gtk::Window, mode: &Rc<crate::shortcuts::LocalMode>) {
@@ -1116,5 +1123,20 @@ impl WidthProbe {
     fn on_change(&self, f: impl Fn() + 'static) {
         use gtk::subclass::prelude::ObjectSubclassIsExt;
         *self.imp().changed.borrow_mut() = Some(Box::new(f));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::equal_widths;
+
+    #[test]
+    fn replaced_or_unsized_tabs_need_new_widths() {
+        assert!(equal_widths([193, 193, 193].into_iter()));
+        assert!(!equal_widths([193, 193, -1].into_iter()));
+        assert!(!equal_widths([-1, 193].into_iter()));
+        assert!(!equal_widths([193, 386].into_iter()));
+        assert!(!equal_widths([-1, -1].into_iter()));
+        assert!(!equal_widths(std::iter::empty()));
     }
 }
