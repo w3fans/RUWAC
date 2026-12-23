@@ -1,4 +1,5 @@
 pub mod render_cells;
+pub mod runtime;
 /// GNU Screen names for operations supported by both RUWAC clients.
 pub fn screen_command(name: &str) -> &str {
     match name {

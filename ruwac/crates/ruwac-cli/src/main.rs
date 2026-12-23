@@ -551,14 +551,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             .into());
     }
     flags::normalize(&mut a);
-    let mut socket = PathBuf::from(std::env::var("RUWAC_SOCKET").unwrap_or_else(|_| {
-        format!(
-            "{}/control.sock",
-            std::env::var("XDG_RUNTIME_DIR")
-                .map(|r| format!("{r}/ruwac"))
-                .unwrap_or_else(|_| format!("/tmp/ruwac-{}", unsafe { libc::geteuid() }))
-        )
-    }));
+    let default_sockets = ruwac_protocol::runtime::default_sockets(unsafe { libc::geteuid() });
+    let mut socket =
+        std::env::var("RUWAC_SOCKET").map_or_else(|_| default_sockets[0].clone(), PathBuf::from);
     let mut host = None;
     let mut remote_binary = None;
     let mut explicit_socket = None;
@@ -648,7 +643,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             remote.validate()?;
             remote.update_status()?["result"].clone()
         } else {
-            engine::update_status(&socket)
+            let default = std::env::var_os("RUWAC_SOCKET")
+                .map_or_else(engine::per_user_default, |_| socket.clone());
+            engine::update_status(&default)
         };
         if a.len() == 3 {
             println!("{}", json!({"version":0,"result":report}));
@@ -753,17 +750,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // for new work, but existing sessions are found by name in every engine
     // of the same per-user directory (a pane of an older engine must not
     // create a second "d" beside the one that already runs elsewhere).
-    let per_user_default = PathBuf::from(format!(
-        "{}/control.sock",
-        std::env::var("XDG_RUNTIME_DIR")
-            .map(|r| format!("{r}/ruwac"))
-            .unwrap_or_else(|_| format!("/tmp/ruwac-{}", unsafe { libc::geteuid() }))
-    ));
+    let per_user_default = if explicit_socket.is_none() && host.is_none() {
+        engine::per_user_default()
+    } else {
+        default_sockets[0].clone()
+    };
+    if implicit {
+        socket = per_user_default.clone();
+    }
     let pane_routed = !implicit
         && explicit_socket.is_none()
         && host.is_none()
         && socket.parent().is_some()
-        && socket.parent() == per_user_default.parent();
+        && default_sockets
+            .iter()
+            .any(|default| default.parent() == socket.parent());
     let has_explicit_socket = explicit_socket.is_some();
     let remote = host.map(|host| remote::Remote {
         host,
@@ -1248,6 +1249,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 return Ok(());
+            }
+            if !listing_engines.is_empty()
+                && startup::connect(&socket).is_err_and(|e| {
+                    matches!(
+                        e.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                    )
+                })
+            {
+                let places: Vec<_> = default_sockets
+                    .iter()
+                    .filter_map(|s| s.parent())
+                    .map(|p| p.display().to_string())
+                    .collect();
+                return Err(format!(
+                    "No RUWAC engine is running for this user (looked in {}). Start a session with: ruwac -S NAME",
+                    places.join(" and ")
+                )
+                .into());
             }
             let mut reply = call(&request("session.list", json!({})))?;
             if a.len() == 2 {
