@@ -755,7 +755,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         default_sockets[0].clone()
     };
-    if implicit {
+    // `serve` runs in this environment, so it keeps this environment's default.
+    if implicit && a.first().is_none_or(|command| command != "serve") {
         socket = per_user_default.clone();
     }
     let pane_routed = !implicit
@@ -1429,6 +1430,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Some("serve") => {
             if a.len() != 1 {
                 return Err("serve takes only --socket before command".into());
+            }
+            // An engine at the other kind of login's default socket uses that
+            // login's runtime setting, so it opens the same saved history.
+            if default_sockets.iter().skip(1).any(|other| *other == socket) {
+                let login = format!("/run/user/{}", unsafe { libc::geteuid() });
+                // SAFETY: no thread has started yet in this serve process.
+                unsafe {
+                    if socket.starts_with(&login) {
+                        std::env::set_var("XDG_RUNTIME_DIR", login);
+                    } else {
+                        std::env::remove_var("XDG_RUNTIME_DIR");
+                    }
+                }
             }
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)
