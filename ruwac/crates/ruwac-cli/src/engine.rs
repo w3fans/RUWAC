@@ -462,14 +462,42 @@ fn wait_until_stopped(socket: &Path) {
     }
 }
 
+/// This user's default socket. When only the other kind of login (direct, or
+/// `su` without XDG_RUNTIME_DIR) has a running engine, that engine is used: it
+/// owns the user's history, so a second default engine could not start.
+pub fn per_user_default() -> PathBuf {
+    let mut sockets = ruwac_protocol::runtime::default_sockets(unsafe { libc::geteuid() });
+    let running = sockets.iter().position(|socket| {
+        runtime_directory(socket).is_ok_and(|directory| {
+            engine_sockets(directory)
+                .iter()
+                .any(|engine| running_version(engine).is_some())
+        })
+    });
+    sockets.swap_remove(running.unwrap_or(0))
+}
+
 /// Engines (in lookup order) that may hold an existing named session.
 pub fn lookup_order(default: &Path) -> Vec<std::path::PathBuf> {
     let route = current_route(default);
     let mut order = vec![route.clone()];
-    if let Ok(directory) = runtime_directory(default) {
-        for socket in std::iter::once(default.to_path_buf()).chain(engine_sockets(directory)) {
+    let mut add = |sockets: Vec<PathBuf>| {
+        for socket in sockets {
             if !order.contains(&socket) {
                 order.push(socket);
+            }
+        }
+    };
+    if let Ok(directory) = runtime_directory(default) {
+        add(vec![default.to_path_buf()]);
+        add(engine_sockets(directory));
+    }
+    // Both kinds of login may have engines at the same time.
+    let defaults = ruwac_protocol::runtime::default_sockets(unsafe { libc::geteuid() });
+    if defaults.iter().any(|socket| socket == default) {
+        for other in defaults.iter().filter(|socket| *socket != default) {
+            if let Ok(directory) = runtime_directory(other) {
+                add(engine_sockets(directory));
             }
         }
     }

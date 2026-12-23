@@ -330,10 +330,9 @@ fn checkpoint_path(socket: &Path) -> std::io::Result<std::path::PathBuf> {
     if let Some(path) = std::env::var_os("RUWAC_STATE_FILE") {
         return Ok(path.into());
     }
-    let runtime = std::env::var("XDG_RUNTIME_DIR")
-        .map(|r| format!("{r}/ruwac"))
-        .unwrap_or_else(|_| format!("/tmp/ruwac-{}", unsafe { libc::geteuid() }));
-    if socket != Path::new(&runtime).join("control.sock") {
+    // Either kind of login may restart the default engine; its history stays.
+    let defaults = ruwac_protocol::runtime::default_sockets(unsafe { libc::geteuid() });
+    if !defaults.iter().any(|default| default == socket) {
         return Ok(socket.with_extension("history.json"));
     }
     let base = match std::env::var_os("XDG_STATE_HOME") {

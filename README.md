@@ -719,6 +719,7 @@ To retain the legacy Screen double-prefix previous-window action, set `RUWAC_SHO
 ### Screen command aliases
 
 `ruwac -ls` (`-list`) prints a readable session table; add `--json` for automation.
+It includes sessions started after `su - USER` as well as those from a direct login.
 `ruwac -S work` starts or shares the named session in one command. `-r work`
 and `-x work` attach to it without creating a missing session. `-R work` attaches
 or creates it; `-dmS work` creates it detached. Concurrent attachments retain their
