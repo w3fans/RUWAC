@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.6.30 — 2026-12-23 — Stable source release
+
+- Keep desktop tabs equally wide when a tab is replaced, such as when an ended session is restored.
+- Find and reuse the same sessions from a direct login and after su, and say where ruwac -ls looked when none run.
+
 ## v0.6.29 — 2026-12-23 — Stable source release
 
 - Limit zero-width characters in each terminal cell so unusual output cannot stop session history from being saved.
