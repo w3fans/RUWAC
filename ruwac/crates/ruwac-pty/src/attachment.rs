@@ -234,10 +234,13 @@ fn claude_ready(screen: &str) -> bool {
         || screen.lines().any(|line| {
             let line = line.trim_start();
             (line.starts_with("⏵⏵ ") || line.starts_with("⏸ "))
-                && line
-                    .split(" · ")
-                    .next()
-                    .is_some_and(|mode| mode.ends_with(" on"))
+                && line.split(" · ").next().is_some_and(|status| {
+                    // A right-aligned effort indicator can share the mode row.
+                    status.ends_with(" on")
+                        || status
+                            .rsplit_once("  ")
+                            .is_some_and(|(mode, _)| mode.trim_end().ends_with(" on"))
+                })
         })
 }
 /// Kimi Code's full-screen composer displays a boxed draft immediately above
@@ -385,7 +388,9 @@ mod tests {
         for footer in [
             "  ⏵⏵ auto mode on · 1 shell",
             "  ⏵⏵ accept edits on",
+            "  ⏵⏵  accept edits on",
             "  ⏸ plan mode on · ← 1 agent",
+            "  ⏸ plan mode on                     ◐ medium · /effort",
         ] {
             assert!(ready(Agent::Claude, footer), "{footer}");
             let screen = format!("❯ [Image #1] old\n⏺ done\n❯ [Image #3]\n────\n{footer}");
@@ -394,6 +399,10 @@ mod tests {
         // Model output that merely mentions a mode is not a footer.
         assert!(!ready(Agent::Claude, "⏺ I turned auto mode on for you"));
         assert!(!ready(Agent::Claude, "  ⏵⏵ starting"));
+        assert!(!ready(
+            Agent::Claude,
+            "  ⏸ starting                     ◐ medium · /effort"
+        ));
         assert!(!ready(Agent::Codex, "  ? for shortcuts"));
     }
     #[test]
