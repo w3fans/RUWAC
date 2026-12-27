@@ -150,7 +150,7 @@ impl State {
         }
         // Even an unchanged revision needs a fresh durable write. A previous
         // checkpoint may have been removed or replaced since it was saved.
-        self.write_checkpoint(true)
+        self.force_checkpoint()
             .await
             .map_err(|error| Error::new("CHECKPOINT", error))?;
         // The serialized actor prevents pane or client mutations while it saves.

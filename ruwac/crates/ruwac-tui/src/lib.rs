@@ -571,6 +571,7 @@ fn elide(text: &str, columns: usize) -> String {
         format!("{}…", copy::clip(text, columns - 1))
     }
 }
+const HISTORY_UNSAVED: &str = "History is not being saved, see ruwac health";
 fn status_layout(v: &Value, size: (u16, u16), status: &str) -> StatusLayout {
     let columns = size.1 as usize;
     let rows = v["windows"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -609,6 +610,12 @@ fn status_layout(v: &Value, size: (u16, u16), status: &str) -> StatusLayout {
     } else {
         String::new()
     };
+    let unsaved = match (v["history_unsaved"] == true, status.trim().is_empty()) {
+        (true, true) => HISTORY_UNSAVED.to_owned(),
+        (true, false) => format!("{HISTORY_UNSAVED} · {status}"),
+        (false, _) => String::new(),
+    };
+    let status = if unsaved.is_empty() { status } else { &unsaved };
     let prefix = if status.trim().is_empty() {
         format!("{role}RUWAC {identity}{shared}")
     } else {
@@ -3425,6 +3432,18 @@ mod display_identity_tests {
         assert!(!replaced_on_disk(Some("/usr/bin/ruwac".into())));
         assert!(!replaced_on_disk(None));
     }
+    #[test]
+    fn status_warns_while_history_is_not_being_saved() {
+        let mut v = json!({"session_name":"work","windows":[],"history_unsaved":true});
+        assert!(status_line(&v, (24, 120), "").contains(HISTORY_UNSAVED));
+        let both = status_line(&v, (24, 120), "Copied");
+        assert!(both.contains(HISTORY_UNSAVED) && both.contains("Copied"));
+        v["history_unsaved"] = json!(false);
+        assert!(!status_line(&v, (24, 120), "").contains("saved"));
+        v.as_object_mut().unwrap().remove("history_unsaved");
+        assert!(!status_line(&v, (24, 120), "").contains("saved"));
+    }
+
     #[test]
     fn status_names_the_sizing_role_of_this_connection() {
         let base = json!({"session_name":"s","window_index":0,"window":"a","name":"shell","rows":25,"cols":90,"windows":[{"id":"a","name":"shell","index":0}]});
