@@ -90,7 +90,83 @@
         "--evidence",
         "{evidence}"
       ],
-      "seconds": 120
+      "seconds": 120,
+      "release_gate": "terminal-pty",
+      "release_profile": "headless",
+      "case_evidence": "focus-cases.json",
+      "required_cases": {
+        "FOCUS-PANE-INPUT-AND-PROJECTIONS": {
+          "observations": {
+            "pane_a_hex": "54574f",
+            "pane_b_hex": "4f4e45",
+            "local_projections": true
+          }
+        },
+        "FOCUS-WINDOW-CYCLE-PREVIOUS": {
+          "observations": {
+            "independent_window_selection": true,
+            "previous_and_both_cycle_directions": true
+          }
+        },
+        "FOCUS-IMPLICIT-SPLIT-TARGET": {
+          "observations": {
+            "selected_initiating_pane": true,
+            "unaffected_columns": 100,
+            "split_columns": 49
+          }
+        },
+        "FOCUS-ZOOM-AND-MINIMUM-PTY-SIZING": {
+          "observations": {
+            "zoom_is_local": true,
+            "pane_a_size": [
+              20,
+              90
+            ],
+            "pane_b_size": [
+              20,
+              90
+            ]
+          }
+        },
+        "FOCUS-CLOSED-TARGET-REPAIR": {
+          "observations": {
+            "stale_pane_error": "STALE_ID",
+            "closed_window_repairs_only_affected_client": true
+          }
+        },
+        "FOCUS-IDEMPOTENCY-SCOPES": {
+          "observations": {
+            "same_key_independent_between_clients": true,
+            "changed_replay_error": "IDEMPOTENCY_CONFLICT"
+          }
+        },
+        "FOCUS-SHARED-CREATION-IDEMPOTENCY": {
+          "observations": {
+            "created_window_count": 1,
+            "changed_shared_replay_error": "IDEMPOTENCY_CONFLICT"
+          }
+        },
+        "FOCUS-FOREIGN-SESSION-REFUSED": {
+          "observations": {
+            "error": "TARGET_SESSION",
+            "retained_local_session": true
+          }
+        },
+        "FOCUS-REATTACH-CANONICAL-SEED": {
+          "observations": {
+            "detached_error": "NOT_ATTACHED",
+            "canonical_seed": true,
+            "independent_focus": true,
+            "shared_focus": false
+          }
+        },
+        "FOCUS-TWO-REAL-TUI-PREFIX-AND-INPUT": {
+          "observations": {
+            "original_pane_hex": "5345434f4e445f545549",
+            "switched_pane_hex": "46495253545f545549"
+          }
+        }
+      }
     },
     "screen": {
       "argv": [
@@ -101,7 +177,38 @@
         "--evidence",
         "{evidence}"
       ],
-      "seconds": 120
+      "seconds": 120,
+      "case_evidence": "screen-cases.json",
+      "required_cases": {
+        "SCREEN-EXACT-SESSION-RESOLUTION": {
+          "observations": {
+            "discovered": true,
+            "partial_name_refused": true
+          }
+        },
+        "SCREEN-ATOMIC-LITERAL-INPUT": {
+          "observations": {
+            "received_hex": "2d6e2024484f4d4520c5bec3b3c582c48720f09fa7aa090a",
+            "invalid_commands_refused": 5
+          }
+        },
+        "SCREEN-BUFFER-PASTE-AND-STUFF": {
+          "observations": {
+            "received_hex": "2d6e2024484f4d4520c5bec3b3c582c48720f09fa7aa090a636c6970626f6172642d6c696b6520746578742c206e6f206175746f6d6174696320456e7465723a20cebb206c69746572616c"
+          }
+        },
+        "SCREEN-PANE-AND-WINDOW-NAVIGATION": {
+          "observations": {
+            "original_pane_kept": true
+          }
+        },
+        "SCREEN-SPLIT-PRESERVES-ORIGINAL-PROCESS": {
+          "observations": {
+            "same_process": true,
+            "stale_target_refused": true
+          }
+        }
+      }
     },
     "local-image-hover": {
       "argv": [
@@ -162,7 +269,37 @@
         "--evidence",
         "{evidence}"
       ],
-      "seconds": 120
+      "seconds": 120,
+      "case_evidence": "paste-cases.json",
+      "required_cases": {
+        "PASTE-NO-INPUT-BEFORE-COMMIT": {
+          "observations": {
+            "other_connection_error": "STALE_ID",
+            "early_bytes": 0
+          }
+        },
+        "PASTE-BRACKETED-1MIB-UTF8-ONCE": {
+          "observations": {
+            "payload_bytes": 1048576,
+            "frame_hex": "1b5b3230307e1b5b3230317e",
+            "repeated_commit_error": "STALE_ID"
+          }
+        },
+        "PASTE-PENDING-CLIENT-LIMIT": {
+          "observations": {
+            "pending": 16,
+            "error": "LIMIT"
+          }
+        },
+        "PASTE-REJECTED-OR-EXPIRED-DELIVERS-NOTHING": {
+          "observations": {
+            "incomplete_error": "INCOMPLETE_PASTE",
+            "split_marker_error": "INVALID_TEXT",
+            "expired_error": "STALE_ID",
+            "extra_bytes": 0
+          }
+        }
+      }
     },
     "mouse": {
       "argv": [
@@ -285,7 +422,49 @@
         "--evidence",
         "{evidence}"
       ],
-      "seconds": 120
+      "seconds": 120,
+      "case_evidence": "agent-cases.json",
+      "required_cases": {
+        "LOOKUP-REUSES-SESSION-IN-ANOTHER-ENGINE": {
+          "observations": {
+            "created_duplicates": 0
+          }
+        },
+        "LOOKUP-NEW-SESSION-STAYS-IN-PANE-ENGINE": {
+          "observations": {
+            "in_pane_engine": 1,
+            "in_other_engine": 0
+          }
+        },
+        "LOOKUP-AMBIGUOUS-NAME-REFUSED": {
+          "observations": {
+            "refused": 2,
+            "sessions_after": 2
+          }
+        },
+        "LOOKUP-SESSION-ID-SELECTS-ITS-ENGINE": {
+          "observations": {
+            "selected_exact_session": true
+          }
+        },
+        "LOOKUP-LISTS-ENGINES-AND-DUPLICATES": {
+          "observations": {
+            "engines": 2,
+            "duplicates": 2
+          }
+        },
+        "LOOKUP-WIPE-REMOVES-ONLY-DEAD-SESSIONS": {
+          "observations": {
+            "dead_removed": 2,
+            "live_kept": 2
+          }
+        },
+        "LOOKUP-WIPE-NAME-FINDS-OTHER-ENGINE": {
+          "observations": {
+            "removed": true
+          }
+        }
+      }
     },
     "portable": {
       "argv": [
@@ -335,9 +514,38 @@
         "{python}",
         "engineering/protocol.py",
         "--binary",
-        "{binary}"
+        "{binary}",
+        "--evidence",
+        "{evidence}"
       ],
-      "seconds": 40
+      "seconds": 40,
+      "case_evidence": "protocol-cases.json",
+      "required_cases": {
+        "health-unicode-id": {
+          "observations": {
+            "correlated": true,
+            "reply": "result"
+          }
+        },
+        "unknown-version": {
+          "observations": {
+            "correlated": true,
+            "reply": "error"
+          }
+        },
+        "unknown-method": {
+          "observations": {
+            "correlated": true,
+            "reply": "error"
+          }
+        },
+        "schema-v0": {
+          "observations": {
+            "correlated": true,
+            "reply": "result"
+          }
+        }
+      }
     },
     "policy-fixtures": {
       "argv": [
@@ -1320,6 +1528,7 @@
     "terminal-persistence": [
       "pty",
       "recovery",
+      "focus",
       "history",
       "local-image-hover"
     ]
@@ -1379,6 +1588,18 @@
         "ruwac/tests/integration/client_size_controller.py",
         "ruwac/tests/integration/tab_stability.py"
       ],
+      "required_testcases": [
+        "FOCUS-PANE-INPUT-AND-PROJECTIONS",
+        "FOCUS-WINDOW-CYCLE-PREVIOUS",
+        "FOCUS-IMPLICIT-SPLIT-TARGET",
+        "FOCUS-ZOOM-AND-MINIMUM-PTY-SIZING",
+        "FOCUS-CLOSED-TARGET-REPAIR",
+        "FOCUS-IDEMPOTENCY-SCOPES",
+        "FOCUS-SHARED-CREATION-IDEMPOTENCY",
+        "FOCUS-FOREIGN-SESSION-REFUSED",
+        "FOCUS-REATTACH-CANONICAL-SEED",
+        "FOCUS-TWO-REAL-TUI-PREFIX-AND-INPUT"
+      ],
       "status": "fixture",
       "limitations": "Native hardware acceptance is separate.",
       "name": "Independent workspace focus and sizing",
@@ -1405,6 +1626,13 @@
         "ruwac/tests/integration/mixed_nesting.py",
         "ruwac/tests/integration/spike.py"
       ],
+      "required_testcases": [
+        "SCREEN-EXACT-SESSION-RESOLUTION",
+        "SCREEN-ATOMIC-LITERAL-INPUT",
+        "SCREEN-BUFFER-PASTE-AND-STUFF",
+        "SCREEN-PANE-AND-WINDOW-NAVIGATION",
+        "SCREEN-SPLIT-PRESERVES-ORIGINAL-PROCESS"
+      ],
       "status": "fixture",
       "limitations": "Partial Screen compatibility.",
       "name": "Screen-compatible multiplexer navigation",
@@ -1428,6 +1656,12 @@
       "references": [
         "ruwac/tests/integration/atomic_paste.py",
         "ruwac/tests/integration/native_control_keys.py"
+      ],
+      "required_testcases": [
+        "PASTE-NO-INPUT-BEFORE-COMMIT",
+        "PASTE-BRACKETED-1MIB-UTF8-ONCE",
+        "PASTE-PENDING-CLIENT-LIMIT",
+        "PASTE-REJECTED-OR-EXPIRED-DELIVERS-NOTHING"
       ],
       "status": "fixture",
       "limitations": "Physical IME and touchpad pending.",
@@ -1549,6 +1783,16 @@
         "ruwac/tests/integration/ssh_jump.py",
         "ruwac/tests/integration/ssh_recovery_identity.py"
       ],
+      "required_testcases": [
+        "SSH-JUMP-SFTP-UPLOAD-DOWNLOAD",
+        "SSH-JUMP-INDEPENDENT-HOST-TRUST",
+        "SSH-JUMP-INDEPENDENT-AUTHENTICATION",
+        "SSH-JUMP-RESUME-ROUTE-GUARD",
+        "SSH-JUMP-CANCEL-PRESERVES-DESTINATION",
+        "SSH-JUMP-RSYNC-RECURSIVE",
+        "SSH-JUMP-TERMINAL-ARGV",
+        "SSH-JUMP-OWNED-PROCESS-CLEANUP"
+      ],
       "status": "separate-gate",
       "limitations": "Existing isolated SSH CI and authorized external acceptance.",
       "name": "Verified SSH and saved endpoints",
@@ -1571,6 +1815,20 @@
         "ruwac/tests/integration/sftp_resume.py",
         "ruwac/tests/integration/ssh_access.py"
       ],
+      "required_testcases": [
+        "SFTP-RESUME-UPLOAD-OVERWRITE",
+        "SFTP-RESUME-DOWNLOAD-OVERWRITE",
+        "SFTP-RESUME-TAMPER-DISCARD",
+        "SFTP-RESUME-SOURCE-DESTINATION-GUARDS",
+        "SFTP-RESUME-SYMLINK-PROFILE-GUARDS",
+        "SFTP-RESUME-ORIGINAL-HOST-IDENTITY",
+        "SFTP-REAL-TRANSPORT-LOSS-RESUME",
+        "SFTP-REAL-CONCURRENT-JOB-LOCK",
+        "SFTP-JOURNAL-QUOTA-128",
+        "SFTP-REAL-ENCRYPTED-KEY-SECRET-SERVICE",
+        "SFTP-NATIVE-PENDING-RESUME",
+        "SFTP-NATIVE-KEY-PASSPHRASE-EDITOR"
+      ],
       "status": "separate-gate",
       "limitations": "Existing file transport fixtures. Multi-host scale is pending.",
       "name": "File transfer and recovery",
@@ -1592,6 +1850,17 @@
         "ruwac/tests/integration/rdp_acceptance.py",
         "ruwac/tests/integration/rdp_clipboard.py",
         "ruwac/tests/integration/rdp_trust.py"
+      ],
+      "required_testcases": [
+        "TRUST-FOREGROUND-AUTO-PROMPT-BACKGROUND-DEFERRED",
+        "TRUST-DEFAULT-REJECT-CANCEL",
+        "TRUST-ONCE-AUTHENTICATED",
+        "TRUST-ONCE-NOT-CHECKPOINTED",
+        "TRUST-SAVE-FRESH-METADATA",
+        "TRUST-SAVED-RESTART",
+        "TRUST-CHANGED-REQUIRES-CONFIRMATION",
+        "TRUST-CHANGED-EXPLICIT-REPLACEMENT",
+        "TRUST-STALE-ENDPOINT-REFUSED"
       ],
       "status": "separate-gate",
       "limitations": "Loopback/native fixtures separately. Physical Windows and GNOME handover remain distinct.",
@@ -1641,6 +1910,15 @@
         "ruwac/tests/integration/native_observed_agent.py",
         "ruwac/tests/integration/native_observed_preserved_agent.py",
         "ruwac/tests/integration/test_agent_bootstrap.py"
+      ],
+      "required_testcases": [
+        "LOOKUP-REUSES-SESSION-IN-ANOTHER-ENGINE",
+        "LOOKUP-NEW-SESSION-STAYS-IN-PANE-ENGINE",
+        "LOOKUP-AMBIGUOUS-NAME-REFUSED",
+        "LOOKUP-SESSION-ID-SELECTS-ITS-ENGINE",
+        "LOOKUP-LISTS-ENGINES-AND-DUPLICATES",
+        "LOOKUP-WIPE-REMOVES-ONLY-DEAD-SESSIONS",
+        "LOOKUP-WIPE-NAME-FINDS-OTHER-ENGINE"
       ],
       "status": "partial",
       "limitations": "Real authenticated remote and native workspace separately.",
@@ -1717,6 +1995,12 @@
         "architecture/02-PROTOCOL-V0.md",
         "ruwac/tests/integration/spike.py",
         "ruwac/tests/integration/render_cells.py"
+      ],
+      "required_testcases": [
+        "health-unicode-id",
+        "unknown-version",
+        "unknown-method",
+        "schema-v0"
       ],
       "status": "fixture",
       "limitations": "Portable bytes fixtures cover protocol only. Native macOS acceptance belongs to its maintainer.",

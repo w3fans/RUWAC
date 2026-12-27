@@ -11,29 +11,39 @@ class Labels(unittest.TestCase):
  def test_traversal_is_refused(self):
   for p in ['/tmp/private','../private','dir/../private']:
    with self.assertRaises(ValueError):label.classify([p])
- def invoke(self,event,head='trusted-base',fail=False):
+ def invoke(self,event,head='trusted-base',fail=False,pulls=None):
   with tempfile.TemporaryDirectory(prefix='label-event-')as root:
    event_path=Path(root)/'event.json';event_path.write_text(json.dumps(event));calls=[]
    def api(method,path,body=None):
     calls.append((method,path,body))
+    if path.startswith('/pulls?'):return [self.pull()]if pulls is None else pulls
+    if path=='/pulls/7':return {'number':7,'changed_files':event['fixture_changed_files']}
     if '/files?' in path:return [{'filename':'ruwac/desktop/src/files.rs'}]
     if path.startswith('/labels?'):return [{'name':'human-label'},{'name':'area/ui'}]
     if method=='POST':return {}
     raise AssertionError('Unexpected API operation')
-   with patch.dict(os.environ,{'GITHUB_REPOSITORY':'w3fans/RUWAC','GITHUB_EVENT_PATH':str(event_path)}),patch.object(sys,'argv',['label-pr.py']),patch.object(subprocess,'check_output',return_value=head+'\n'),patch.object(label,'api',side_effect=api):
+   with patch.dict(os.environ,{'GITHUB_REPOSITORY':'w3fans/RUWAC','GITHUB_SHA':'trusted-base','GITHUB_EVENT_PATH':str(event_path)}),patch.object(sys,'argv',['label-pr.py']),patch.object(subprocess,'check_output',return_value=head+'\n'),patch.object(label,'api',side_effect=api):
     if fail:
      with self.assertRaises(ValueError):label.main()
     else:label.main()
    return calls
- def event(self):return {'number':7,'repository':{'full_name':'w3fans/RUWAC'},'pull_request':{'base':{'sha':'trusted-base','repo':{'full_name':'w3fans/RUWAC'}},'head':{'repo':{'full_name':'untrusted/fork'}},'changed_files':1}}
+ def pull(self,number=7,sha='a'*40,repository=9):return {'number':number,'head':{'sha':sha,'repo':{'id':repository}},'base':{'repo':{'full_name':'w3fans/RUWAC'}}}
+ def event(self):return {'repository':{'full_name':'w3fans/RUWAC'},'workflow_run':{'event':'pull_request','path':'.github/workflows/quality.yml','head_sha':'a'*40,'head_branch':'fix/a&b','head_repository':{'id':9,'owner':{'login':'untrusted'}}},'fixture_changed_files':1}
  def test_fork_uses_base_and_adds_only_managed_labels(self):
   calls=self.invoke(self.event());self.assertEqual(calls[-1],('POST','/issues/7/labels',{'labels':['area/files','area/ui']}));self.assertFalse(any(c[0]=='DELETE'for c in calls));self.assertEqual([c[2]['name']for c in calls if c[0]=='POST'and c[1]=='/labels'],['area/files'])
  def test_untrusted_checkout_has_no_api_side_effects(self):self.assertEqual(self.invoke(self.event(),'untrusted-head',True),[])
- def test_wrong_repo_and_boolean_number_refused(self):
+ def test_wrong_repo_run_and_boolean_number_refused(self):
   e=self.event();e['repository']['full_name']='other/project';self.assertEqual(self.invoke(e,fail=True),[])
-  e=self.event();e['number']=True;self.assertEqual(self.invoke(e,fail=True),[])
+  e=self.event();e['workflow_run']['event']='push';self.assertEqual(self.invoke(e,fail=True),[])
+  e=self.event();e['workflow_run']['path']='.github/workflows/other.yml';self.assertEqual(self.invoke(e,fail=True),[])
+  self.assertEqual(len(self.invoke(self.event(),fail=True,pulls=[self.pull(True)])),1)
+ def test_only_the_exact_open_pull_request_is_labelled(self):
+  calls=self.invoke(self.event());self.assertEqual(calls[0][1],'/pulls?state=open&base=main&per_page=100&head=untrusted%3Afix%2Fa%26b')
+  for other in [[],[self.pull(sha='b'*40)],[self.pull(repository=8)]]:
+   self.assertEqual([c[0]for c in self.invoke(self.event(),pulls=other)],['GET'])
+  self.assertEqual(len(self.invoke(self.event(),fail=True,pulls=[self.pull(),self.pull(8)])),1)
  def test_incomplete_files_do_not_apply_labels(self):
-  e=self.event();e['pull_request']['changed_files']=2;calls=self.invoke(e,fail=True);self.assertTrue(all(c[0]=='GET'for c in calls))
+  e=self.event();e['fixture_changed_files']=2;calls=self.invoke(e,fail=True);self.assertTrue(all(c[0]=='GET'for c in calls))
  def refusal(self,body,headers=None):
   error=urllib.error.HTTPError('https://api.github.com/repos/w3fans/RUWAC/issues/7/labels',403,'Forbidden',headers or{},io.BytesIO(body));self.addCleanup(error.close);output=io.StringIO()
   with patch.dict(os.environ,{'GITHUB_TOKEN':'ghp_PRIVATE_SENTINEL'}),patch.object(label.urllib.request,'urlopen',side_effect=error),contextlib.redirect_stderr(output):

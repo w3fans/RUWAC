@@ -233,7 +233,7 @@ jobs:
           python3 ruwac/tests/integration/atomic_paste.py --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$RUNNER_TEMP"
           python3 ruwac/tests/integration/remote_update_inventory.py --binary "$CARGO_TARGET_DIR/debug/ruwac"
           mkdir -p "$RUNNER_TEMP/ruwac-evidence"
-          for test in desktop_state client_focus jobs jobs_capacity screen_previous multiplexer_commands screen_copy history_snapshot primary_history checkpoint_validation accept_exhaustion terminal_styles_apps mobile_capture mixed_nesting nested_mouse terminal_usability cli_user_shell cli_shell_contract natural_grid status_bar split_dividers narrow_unicode; do
+          for test in desktop_state client_focus jobs jobs_capacity screen_previous multiplexer_commands screen_copy history_snapshot primary_history checkpoint_validation checkpoint_changes accept_exhaustion terminal_styles_apps mobile_capture mixed_nesting nested_mouse terminal_usability cli_user_shell cli_shell_contract natural_grid status_bar split_dividers narrow_unicode; do
             python3 "ruwac/tests/integration/$test.py" --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$RUNNER_TEMP/ruwac-evidence"
           done
       - name: Required terminal persistence and recovery cases
@@ -243,16 +243,18 @@ jobs:
           result=0
           python3 -B engineering/verify.py run terminal-persistence \
             --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$evidence" || result=$?
+          required_reports=(results.json pty.log recovery.log focus.log history.log local-image-hover.log
+                            fixtures/pty/pty-cases.json fixtures/recovery/recovery-cases.json
+                            fixtures/focus/focus-cases.json
+                            fixtures/local-image-hover/local-image-hover-cases.json)
           reports=()
-          for file in results.json pty.log recovery.log history.log local-image-hover.log \
-                      fixtures/pty/pty-cases.json fixtures/recovery/recovery-cases.json \
-                      fixtures/local-image-hover/local-image-hover-cases.json; do
+          for file in "${required_reports[@]}"; do
             if [ -f "$evidence/$file" ]; then reports+=("$file"); fi
           done
           if [ "${#reports[@]}" -gt 0 ]; then
             tar -czf "$RUNNER_TEMP/terminal-persistence-report.tar.gz" -C "$evidence" "${reports[@]}"
           fi
-          if [ "$result" -eq 0 ] && [ "${#reports[@]}" -ne 8 ]; then
+          if [ "$result" -eq 0 ] && [ "${#reports[@]}" -ne "${#required_reports[@]}" ]; then
             echo "Terminal persistence verification passed without complete evidence."
             exit 1
           fi

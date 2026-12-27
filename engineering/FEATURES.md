@@ -23,7 +23,7 @@ Tabs and pane IDs retain independent focus, sizing and stable connection ownersh
 - **Platforms** — Linux engine, Fedora desktop
 - **Source components** — ruwac/desktop/src/view.rs, ruwac/desktop/src/worker.rs
 - **Current verification** — focus
-- **Required testcases** — Pending reconciliation
+- **Required testcases** — FOCUS-PANE-INPUT-AND-PROJECTIONS, FOCUS-WINDOW-CYCLE-PREVIOUS, FOCUS-IMPLICIT-SPLIT-TARGET, FOCUS-ZOOM-AND-MINIMUM-PTY-SIZING, FOCUS-CLOSED-TARGET-REPAIR, FOCUS-IDEMPOTENCY-SCOPES, FOCUS-SHARED-CREATION-IDEMPOTENCY, FOCUS-FOREIGN-SESSION-REFUSED, FOCUS-REATTACH-CANONICAL-SEED, FOCUS-TWO-REAL-TUI-PREFIX-AND-INPUT
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/client_focus.py, ruwac/tests/integration/client_size_controller.py, ruwac/tests/integration/tab_stability.py
 - **Historical evidence** — v0.6.14 multi-tab-focus and terminal-desktop-ergonomics passed in isolated fixtures.
@@ -39,7 +39,7 @@ Screen-style commands target explicit windows and preserve detach and exact inpu
 - **Platforms** — Linux engine, Fedora desktop
 - **Source components** — ruwac/crates/ruwac-tui/src/lib.rs
 - **Current verification** — screen, pty
-- **Required testcases** — Pending reconciliation
+- **Required testcases** — SCREEN-EXACT-SESSION-RESOLUTION, SCREEN-ATOMIC-LITERAL-INPUT, SCREEN-BUFFER-PASTE-AND-STUFF, SCREEN-PANE-AND-WINDOW-NAVIGATION, SCREEN-SPLIT-PRESERVES-ORIGINAL-PROCESS
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/multiplexer_commands.py, ruwac/tests/integration/mixed_nesting.py, ruwac/tests/integration/spike.py
 - **Historical evidence** — v0.6.14 passed the terminal-pty and legacy-cli-comparison release gates. Specific nested-prefix behavior uses the Screen fixture named above.
@@ -55,7 +55,7 @@ Keyboard and paste deliver literal input and respect application input modes.
 - **Platforms** — Linux engine, Fedora desktop
 - **Source components** — ruwac/desktop/src/view.rs, ruwac/crates/ruwac-tui/src/lib.rs
 - **Current verification** — paste, pty
-- **Required testcases** — Pending reconciliation
+- **Required testcases** — PASTE-NO-INPUT-BEFORE-COMMIT, PASTE-BRACKETED-1MIB-UTF8-ONCE, PASTE-PENDING-CLIENT-LIMIT, PASTE-REJECTED-OR-EXPIRED-DELIVERS-NOTHING
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/atomic_paste.py, ruwac/tests/integration/native_control_keys.py
 - **Historical evidence** — v0.6.14 terminal-clipboard and terminal-desktop-ergonomics passed, including generated native Control-key and explicit paste evidence.
@@ -103,7 +103,7 @@ Saved SSH and jump routing preserve original endpoint identity and host-key veri
 - **Platforms** — Fedora desktop
 - **Source components** — ruwac/desktop/src/ssh_transport.rs, ruwac/desktop/src/launches.rs
 - **Current verification** — Pending reconciliation
-- **Required testcases** — Pending reconciliation
+- **Required testcases** — SSH-JUMP-SFTP-UPLOAD-DOWNLOAD, SSH-JUMP-INDEPENDENT-HOST-TRUST, SSH-JUMP-INDEPENDENT-AUTHENTICATION, SSH-JUMP-RESUME-ROUTE-GUARD, SSH-JUMP-CANCEL-PRESERVES-DESTINATION, SSH-JUMP-RSYNC-RECURSIVE, SSH-JUMP-TERMINAL-ARGV, SSH-JUMP-OWNED-PROCESS-CLEANUP
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/ssh_access.py, ruwac/tests/integration/ssh_jump.py, ruwac/tests/integration/ssh_recovery_identity.py
 - **Historical evidence** — v0.6.14 passed ssh-key-access, ssh-gateway and original-endpoint-recovery with generated authenticated transports.
@@ -119,7 +119,7 @@ SFTP and rsync act on the saved endpoint and preserve interrupted transfer recov
 - **Platforms** — Fedora desktop
 - **Source components** — ruwac/desktop/src/files.rs, ruwac/desktop/src/ssh_transport.rs
 - **Current verification** — Pending reconciliation
-- **Required testcases** — Pending reconciliation
+- **Required testcases** — SFTP-RESUME-UPLOAD-OVERWRITE, SFTP-RESUME-DOWNLOAD-OVERWRITE, SFTP-RESUME-TAMPER-DISCARD, SFTP-RESUME-SOURCE-DESTINATION-GUARDS, SFTP-RESUME-SYMLINK-PROFILE-GUARDS, SFTP-RESUME-ORIGINAL-HOST-IDENTITY, SFTP-REAL-TRANSPORT-LOSS-RESUME, SFTP-REAL-CONCURRENT-JOB-LOCK, SFTP-JOURNAL-QUOTA-128, SFTP-REAL-ENCRYPTED-KEY-SECRET-SERVICE, SFTP-NATIVE-PENDING-RESUME, SFTP-NATIVE-KEY-PASSPHRASE-EDITOR
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/sftp.py, ruwac/tests/integration/sftp_resume.py, ruwac/tests/integration/ssh_access.py
 - **Historical evidence** — v0.6.12 public acceptance records interrupted SFTP and rsync transfer checks. v0.6.14 passed sftp-rsync-recovery.
@@ -135,7 +135,7 @@ RDP clipboard and resolution preserve validated connection identity through reco
 - **Platforms** — Fedora desktop
 - **Source components** — ruwac/desktop/src/rdp.rs, ruwac/desktop/src/cliprdr.rs
 - **Current verification** — Pending reconciliation
-- **Required testcases** — Pending reconciliation
+- **Required testcases** — TRUST-FOREGROUND-AUTO-PROMPT-BACKGROUND-DEFERRED, TRUST-DEFAULT-REJECT-CANCEL, TRUST-ONCE-AUTHENTICATED, TRUST-ONCE-NOT-CHECKPOINTED, TRUST-SAVE-FRESH-METADATA, TRUST-SAVED-RESTART, TRUST-CHANGED-REQUIRES-CONFIRMATION, TRUST-CHANGED-EXPLICIT-REPLACEMENT, TRUST-STALE-ENDPOINT-REFUSED
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/rdp_acceptance.py, ruwac/tests/integration/rdp_clipboard.py, ruwac/tests/integration/rdp_trust.py
 - **Historical evidence** — v0.6.13 public acceptance reports 66 byte-exact clipboard transfers over authenticated loopback RDP. v0.6.14 passed rdp-cliprdr-loopback and rdp-clipboard-ordering.
@@ -167,7 +167,7 @@ Agent launch and reconnect resolve the intended session and workspace without im
 - **Platforms** — Linux engine, Fedora desktop
 - **Source components** — ruwac/desktop/src/agent_launch.rs, ruwac/desktop/src/sessions.rs
 - **Current verification** — agent
-- **Required testcases** — Pending reconciliation
+- **Required testcases** — LOOKUP-REUSES-SESSION-IN-ANOTHER-ENGINE, LOOKUP-NEW-SESSION-STAYS-IN-PANE-ENGINE, LOOKUP-AMBIGUOUS-NAME-REFUSED, LOOKUP-SESSION-ID-SELECTS-ITS-ENGINE, LOOKUP-LISTS-ENGINES-AND-DUPLICATES, LOOKUP-WIPE-REMOVES-ONLY-DEAD-SESSIONS, LOOKUP-WIPE-NAME-FINDS-OTHER-ENGINE
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/agent_session.py, ruwac/tests/integration/engine_session_lookup.py, ruwac/tests/integration/native_observed_agent.py, ruwac/tests/integration/native_observed_preserved_agent.py, ruwac/tests/integration/test_agent_bootstrap.py
 - **Historical evidence** — v0.6.14 passed agent-launch. Exact process discovery and saved identity remained in the source checks. Signed-in provider acceptance remains separate.
@@ -215,7 +215,7 @@ Published protocol requests are correlated, bounded and compatible with declared
 - **Platforms** — Linux engine, macOS client interoperability
 - **Source components** — ruwac/crates/ruwac-protocol/src/lib.rs
 - **Current verification** — protocol-live, pty
-- **Required testcases** — Pending reconciliation
+- **Required testcases** — health-unicode-id, unknown-version, unknown-method, schema-v0
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — engineering/fixtures/protocol-v0.json, architecture/02-PROTOCOL-V0.md, ruwac/tests/integration/spike.py, ruwac/tests/integration/render_cells.py
 - **Historical evidence** — v0.6.14 exact-source checks passed deterministic protocol vectors on the compiled engine.
