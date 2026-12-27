@@ -97,11 +97,11 @@ try:
     with Client(sock) as viewer:
         viewer.call('session.attach', {'session': live, 'rows': 23, 'cols': 150})
         assert viewer.call('client.render')['history_unsaved'] is False and warning not in tui.data
-        saves.chmod(0o500)
+        state.chmod(0o644)  # Unsafe mode: refused for every user, including root.
         rpc('pane.sendText', {'pane': pane, 'text': 'unsaved\n'})
         eventually(lambda: viewer.call('client.render').get('history_unsaved') is True, 10)
         eventually(lambda: warning in tui.data, 10)
-        saves.chmod(0o700)
+        state.chmod(0o600)
         eventually(lambda: viewer.call('client.render').get('history_unsaved') is False, 10)
     eventually(saved, 10)
     revision = rpc('health')['revision']
@@ -115,7 +115,6 @@ try:
     assert not recent.exists() or b'QUIET-READY' not in recent.read_bytes()
     passed('CLOSED-TERMINAL-LEAVES-DISK')
 finally:
-    saves.chmod(0o700)
     if tui:
         tui.finish('kill')
     if server and server.poll() is None:
