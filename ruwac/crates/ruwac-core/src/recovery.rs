@@ -1083,13 +1083,13 @@ mod pane_isolation_tests {
             .save(shared(2, &[("q", &quiet), ("b", &next)]), Save::Automatic)
             .unwrap();
         // An older engine reads and replaces only the whole checkpoint.
-        let older = serde_json::to_vec(&shared(3, &[("q", &quiet), ("b", &busy)])).unwrap();
-        fs::write(&store.path, older).unwrap();
+        let older = shared(3, &[("q", &quiet), ("b", &busy)]);
+        store.write(&store.path, &older).unwrap();
         assert_eq!(store.load().unwrap().unwrap().revision, 3);
         assert!(text(&store, "b").contains("busy 5999"));
 
-        fs::write(store.recent_path(), b"{").unwrap();
+        store.write(&store.recent_path(), &"damaged").unwrap();
         assert!(store.load().is_err());
-        assert_eq!(fs::read(store.recent_path()).unwrap(), b"{");
+        assert_eq!(fs::read(store.recent_path()).unwrap(), b"\"damaged\"");
     }
 }
