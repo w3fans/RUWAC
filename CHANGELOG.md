@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v0.6.31 — 2026-12-28 — Stable source release
+
+- Write only changed terminals to disk during automatic history saves.
+- Warn in the terminal status bar and desktop when history cannot be saved.
+- Recognize Claude Code image drafts when the effort status is shown at the right of the mode line.
+- Report the version of the Claude Code program running in a terminal to connected clients.
+
 ## v0.6.30 — 2026-12-23 — Stable source release
 
 - Keep desktop tabs equally wide when a tab is replaced, such as when an ended session is restored.

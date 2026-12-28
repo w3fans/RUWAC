@@ -1,6 +1,7 @@
-RUWAC v0.6.30
+RUWAC v0.6.31
 
-- Desktop tabs now share the row evenly when an ended or disconnected tab is replaced. Previously the replacement could stay narrow until another tab was opened.
-- Sessions started after su - USER are now listed and attached from a direct login of the same user, and the other way round. New sessions use the engine that is already running, and the saved history stays the same.
-- When no engine is running, ruwac -ls says so and shows the folders it checked.
-- These changes are in the desktop and the ruwac command. Open a new desktop window to get the tab fix. Running engines and terminals do not need a restart.
+- RUWAC now writes far less to disk. Automatic saves store only the terminals that changed instead of rewriting all history every two seconds. With 20 full terminals and one of them printing, writes fell from about 6 MB/s to 0.01 MB/s.
+- The terminal status bar and the desktop now warn you while history cannot be saved. Previously only ruwac health showed this.
+- Pasting an image into Claude Code now works when it shows its effort level at the right of the mode line.
+- Saved history stays readable by earlier versions. After a crash, an earlier version may miss up to the last five minutes.
+- Running engines keep their current behavior until you restart them. New engines use the changes immediately.
