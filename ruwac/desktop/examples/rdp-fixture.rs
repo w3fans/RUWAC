@@ -1,6 +1,8 @@
 //! Test-only localhost RDP server. Run against a new private fixture directory.
 #[path = "../src/cliprdr.rs"]
 mod cliprdr;
+#[path = "../src/rdp_fixture_identity.rs"]
+mod identity;
 use cliprdr::{Backend, Bridge, Event, Format};
 use ironrdp_cliprdr::{
     backend::{ClipboardMessage, CliprdrBackendFactory},
@@ -226,8 +228,7 @@ fn main() -> anyhow::Result<()> {
 async fn run(dir: PathBuf) -> anyhow::Result<()> {
     let mut ports = Vec::new();
     for tab in 0..3 {
-        let identity =
-            TlsIdentityCtx::init_from_paths(&dir.join("cert.pem"), &dir.join("key.pem"))?;
+        let identity = identity::from_pem_files(&dir.join("cert.pem"), &dir.join("key.pem"))?;
         let config = tokio_rustls::rustls::ServerConfig::builder()
             .with_no_client_auth()
             .with_single_cert(identity.certs, identity.priv_key)?;
