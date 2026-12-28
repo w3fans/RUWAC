@@ -36,7 +36,7 @@ url = "=2.5.9"
 unicode-width = "=0.2.2"
 unicode-segmentation = "=1.13.3"
 [dev-dependencies]
-ironrdp-server = { version = "=0.13.0", default-features = false, features = ["helper"] }
+ironrdp-server = { version = "=0.13.0", default-features = false }
 async-trait = "0.1"
 anyhow = "1"
 bytes = "1"
