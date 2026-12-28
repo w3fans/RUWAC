@@ -99,6 +99,28 @@ and require fresh consent before resuming. Keep provider-native activation and
 submission under the provider’s controls. The Linux PipeWire graph and its SSH
 socket forward are Linux implementation details.
 
+The Fedora host package provides `ruwac-mobile-voice` for mobile clients.
+It uses the same process-private Linux voice lease as the desktop. Install
+optional PipeWire and PulseAudio client tools from the Fedora setup above on
+the SSH host to enable this transport. Terminal use does not depend on them.
+
+Use a separate authenticated SSH exec channel and pass the launch ID, exact
+engine socket, RUWAC executable and reviewed `job.query` target. The target
+contains `session`, `window`, `pane`, `pid`, `started_ms` and `foreground`
+with `pid`, `command` and `cwd`.
+
+```text
+ruwac-mobile-voice <voice-id> --engine <socket> --ruwac <executable> --reviewed-target <json> [--check]
+```
+
+Discovery with `--check` returns `RUWAC-PCM/1 available` followed by a
+newline when the endpoint is ready. It does not open a lease. For streaming,
+wait for `RUWAC-PCM/1 s16le 16000 1` followed by a newline before writing
+microphone PCM on stdin and reading playback PCM on stdout. Both directions
+use signed little-endian 16-bit mono at 16 kHz. SSH read boundaries can split
+a sample. EOF on stdin closes the lease. A stalled stream or a changed
+foreground also closes it. Media stays separate from terminal input.
+
 Use the [portable protocol vectors](../engineering/fixtures/protocol-v0.json)
 and [API contract](RUWAC_API_CONTRACT.md) for terminal and engine
 interoperability. Audio travels separately from PTY traffic and checkpoint

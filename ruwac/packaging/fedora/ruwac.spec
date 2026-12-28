@@ -113,6 +113,11 @@ install -d %{buildroot}%{_datadir}/ruwac
 printf '{"kind":"distribution","manager":"dnf","version":"%s"}\n' '%{version}' \
     > %{buildroot}%{_datadir}/ruwac/rpm-installation.json
 # Package-only updater and one-time fleet setup (timer disabled by default).
+install -Dpm 0755 ../scripts/ruwac-mobile-voice.py %{buildroot}%{_libexecdir}/ruwac/ruwac-mobile-voice
+for helper in linux-voice-pcm-host.py remote-agent.py voice-audio.py; do
+    install -Dpm 0644 ../scripts/"$helper" "%{buildroot}%{_libexecdir}/ruwac/$helper"
+done
+ln -sr %{buildroot}%{_libexecdir}/ruwac/ruwac-mobile-voice %{buildroot}%{_bindir}/ruwac-mobile-voice
 install -Dpm 0755 packaging/fedora/package-update %{buildroot}%{_libexecdir}/ruwac/package-update
 install -Dpm 0755 packaging/fedora/fleet-setup %{buildroot}%{_libexecdir}/ruwac/fleet-setup
 install -Dpm 0644 packaging/fedora/ruwac-package-update.service \
@@ -162,6 +167,11 @@ fi
 %dir %{_datadir}/ruwac
 %{_datadir}/ruwac/rpm-installation.json
 %dir %{_libexecdir}/ruwac
+%{_bindir}/ruwac-mobile-voice
+%{_libexecdir}/ruwac/ruwac-mobile-voice
+%{_libexecdir}/ruwac/linux-voice-pcm-host.py
+%{_libexecdir}/ruwac/remote-agent.py
+%{_libexecdir}/ruwac/voice-audio.py
 %{_libexecdir}/ruwac/package-update
 %{_libexecdir}/ruwac/fleet-setup
 %{_unitdir}/ruwac-package-update.service
