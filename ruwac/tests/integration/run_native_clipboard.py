@@ -63,6 +63,11 @@ def run_fixtures(args, evidence, env):
         ]
     if args.machine_search:
         identities = [('machine-search', 'native_machine_filters.py', [])]
+    if args.web_preview:
+        library = evidence / 'web-loopback.so'
+        subprocess.run(['gcc', '-shared', '-fPIC', '-O2', '-o', str(library),
+                        str(fixtures.parent / 'fixtures/web_loopback.c'), '-ldl'], check=True, timeout=30)
+        identities = [('web-preview', 'web_ssh_preview.py', ['--translation-lib', str(library)])]
     cases = []
     case_file = evidence / 'native-cases.json'
     case_file.write_text('[]\n')
@@ -86,7 +91,7 @@ def run_fixtures(args, evidence, env):
             # Each agent run checks these, while one run supplies the
             # ordinary terminal and explicit text contract evidence.
             if (
-                args.nested_clipboard or args.machine_search
+                args.nested_clipboard or args.machine_search or args.web_preview
                 or name in ('ssh', 'control-keys', 'ssh-keys-direct', 'ssh-keys-nested', 'nested-primary', 'cross-ssh-primary', 'word-selection', 'selection-history', 'kimi-selection', 'rdp-copy-trust', 'nonbreaking-history', 'codex-direct')
                 or name.startswith('managed-kimi-')
                 or case['id'].startswith(('LOCAL-PNG-', 'LOCAL-TEXT-CTRL-V-', 'CONTROLS-PNG-'))
@@ -105,6 +110,7 @@ def main():
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument('--nested-clipboard', action='store_true')
     scope.add_argument('--machine-search', action='store_true')
+    scope.add_argument('--web-preview', action='store_true')
     args = parser.parse_args()
 
     evidence = args.evidence.resolve(strict=True)

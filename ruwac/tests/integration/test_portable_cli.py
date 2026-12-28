@@ -10,6 +10,8 @@ import tarfile
 import tempfile
 import unittest
 
+from named_unittest import main
+
 ROOT = Path(__file__).resolve().parents[3]
 P = runpy.run_path(str(ROOT / 'scripts/portable-cli.py'))
 
@@ -112,4 +114,10 @@ class PortablePackages(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    main({
+        'PORTABLE-PACKAGES-REPRODUCIBLE': ['test_deterministic_archive_and_debian_payload'],
+        'PORTABLE-UNSAFE-CONTENT-REFUSED': ['test_reject_unsafe_paths_missing_license_and_payload_collisions'],
+        'PORTABLE-PUBLISHED-FILES-PRESERVED': ['test_preserve_existing_immutable_assets'],
+        'PORTABLE-IDENTITY-VERIFIED': [
+            'test_controller_identity_validation', 'test_matrix_source_and_checksum_refusals'],
+    }, 'portable-cases.json')

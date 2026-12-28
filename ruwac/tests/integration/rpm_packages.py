@@ -18,6 +18,15 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def check_mobile_voice(unpacked):
+    voice = unpacked / 'usr/bin/ruwac-mobile-voice'
+    helpers = unpacked / 'usr/libexec/ruwac'
+    assert voice.is_symlink() and voice.resolve(strict=True) == helpers / 'ruwac-mobile-voice'
+    assert all((helpers / name).is_file() for name in ('linux-voice-pcm-host.py', 'remote-agent.py', 'voice-audio.py'))
+    rejected = subprocess.run([str(voice)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
+    assert rejected.returncode and not rejected.stdout and 'A reviewed engine and foreground are required' in rejected.stderr
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--rpms', type=Path, required=True)
@@ -68,6 +77,8 @@ def main():
         indexes = list(license_dir.rglob('index.json'))
         assert len(indexes) == 1 and json.loads(indexes[0].read_text())['packages']
     checks.append('actual-packaged-executables-launcher-and-notices')
+    check_mobile_voice(unpacked)
+    checks.append('packaged-mobile-voice-launcher-requires-reviewed-target')
     marker = unpacked / 'usr/share/ruwac/rpm-installation.json'
     if marker.exists():
         receipt = json.loads(marker.read_text())

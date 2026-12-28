@@ -222,7 +222,14 @@ try:
  second_port=urlsplit(command('web-preview')['origin']).port;rpc('pane.close',{'pane':contexts[1]['pane']})
  eventually(lambda:not command('web-preview')['remote']and closed(second_port),10);mark('ended-original-SSH-pane-disconnects-preview-without-reauthentication-or-fallback')
  command('workspace-close');gui.wait(timeout=10)
- (root/'acceptance.json').write_text(json.dumps({'PASS':True,'checks':checks,'scope':'Actual GDK Ctrl-click, real OpenSSH identities and WebKit/HTTP/WebSocket; two same-host generated SSH servers use test-only process-local loopback-port translation. No separate-machine, physical-input or external-host claim.'},indent=2)+'\n')
+ required={
+  'WEB-PREVIEW-USES-ORIGINAL-SSH-MACHINE':['native-terminal-Ctrl-click-opens-original-SSH-Web-origin-a','native-terminal-Ctrl-click-opens-original-SSH-Web-origin-b','same-advertised-loopback-port-keeps-two-authenticated-SSH-identities-isolated','remote-web-service-redirect-and-WebSocket-stay-on-the-same-SSH-identity'],
+  'WEB-PREVIEW-REFUSES-OTHER-ORIGINS':['absolute-localhost-redirects-preserve-approved-remote-origin','remote-web-service-dialog-refuses-bad-ports-and-host-paths-then-opens-through-each-original-SSH-terminal','separate-remote-previews-do-not-share-cookies'],
+  'WEB-PREVIEW-REVOKED-WITH-CONNECTION':['changed-SSH-profile-closes-forward-WebSocket-and-blocks-stale-port-reload','reusing-ephemeral-browser-for-changed-SSH-identity-is-refused','ended-original-SSH-pane-disconnects-preview-without-reauthentication-or-fallback'],
+  'WEB-PREVIEW-CLOSE-KEEPS-TERMINALS':['closing-one-preview-cancels-only-its-forward-and-keeps-both-SSH-PTYs'],
+  'WEB-PREVIEW-RESTORES-DISCONNECTED':['restored-Web-layout-does-not-open-a-forward-or-load-a-remote-address','explicit-original-SSH-chooser-reconnects-restored-preview-with-fresh-ephemeral-storage']}
+ assert all(checks.count(name)==1 for names in required.values()for name in names)
+ (root/'acceptance.json').write_text(json.dumps({'PASS':True,'checks':checks,'cases':[{'id':case,'status':'PASS','observations':{'checks_passed':len(names)},'checks':names}for case,names in required.items()],'scope':'Actual GDK Ctrl-click, real OpenSSH identities and WebKit/HTTP/WebSocket; two same-host generated SSH servers use test-only process-local loopback-port translation. No separate-machine, physical-input or external-host claim.'},indent=2)+'\n')
 finally:
  try:
   group=next(line.split(':',2)[2]for line in Path('/proc/self/cgroup').read_text().splitlines()if line.startswith('0:'))

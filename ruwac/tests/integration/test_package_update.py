@@ -8,6 +8,8 @@ directory. Every stub call is recorded so tests can prove what never ran.
 import fcntl, json, os, subprocess, tempfile, unittest
 from pathlib import Path
 
+from named_unittest import main
+
 ROOT = Path(__file__).resolve().parents[3]
 FEDORA = ROOT / 'ruwac/packaging/fedora'
 REPO = 'copr:copr.fedorainfracloud.org:zvegelj:apps'
@@ -342,4 +344,14 @@ class FleetSetup(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    main({
+        'UPDATE-ONLY-RUWAC-PACKAGES': ['test_available_update_upgrades_only_ruwac_packages_from_copr_and_fedora'],
+        'UPDATE-FAILURE-KEEPS-INSTALLED-VERSION': [
+            'test_query_or_install_failure_is_reported_and_changes_nothing',
+            'test_failed_repo_discovery_rejects_empty_and_partial_results',
+            'test_successful_dnf_exit_without_package_progress_is_an_error'],
+        'UPDATE-NEVER-TOUCHES-RUNNING-ENGINES': [
+            'test_current_packages_change_nothing', 'test_existing_upgrade_never_touches_engines'],
+        'UPDATE-DEFERS-TO-SYSTEM-UPDATE': ['test_queued_offline_system_update_defers_without_calling_dnf'],
+        'UPDATE-KEEPS-DESKTOP-MATCHED': ['test_desktop_machine_gets_matching_desktop_and_canary_interval'],
+    }, 'update-cases.json')

@@ -6,6 +6,8 @@ use ironrdp_server::{
     RdpServer, RdpServerDisplay, RdpServerDisplayUpdates, ServerEvent, ServerEventSender,
 };
 use std::num::{NonZeroU16, NonZeroUsize};
+#[path = "rdp_fixture_identity.rs"]
+mod identity;
 struct Display;
 struct Updates;
 #[async_trait::async_trait]
@@ -90,7 +92,7 @@ fn authenticated_loopback_framebuffer_and_cliprdr() {
             let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
             listener.set_nonblocking(true).unwrap();
             let port = listener.local_addr().unwrap().port();
-            let identity = ironrdp_server::TlsIdentityCtx::init_from_paths(&cert, &key).unwrap();
+            let identity = identity::from_pem_files(&cert, &key).unwrap();
             let (send, recv) = ServerEvent::create_channel();
             let server_bridge = Bridge::default();
             let mut server = RdpServer::builder()

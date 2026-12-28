@@ -325,8 +325,15 @@ try:
  held_first=command(root,'history-viewport')['offset'];time.sleep(.5)
  held_second=command(root,'history-viewport')['offset']
  assert held_second>held_first>0,'Stationary top-edge hold did not keep scrolling'
- move(ox+15*cw,oy+3*ch);time.sleep(.15)
- middle=command(root,'history-viewport')['offset'];time.sleep(.15)
+ move(ox+15*cw,oy+3*ch)
+ # A slow frontend can finish one queued edge step after the pointer moves.
+ # Let it handle the move, then require a longer period without scrolling.
+ offsets=[]
+ def settled():
+  time.sleep(.15);offsets.append(command(root,'history-viewport')['offset'])
+  return len(offsets)>1 and offsets[-1]==offsets[-2]
+ eventually(settled,2)
+ middle=offsets[-1];time.sleep(.4)
  assert command(root,'history-viewport')['offset']==middle,'Middle-of-pane drag kept scrolling'
  move(ox+15*cw,oy+(info['grid_size'][1]-.5)*ch);time.sleep(.25)
  bottom=command(root,'history-viewport')['offset']

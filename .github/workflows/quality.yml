@@ -113,6 +113,8 @@ jobs:
           python3 ruwac/tests/integration/test_package_update.py
       - name: Opt-in agent installer contracts
         run: python3 ruwac/tests/integration/test_agent_bootstrap.py
+      - name: Mobile voice adapter refusals
+        run: python3 ruwac/tests/integration/test_mobile_voice.py
       - name: Fail-closed local GDM recognition fixtures
         run: python3 ruwac/tests/integration/test_gdm_recognition.py
       - name: Rust formatting
@@ -223,6 +225,8 @@ jobs:
           name: remote-voice-regressions
           path: ${{ runner.temp }}/voice-evidence/*/acceptance.json
           if-no-files-found: error
+      - name: Required idle engine resource bounds
+        run: python3 -B engineering/verify.py run resources --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$RUNNER_TEMP/idle-resources"
       - name: Portable protocol vectors on the exact built engine
         run: python3 engineering/protocol.py --binary "$CARGO_TARGET_DIR/debug/ruwac"
       - name: Locked declarations and independent headless graph
