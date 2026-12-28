@@ -1,9 +1,22 @@
 # RUWAC acceptance status
 
+## Published reconciliation for v0.6.30, 2026-12-24
+
+Release v0.6.30, commit `9f2882ac40d44aa9032371ea45ed44197c6a35a0`,
+is the current maintenance baseline. Publication verified 18 assets and
+six attested subjects. The signed CLI and desktop RPM pairs passed
+verification on Fedora 43, 44, 45 and Rawhide x86_64, and the update was
+installed on Fedora 45 while an older engine kept its live terminals.
+[Release](https://github.com/w3fans/RUWAC/releases/tag/v0.6.30)
+
+[Release notes](../RELEASE-NOTES.md) and the [changelog](../CHANGELOG.md)
+describe each version since v0.6.13. The external and physical checks listed
+as open below remain open.
+
 ## Published reconciliation for v0.6.13, 2026-12-04
 
 Release v0.6.13, commit `4a110302f503507f97263a099060226df73f7ac4`,
-is the current maintenance baseline. Publication verified 18 assets and
+was the maintenance baseline on that date. Publication verified 18 assets and
 six attested subjects. The signed CLI and desktop RPM pairs passed
 verification on Fedora 43, 44, 45, and Rawhide x86_64. Each Copr build
 ran 27 CLI tests. The portable CLI passed installation and smoke checks

@@ -11,7 +11,16 @@ def exact(s,n):
   b+=x
  return b
 class Client:
- def __init__(self,path):self.s=socket.socket(socket.AF_UNIX);self.s.settimeout(65);self.s.connect(str(path))
+ def __init__(self,path):
+  # An engine's socket file appears a moment before it accepts connections.
+  end=time.monotonic()+1
+  while True:
+   self.s=socket.socket(socket.AF_UNIX);self.s.settimeout(65)
+   try:self.s.connect(str(path));return
+   except ConnectionRefusedError:
+    self.s.close()
+    if time.monotonic()>=end:raise
+    time.sleep(.01)
  def call(self,m,p=None,error=None,key=None):
   r={'version':0,'id':uuid.uuid4().hex,'method':m,'params':p or {}}
   if key:r['idempotency_key']=key

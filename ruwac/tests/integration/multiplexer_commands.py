@@ -27,7 +27,12 @@ root = Path(tempfile.mkdtemp(prefix='mux-commands-', dir=a.evidence))
 root.chmod(0o700)
 sock = root / 'control.sock'
 receiver = Path(__file__).parents[1] / 'fixtures/receiver.py'
-checks = []
+checks, cases = [], []
+
+
+def record(name, group, **observations):
+    checks.append(group)
+    cases.append({'id': name, 'status': 'PASS', 'observations': observations})
 
 
 def run(*args, ok=True):
@@ -49,7 +54,8 @@ with (root / 'daemon.log').open('wb') as log:
         assert run('has-session', '-t', 'mux-fixture')['result']['exists']
         run('has-session', '-t', 'mux-fixtur', ok=False)
         assert run('list-windows', '-t', first['session'])['result'][0]['id'] == first['window']
-        checks.append('exact session resolution, discovery and missing-name refusal')
+        record('SCREEN-EXACT-SESSION-RESOLUTION', 'exact session resolution, discovery and missing-name refusal',
+               discovered=True, partial_name_refused=True)
 
         text = '-n $HOME žółć 🧪\t\n'
         run('send-keys', '-t', first['pane'], '-l', '--', text)
@@ -60,7 +66,8 @@ with (root / 'daemon.log').open('wb') as log:
                     ('split-window', '-t', first['window'], '-h', '-v')]:
             run(*bad, ok=False)
         assert (root / 'input.bin').read_bytes() == text.encode()
-        checks.append('atomic literal input; invalid commands send no partial bytes')
+        record('SCREEN-ATOMIC-LITERAL-INPUT', 'atomic literal input; invalid commands send no partial bytes',
+               received_hex=(root / 'input.bin').read_bytes().hex(), invalid_commands_refused=5)
 
         payload = 'clipboard-like text, no automatic Enter: λ'
         file = root / 'buffer.txt'
@@ -74,7 +81,8 @@ with (root / 'daemon.log').open('wb') as log:
         text += ' literal'
         spike.eventually(lambda: (root / 'input.bin').read_bytes() == text.encode())
         assert run('-S', 'mux-fixture', '-X', 'info')['result']['active_pane'] == first['pane']
-        checks.append('session buffer file/show, Screen paste/stuff and window info')
+        record('SCREEN-BUFFER-PASTE-AND-STUFF', 'session buffer file/show, Screen paste/stuff and window info',
+               received_hex=(root / 'input.bin').read_bytes().hex())
 
         second = run('split-window', '-t', first['window'], '-h')['result']['pane']
         rows = run('pane', 'list', '--session', first['session'])['result']
@@ -93,17 +101,24 @@ with (root / 'daemon.log').open('wb') as log:
         run('pane', 'select', '-i', first['pane'])
         new_pane = next(row['id'] for row in run('pane', 'list', '-s', first['session'])['result'] if row['window'] == new)
         run('pane', 'close', '-i', new_pane)
-        checks.append('split orientation, stable pane/window selection, rename, cycle and closure')
+        remaining = run('pane', 'list', '-s', first['session'])['result']
+        record('SCREEN-PANE-AND-WINDOW-NAVIGATION',
+               'split orientation, stable pane/window selection, rename, cycle and closure',
+               original_pane_kept=[row['id'] for row in remaining] == [first['pane']])
 
         run('-S', 'mux-fixture', '-X', 'split', '-v')
         created = next(row['id'] for row in run('pane', 'list', '-s', first['session'])['result'] if row['id'] != first['pane'])
         run('pane', 'close', '-i', created)
         run('select-pane', '-t', 'pane_' + '0' * 32, ok=False)
-        assert run('pane', 'list', '-s', first['session'])['result'][0]['pid'] == before_pid
+        after_pid = run('pane', 'list', '-s', first['session'])['result'][0]['pid']
+        assert after_pid == before_pid
         assert server.poll() is None
         assert (root / 'input.bin').read_bytes() == text.encode()
-        checks.append('Screen split; stale target refusal; original child and daemon preserved')
+        record('SCREEN-SPLIT-PRESERVES-ORIGINAL-PROCESS',
+               'Screen split; stale target refusal; original child and daemon preserved',
+               same_process=after_pid == before_pid, stale_target_refused=True)
         (root / 'acceptance.json').write_text(json.dumps({'status': 'PASS', 'groups': checks, 'older_daemon': engine != binary}, indent=2) + '\n')
+        (Path(a.evidence) / 'screen-cases.json').write_text(json.dumps(cases, indent=2) + '\n')
         print('MULTIPLEXER_COMMANDS PASS', len(checks), 'groups')
     finally:
         if server.poll() is None:

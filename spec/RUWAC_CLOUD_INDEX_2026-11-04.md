@@ -4,6 +4,16 @@
 
 **Inspected baseline:** `main` commit `a4be3f60dc12667e2e3bf5c727ba1b8b0ae7de7c`, source version `0.4.56`. The GitHub `v0.4.56` release was published at 2026-11-03 23:57:45 UTC. Exact-commit CI quality and privacy jobs passed; the unsuppressed desktop dependency-advisory job failed on the known RSA finding. Recheck refs and CI before asserting status for later releases.
 
+## Status update — 2026-12-27, after v0.6.30
+
+The audit and work plan below describe v0.4.56 and are kept as dated records.
+For current work, read these first:
+
+- [Acceptance status](RUWAC_ACCEPTANCE_STATUS.md): released version and open checks.
+- [Feature register](../engineering/FEATURES.md): behaviors and their required tests.
+- [API and storage contract](RUWAC_API_CONTRACT.md) and [changelog](../CHANGELOG.md).
+- [AGENTS.md](../AGENTS.md): how to contribute a change.
+
 ## Status update — 2026-11-04, `main` after v0.4.56
 
 Reconciled against `main` at the commit that merges this document; the v0.4.56

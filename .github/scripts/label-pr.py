@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Base-branch-only, add-only contribution labels. Never execute PR code."""
-import argparse,json,os,re,sys,urllib.error,urllib.request
+import argparse,json,os,re,sys,urllib.error,urllib.parse,urllib.request
 from pathlib import Path
 LABELS={'area/terminal':('268bd2','Persistent engine, CLI and terminal input'),'area/ui':('6f42c1','Native desktop workspace'),'area/rdp':('0075ca','Embedded RDP transport/display'),'area/clipboard':('0e8a16','Clipboard ownership or transfer'),'area/files':('d4c5f9','SSH/SFTP and file workspaces'),'area/docs':('5319e7','Documentation or governance'),'area/ci':('fbca04','Repository checks and workflows')}
 def classify(paths):
@@ -47,12 +47,19 @@ def api(method,path,body=None):
 def main():
  p=argparse.ArgumentParser();p.add_argument('--files',type=Path);a=p.parse_args()
  if a.files:print(json.dumps({'labels':classify(json.loads(a.files.read_text()))}));return
- event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text());pr=event['pull_request'];number=event['number']
- if os.environ.get('GITHUB_REPOSITORY')!='w3fans/RUWAC' or event['repository']['full_name']!='w3fans/RUWAC' or type(number)is not int or not 1<=number<=2147483647:raise ValueError('Repository/event target rejected')
- if pr['base']['repo']['full_name']!='w3fans/RUWAC':raise ValueError('PR base rejected')
- # Verify checkout is exactly the trusted base commit before using write authority.
+ event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text());run=event['workflow_run'];origin=run['head_repository']
+ if os.environ.get('GITHUB_REPOSITORY')!='w3fans/RUWAC' or event['repository']['full_name']!='w3fans/RUWAC':raise ValueError('Repository/event target rejected')
+ if run['event']!='pull_request' or run['path']!='.github/workflows/quality.yml' or not re.fullmatch(r'[a-f0-9]{40}',run['head_sha']):raise ValueError('Triggering run rejected')
+ # Verify checkout is exactly the trusted default-branch commit before using write authority.
  import subprocess
- if subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()!=pr['base']['sha']:raise ValueError('Expected trusted base checkout')
+ if subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()!=os.environ.get('GITHUB_SHA'):raise ValueError('Expected trusted base checkout')
+ # The run names a commit, not a pull request; its own list is empty for forks.
+ query=urllib.parse.urlencode({'state':'open','base':'main','per_page':100,'head':f"{origin['owner']['login']}:{run['head_branch']}"})
+ matches=[row for row in api('GET','/pulls?'+query)if row['head']['sha']==run['head_sha']and row['head']['repo']['id']==origin['id']and row['base']['repo']['full_name']=='w3fans/RUWAC']
+ if not matches:print(json.dumps({'applied_labels':[],'reason':'no current open pull request'}));return
+ number=matches[0]['number']if len(matches)==1 else None
+ if type(number)is not int or not 1<=number<=2147483647:raise ValueError('Pull request target rejected')
+ pr=api('GET',f'/pulls/{number}')
  paths=[]
  for page in range(1,32):
   rows=api('GET',f'/pulls/{number}/files?per_page=100&page={page}');paths.extend(row['filename']for row in rows)

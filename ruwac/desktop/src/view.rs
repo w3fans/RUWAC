@@ -2576,8 +2576,13 @@ impl View {
                         _ => String::new(),
                     }
                 };
+                let unsaved = if frame["history_unsaved"] == true {
+                    "History is not being saved, see ruwac health · "
+                } else {
+                    ""
+                };
                 self.status.set_text(&format!(
-                    "{} · {}:{} — {state}{shared} · {}",
+                    "{unsaved}{} · {}:{} — {state}{shared} · {}",
                     frame["session_name"].as_str().unwrap_or("Terminal"),
                     frame["window_index"].as_u64().unwrap_or(0),
                     frame["name"].as_str().unwrap_or("shell"),

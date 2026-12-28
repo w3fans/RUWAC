@@ -4,6 +4,7 @@ use ruwac_protocol::valid_id;
 use ruwac_term::Archive;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     os::unix::{
@@ -11,9 +12,14 @@ use std::{
         io::AsRawFd,
     },
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
+    time::{Duration, Instant},
 };
 const MAX_FILE: u64 = 128 * 1024 * 1024;
+/// Smaller checkpoints are always rewritten whole.
+const MIN_BASE: u64 = 256 * 1024;
+/// An outstanding companion file is folded into the checkpoint after this long.
+const FULL_INTERVAL: Duration = Duration::from_secs(300);
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Checkpoint {
@@ -31,6 +37,89 @@ struct SavedPane {
     #[serde(with = "shared_terminal")]
     terminal: Arc<Archive>,
     exit_code: Option<u32>,
+}
+
+/// Changes since the last whole checkpoint, stored beside it by automatic saves.
+/// It names the exact checkpoint it extends. If that file was replaced, for
+/// example by an older engine, the companion no longer applies and is ignored.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Recent {
+    format: u8,
+    base_revision: u64,
+    base_bytes: u64,
+    schema: u8,
+    revision: u64,
+    sessions: Vec<Session>,
+    windows: Vec<Window>,
+    panes: Vec<RecentPane>,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecentPane {
+    id: String,
+    window: String,
+    /// Absent when the terminal is unchanged since the base checkpoint.
+    terminal: Option<Archive>,
+    exit_code: Option<u32>,
+}
+#[derive(Serialize)]
+struct RecentRef<'a> {
+    format: u8,
+    base_revision: u64,
+    base_bytes: u64,
+    schema: u8,
+    revision: u64,
+    sessions: &'a [Session],
+    windows: &'a [Window],
+    panes: Vec<RecentPaneRef<'a>>,
+}
+#[derive(Serialize)]
+struct RecentPaneRef<'a> {
+    id: &'a str,
+    window: &'a str,
+    terminal: Option<&'a Archive>,
+    exit_code: Option<u32>,
+}
+
+/// The whole checkpoint this process last wrote. Weak references identify
+/// unchanged snapshots without keeping old terminal contents in memory.
+struct Base {
+    revision: u64,
+    bytes: u64,
+    at: Instant,
+    extended: bool,
+    panes: HashMap<String, (Weak<Archive>, usize)>,
+}
+fn text_bytes(archive: &Archive) -> usize {
+    let primary = archive.primary.iter().flat_map(|p| &p.history);
+    archive
+        .history
+        .iter()
+        .chain(primary)
+        .map(|r| r.0.len())
+        .sum()
+}
+impl Base {
+    fn unchanged(&self, pane: &SavedPane) -> bool {
+        self.panes
+            .get(&pane.id)
+            .is_some_and(|(saved, _)| std::ptr::eq(saved.as_ptr(), Arc::as_ptr(&pane.terminal)))
+    }
+    /// Removed panes and cleared history must leave the disk with the next
+    /// save, so they need a whole checkpoint. So does a change to every pane.
+    fn extends_to(&self, checkpoint: &Checkpoint) -> bool {
+        self.bytes >= MIN_BASE
+            && self.at.elapsed() < FULL_INTERVAL
+            && checkpoint.panes.iter().any(|p| self.unchanged(p))
+            && self.panes.iter().all(|(id, (_, bytes))| {
+                checkpoint
+                    .panes
+                    .iter()
+                    .find(|p| p.id == *id)
+                    .is_some_and(|p| self.unchanged(p) || text_bytes(&p.terminal) >= bytes / 2)
+            })
+    }
 }
 
 // Sharing is only an in-memory checkpoint implementation detail. Keep the
@@ -80,7 +169,12 @@ pub struct Store {
     _lock: File,
     // Last written revision and its outcome. An unchanged revision reports the
     // same outcome again without rewriting the file.
-    written: Mutex<Option<(u64, std::result::Result<(), String>)>>,
+    written: Mutex<Written>,
+}
+#[derive(Default)]
+struct Written {
+    last: Option<(u64, std::result::Result<(), String>)>,
+    base: Option<Base>,
 }
 fn private_file(file: &File) -> io::Result<()> {
     let m = file.metadata()?;
@@ -130,19 +224,21 @@ impl Store {
         let store = Self {
             path: path.into(),
             _lock: lock,
-            written: Mutex::new(None),
+            written: Mutex::default(),
         };
         // Even an empty or corrupt existing file is preserved and rejected.
-        if let Some(file) = store.read_file()? {
-            private_file(&file)?;
-        }
+        store.read_file(&store.path)?;
+        store.read_file(&store.recent_path())?;
         Ok(store)
     }
-    fn read_file(&self) -> io::Result<Option<File>> {
+    fn recent_path(&self) -> PathBuf {
+        self.path.with_extension("recent.json")
+    }
+    fn read_file(&self, path: &Path) -> io::Result<Option<File>> {
         match OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
-            .open(&self.path)
+            .open(path)
         {
             Ok(f) => {
                 private_file(&f)?;
@@ -152,8 +248,8 @@ impl Store {
             Err(e) => Err(e),
         }
     }
-    fn load(&self) -> io::Result<Option<Checkpoint>> {
-        let Some(file) = self.read_file()? else {
+    fn read<T: serde::de::DeserializeOwned>(&self, path: &Path) -> io::Result<Option<(T, u64)>> {
+        let Some(file) = self.read_file(path)? else {
             return Ok(None);
         };
         if file.metadata()?.len() > MAX_FILE {
@@ -164,9 +260,29 @@ impl Store {
         if bytes.len() as u64 > MAX_FILE {
             return Err(io::Error::other("checkpoint exceeds 128 MiB"));
         }
-        let value: Checkpoint = serde_json::from_slice(&bytes)
+        let value = serde_json::from_slice(&bytes)
             .map_err(|_| io::Error::other("checkpoint JSON/schema rejected; original preserved"))?;
-        Ok(Some(value))
+        Ok(Some((value, bytes.len() as u64)))
+    }
+    fn load(&self) -> io::Result<Option<Checkpoint>> {
+        let Some((base, base_bytes)) = self.read::<Checkpoint>(&self.path)? else {
+            return Ok(None);
+        };
+        match self.read::<Recent>(&self.recent_path())? {
+            Some((recent, _))
+                if recent.base_revision == base.revision && recent.base_bytes == base_bytes =>
+            {
+                extend(base, recent).map(Some)
+            }
+            _ => Ok(Some(base)),
+        }
+    }
+    /// Unchanged state still needs one whole save after a companion was written.
+    fn needs_full_save(&self) -> bool {
+        self.written.try_lock().is_ok_and(|written| {
+            let base = written.base.as_ref();
+            base.is_some_and(|b| b.extended && b.at.elapsed() >= FULL_INTERVAL)
+        })
     }
     /// Invalid terminal data must neither reach the file nor stop the other
     /// terminals from being saved. Such a pane keeps its last saved history, or
@@ -205,27 +321,97 @@ impl Store {
         }
         Ok(outcome)
     }
-    fn save(
-        &self,
-        mut checkpoint: Checkpoint,
-        force_write: bool,
-    ) -> std::result::Result<(), String> {
+    /// Automatic saves may write only the changes since the last whole
+    /// checkpoint. Explicit saves and stops always write the whole file.
+    fn save(&self, mut checkpoint: Checkpoint, kind: Save) -> std::result::Result<(), String> {
         let mut written = self
             .written
             .lock()
             .map_err(|_| "checkpoint writer failed")?;
-        if let Some((revision, outcome)) = written.as_ref()
+        let extended = written.base.as_ref().is_some_and(|b| b.extended);
+        let expired = extended
+            && written
+                .base
+                .as_ref()
+                .is_some_and(|b| b.at.elapsed() >= FULL_INTERVAL);
+        if let Some((revision, outcome)) = &written.last
             && (*revision > checkpoint.revision
-                || (!force_write && *revision == checkpoint.revision))
+                || (*revision == checkpoint.revision
+                    && match kind {
+                        Save::Automatic => !expired,
+                        Save::Explicit => !extended,
+                        Save::Forced => false,
+                    }))
         {
             return outcome.clone();
         }
         let outcome = self.retain_valid_panes(&mut checkpoint)?;
-        let parent = self.path.parent().unwrap();
+        let failed = |e: io::Error| format!("checkpoint write failed: {e}");
+        if kind == Save::Automatic
+            && let Some(base) = &mut written.base
+            && base.extends_to(&checkpoint)
+        {
+            let recent = RecentRef {
+                format: 1,
+                base_revision: base.revision,
+                base_bytes: base.bytes,
+                schema: checkpoint.schema,
+                revision: checkpoint.revision,
+                sessions: &checkpoint.sessions,
+                windows: &checkpoint.windows,
+                panes: checkpoint
+                    .panes
+                    .iter()
+                    .map(|p| RecentPaneRef {
+                        id: &p.id,
+                        window: &p.window,
+                        terminal: (!base.unchanged(p)).then_some(p.terminal.as_ref()),
+                        exit_code: p.exit_code,
+                    })
+                    .collect(),
+            };
+            // The changes only make sense beside the checkpoint they extend.
+            let bytes = self.read_file(&self.path).map_err(failed)?;
+            if bytes
+                .and_then(|f| f.metadata().ok())
+                .is_some_and(|m| m.len() == base.bytes)
+            {
+                self.write(&self.recent_path(), &recent).map_err(failed)?;
+                base.extended = true;
+                written.last = Some((checkpoint.revision, outcome.clone()));
+                return outcome;
+            }
+        }
+        // A failed or interrupted write leaves the previous pair readable. Once
+        // the checkpoint is replaced, the old companion no longer matches it.
+        let bytes = self.write(&self.path, &checkpoint).map_err(failed)?;
+        written.base = Some(Base {
+            revision: checkpoint.revision,
+            bytes,
+            at: Instant::now(),
+            extended: false,
+            panes: checkpoint
+                .panes
+                .iter()
+                .map(|p| {
+                    let saved = (Arc::downgrade(&p.terminal), text_bytes(&p.terminal));
+                    (p.id.clone(), saved)
+                })
+                .collect(),
+        });
+        match fs::remove_file(self.recent_path()) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(failed(e)),
+            _ => {}
+        }
+        written.last = Some((checkpoint.revision, outcome.clone()));
+        outcome
+    }
+    fn write<T: Serialize>(&self, path: &Path, value: &T) -> io::Result<u64> {
+        let parent = path.parent().unwrap();
         let temp = parent.join(format!(".{}.tmp", id("checkpoint")));
-        let result = (|| -> io::Result<()> {
+        let result = (|| -> io::Result<u64> {
             // Refuse a replaced unsafe destination instead of following it.
-            self.read_file()?;
+            self.read_file(path)?;
             let file = OpenOptions::new()
                 .create_new(true)
                 .write(true)
@@ -239,21 +425,55 @@ impl Store {
                     remaining: MAX_FILE,
                 },
             );
-            serde_json::to_writer(&mut limited, &checkpoint)?;
+            serde_json::to_writer(&mut limited, value)?;
             limited.flush()?;
             limited.get_ref().file.sync_all()?;
-            self.read_file()?;
-            fs::rename(&temp, &self.path)?;
+            self.read_file(path)?;
+            fs::rename(&temp, path)?;
             File::open(parent)?.sync_all()?;
-            Ok(())
+            Ok(MAX_FILE - limited.get_ref().remaining)
         })();
         if result.is_err() {
             let _ = fs::remove_file(&temp);
         }
-        result.map_err(|e| format!("checkpoint write failed: {e}"))?;
-        *written = Some((checkpoint.revision, outcome.clone()));
-        outcome
+        result
     }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Save {
+    Automatic,
+    Explicit,
+    Forced,
+}
+fn extend(base: Checkpoint, recent: Recent) -> io::Result<Checkpoint> {
+    let rejected = || io::Error::other("recent checkpoint rejected; original preserved");
+    if recent.format != 1 || recent.revision < base.revision {
+        return Err(rejected());
+    }
+    let mut saved: HashMap<_, _> = base.panes.into_iter().map(|p| (p.id, p.terminal)).collect();
+    let panes = recent
+        .panes
+        .into_iter()
+        .map(|p| {
+            let terminal = match p.terminal {
+                Some(terminal) => Arc::new(terminal),
+                None => saved.remove(&p.id).ok_or_else(rejected)?,
+            };
+            Ok(SavedPane {
+                id: p.id,
+                window: p.window,
+                terminal,
+                exit_code: p.exit_code,
+            })
+        })
+        .collect::<io::Result<_>>()?;
+    Ok(Checkpoint {
+        schema: recent.schema,
+        revision: recent.revision,
+        sessions: recent.sessions,
+        windows: recent.windows,
+        panes,
+    })
 }
 struct LimitedWriter {
     file: File,
@@ -448,35 +668,38 @@ impl State {
         Ok(())
     }
     pub(super) fn schedule_checkpoint(&mut self) {
-        if self.checkpoint_pending || self.revision == self.checkpoint_revision {
+        if self.checkpoint_pending {
             return;
         }
         let Some(store) = self.store.clone() else {
             return;
         };
+        if self.revision == self.checkpoint_revision && !store.needs_full_save() {
+            return;
+        }
         let saved = self.saved();
         let revision = saved.revision;
         let tx = self.tx.clone();
         self.checkpoint_pending = true;
         tokio::task::spawn_blocking(move || {
-            let result = store.save(saved, false);
+            let result = store.save(saved, Save::Automatic);
             let _ = tx.blocking_send(Message::Saved(revision, result));
         });
     }
     pub(super) async fn checkpoint(&mut self) -> std::result::Result<(), String> {
-        self.write_checkpoint(false).await
+        self.write_checkpoint(Save::Explicit).await
+    }
+    pub(super) async fn force_checkpoint(&mut self) -> std::result::Result<(), String> {
+        self.write_checkpoint(Save::Forced).await
     }
 
-    pub(super) async fn write_checkpoint(
-        &mut self,
-        force_write: bool,
-    ) -> std::result::Result<(), String> {
+    async fn write_checkpoint(&mut self, kind: Save) -> std::result::Result<(), String> {
         let Some(store) = self.store.clone() else {
             return Ok(());
         };
         let saved = self.saved();
         let revision = saved.revision;
-        let result = tokio::task::spawn_blocking(move || store.save(saved, force_write))
+        let result = tokio::task::spawn_blocking(move || store.save(saved, kind))
             .await
             .map_err(|_| "checkpoint worker stopped".to_string())?;
         match result {
@@ -634,7 +857,11 @@ mod pane_isolation_tests {
     }
     impl Drop for Fixture {
         fn drop(&mut self) {
-            for name in ["history.json", "history.checkpoint.lock"] {
+            for name in [
+                "history.json",
+                "history.recent.json",
+                "history.checkpoint.lock",
+            ] {
                 let _ = fs::remove_file(self.0.join(name));
             }
             let _ = fs::remove_dir(&self.0);
@@ -684,7 +911,7 @@ mod pane_isolation_tests {
         store
             .save(
                 checkpoint(1, vec![("a", archive("a one")), ("b", archive("b one"))]),
-                false,
+                Save::Explicit,
             )
             .unwrap();
         let broken = || {
@@ -697,7 +924,7 @@ mod pane_isolation_tests {
                 ],
             )
         };
-        let error = store.save(broken(), false).unwrap_err();
+        let error = store.save(broken(), Save::Explicit).unwrap_err();
         assert!(
             error.contains("checkpoint validation failed for b"),
             "{error}"
@@ -709,7 +936,7 @@ mod pane_isolation_tests {
 
         // An idle engine must keep reporting the problem without rewriting.
         let written = fs::metadata(&store.path).unwrap().ino();
-        assert_eq!(store.save(broken(), false).unwrap_err(), error);
+        assert_eq!(store.save(broken(), Save::Explicit).unwrap_err(), error);
         assert_eq!(fs::metadata(&store.path).unwrap().ino(), written);
 
         store
@@ -718,7 +945,7 @@ mod pane_isolation_tests {
                     3,
                     vec![("a", archive("a three")), ("b", archive("b three"))],
                 ),
-                false,
+                Save::Explicit,
             )
             .unwrap();
         assert!(text(&store, "b").contains("b three"));
@@ -729,14 +956,140 @@ mod pane_isolation_tests {
         let fixture = Fixture::new();
         let store = fixture.store();
         store
-            .save(checkpoint(1, vec![("a", archive("kept"))]), false)
+            .save(checkpoint(1, vec![("a", archive("kept"))]), Save::Explicit)
             .unwrap();
         let prior = fs::read(&store.path).unwrap();
         let mut oversized = archive("lost");
         (oversized.rows, oversized.cols) = (u16::MAX, u16::MAX);
         store
-            .save(checkpoint(2, vec![("new", oversized)]), false)
+            .save(checkpoint(2, vec![("new", oversized)]), Save::Explicit)
             .unwrap_err();
         assert_eq!(fs::read(&store.path).unwrap(), prior);
+    }
+
+    fn large(text: &str) -> Arc<Archive> {
+        let mut term = Terminal::new(4, 80);
+        for line in 0..6000 {
+            term.feed(format!("{text} {line} the quick brown fox jumps over it\r\n").as_bytes());
+        }
+        Arc::new(term.checkpoint_archive())
+    }
+    fn shared(revision: u64, panes: &[(&str, &Arc<Archive>)]) -> Checkpoint {
+        let mut value = checkpoint(revision, Vec::new());
+        value.panes = panes
+            .iter()
+            .map(|(id, terminal)| SavedPane {
+                id: (*id).into(),
+                window: "window".into(),
+                terminal: Arc::clone(terminal),
+                exit_code: None,
+            })
+            .collect();
+        value
+    }
+
+    #[test]
+    fn automatic_saves_write_only_changed_terminals_and_reload_completely() {
+        let fixture = Fixture::new();
+        let store = fixture.store();
+        let (quiet, busy) = (large("quiet"), large("busy"));
+        let recent = store.recent_path();
+        store
+            .save(shared(1, &[("q", &quiet), ("b", &busy)]), Save::Automatic)
+            .unwrap();
+        let whole = fs::read(&store.path).unwrap();
+        assert!(!recent.exists());
+
+        let next = large("next");
+        let mut changed = shared(2, &[("q", &quiet), ("b", &next)]);
+        changed.panes[0].exit_code = Some(7);
+        store.save(changed, Save::Automatic).unwrap();
+        assert_eq!(fs::read(&store.path).unwrap(), whole);
+        assert!(fs::metadata(&recent).unwrap().len() < whole.len() as u64 * 2 / 3);
+        let saved = store.load().unwrap().unwrap();
+        assert_eq!((saved.revision, saved.panes[0].exit_code), (2, Some(7)));
+        assert!(text(&store, "q").contains("quiet 5999"));
+        assert!(text(&store, "b").contains("next 5999"));
+
+        // An explicit save of the same revision leaves one complete file.
+        store
+            .save(shared(2, &[("q", &quiet), ("b", &next)]), Save::Explicit)
+            .unwrap();
+        assert!(!recent.exists());
+        assert!(text(&store, "b").contains("next 5999"));
+
+        // Every terminal changed: nothing to gain from a companion.
+        store
+            .save(shared(3, &[("q", &busy), ("b", &quiet)]), Save::Automatic)
+            .unwrap();
+        assert!(!recent.exists());
+    }
+
+    #[test]
+    fn closed_or_cleared_terminals_leave_the_disk_with_the_next_save() {
+        let fixture = Fixture::new();
+        let store = fixture.store();
+        let (quiet, busy) = (large("quiet"), large("busy"));
+        let cleared = Arc::new(archive("cleared"));
+        for (revision, panes) in [
+            (2, vec![("q", &quiet)]),
+            (4, vec![("q", &quiet), ("b", &cleared)]),
+        ] {
+            store
+                .save(
+                    shared(revision - 1, &[("q", &quiet), ("b", &busy)]),
+                    Save::Explicit,
+                )
+                .unwrap();
+            assert!(fs::read_to_string(&store.path).unwrap().contains("busy 9"));
+            store
+                .save(shared(revision, &panes), Save::Automatic)
+                .unwrap();
+            assert!(!fs::read_to_string(&store.path).unwrap().contains("busy 9"));
+            assert!(!store.recent_path().exists());
+        }
+    }
+
+    #[test]
+    fn outstanding_changes_are_folded_in_even_when_idle() {
+        let fixture = Fixture::new();
+        let store = fixture.store();
+        let (quiet, busy, next) = (large("quiet"), large("busy"), large("next"));
+        let latest = || shared(2, &[("q", &quiet), ("b", &next)]);
+        store
+            .save(shared(1, &[("q", &quiet), ("b", &busy)]), Save::Automatic)
+            .unwrap();
+        store.save(latest(), Save::Automatic).unwrap();
+        assert!(store.recent_path().exists() && !store.needs_full_save());
+        let Some(past) = Instant::now().checked_sub(FULL_INTERVAL) else {
+            return; // The machine started less than one interval ago.
+        };
+        store.written.lock().unwrap().base.as_mut().unwrap().at = past;
+        assert!(store.needs_full_save());
+        store.save(latest(), Save::Automatic).unwrap();
+        assert!(!store.recent_path().exists() && !store.needs_full_save());
+        assert!(text(&store, "b").contains("next 5999"));
+    }
+
+    #[test]
+    fn a_companion_of_a_replaced_checkpoint_is_ignored_and_a_damaged_one_is_refused() {
+        let fixture = Fixture::new();
+        let store = fixture.store();
+        let (quiet, busy, next) = (large("quiet"), large("busy"), large("next"));
+        store
+            .save(shared(1, &[("q", &quiet), ("b", &busy)]), Save::Automatic)
+            .unwrap();
+        store
+            .save(shared(2, &[("q", &quiet), ("b", &next)]), Save::Automatic)
+            .unwrap();
+        // An older engine reads and replaces only the whole checkpoint.
+        let older = shared(3, &[("q", &quiet), ("b", &busy)]);
+        store.write(&store.path, &older).unwrap();
+        assert_eq!(store.load().unwrap().unwrap().revision, 3);
+        assert!(text(&store, "b").contains("busy 5999"));
+
+        store.write(&store.recent_path(), &"damaged").unwrap();
+        assert!(store.load().is_err());
+        assert_eq!(fs::read(store.recent_path()).unwrap(), b"\"damaged\"");
     }
 }

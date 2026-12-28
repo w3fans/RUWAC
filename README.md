@@ -18,7 +18,7 @@ programs keep running until they exit or you explicitly stop them.
 - **Learn the controls:** [first terminal session](#first-terminal-session),
   [desktop navigation](#desktop-navigation-and-diagnostics),
   [RDP and saved machines](#native-machine-and-rdp-controls), and
-  [image paste](#pasting-images-into-ssh-terminals).
+  [image paste](#pasting-screenshots-and-clipboard-text).
 - **Develop it:** [build and test](#build-and-test-from-source),
   [repository map](#repository-map), [contribution guide](CONTRIBUTING.md), and
   the [current development index](spec/RUWAC_CLOUD_INDEX_2026-11-04.md) (reading
@@ -573,9 +573,9 @@ The native **Views… → Focus** action selects one mixed-workspace view. IDs a
 
 The ordinary daemon checkpoints private metadata and a bounded canonical history tail under the standard user state directory. Restart restores the same session/window/pane IDs as ended history, without starting their old commands. Open Sessions to view it, use the existing copy controls, and choose New terminal to start a live session.
 
-`ruwac rpc daemon.checkpoint --params '{}'` waits for a completed checkpoint. `ruwac rpc health --params '{}'` reports checkpoint progress/failures. Changed state saves every two seconds; a crash may lose changes since the last completed save. The retained tail is up to 50,000 lines or 512 KiB per pane, with explicit truncation counts. Internal clipboard buffers, input/request logs and credentials are not serialized; displayed output remains private terminal state.
+`ruwac rpc daemon.checkpoint --params '{}'` waits for a completed checkpoint. `ruwac rpc health --params '{}'` reports checkpoint progress/failures. Changed state saves every two seconds; a crash may lose changes since the last completed save. Attached terminals and the desktop status line warn while history cannot be saved. The retained tail is up to 50,000 lines or 512 KiB per pane, with explicit truncation counts. Internal clipboard buffers, input/request logs and credentials are not serialized; displayed output remains private terminal state.
 
-Default state is `RUWAC/terminal-history.json` under `XDG_STATE_HOME` or the standard home state directory. Custom sockets keep a sibling history file; set `RUWAC_STATE_FILE` to a file beneath an existing owned 0700 durable directory when persistence across runtime-directory removal is needed. Files must be owned regular 0600 files; corrupt/unsafe archives are preserved and rejected. Closing ended panes and checkpointing removes their history. Hidden primary-screen history while an alternate-screen application runs is not yet stored separately. Existing older daemons are preserved during installation and require a later owner-controlled restart to gain checkpoints.
+Default state is `RUWAC/terminal-history.json` under `XDG_STATE_HOME` or the standard home state directory. Automatic saves of larger histories write only the changed terminals to `terminal-history.recent.json` beside it. The engine reads both files and combines them at least every five minutes, and on every explicit save or stop. Custom sockets keep sibling history files; set `RUWAC_STATE_FILE` to a file beneath an existing owned 0700 durable directory when persistence across runtime-directory removal is needed. Files must be owned regular 0600 files; corrupt/unsafe archives are preserved and rejected. Closing ended panes and checkpointing removes their history. Hidden primary-screen history while an alternate-screen application runs is not yet stored separately. Existing older daemons are preserved during installation and require a later owner-controlled restart to gain checkpoints.
 
 ## Native machine and RDP controls
 

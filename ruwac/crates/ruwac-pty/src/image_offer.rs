@@ -695,6 +695,11 @@ mod tests {
         let old = UnixListener::bind(&path).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         drop(old);
+        // A process forked by a parallel test holds the socket until it execs.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while connect(&path).is_ok() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let offer = Offer::in_directory(&root.0, Process::current().unwrap()).unwrap();
         let _claim = claim_in(&root.0).unwrap().unwrap();
         assert!(offer.accept(|| true).unwrap().is_some());

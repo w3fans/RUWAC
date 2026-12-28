@@ -40,6 +40,7 @@ def exchange(peer, frame):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--binary', type=Path)
+    p.add_argument('--evidence', type=Path)
     args = p.parse_args()
     fixture = Path(__file__).with_name('fixtures')/'protocol-v0.json'
     cases = json.loads(fixture.read_text())['cases']
@@ -63,12 +64,19 @@ def main():
             with socket.socket(socket.AF_UNIX) as peer:
                 peer.settimeout(3)
                 peer.connect(str(endpoint))
+                results = []
                 for row in cases:
-                    assert matches(row['response'], exchange(peer, bytes.fromhex(row['frame_hex']))), row['id']
+                    reply = exchange(peer, bytes.fromhex(row['frame_hex']))
+                    assert matches(row['response'], reply), row['id']
+                    results.append({'id': row['id'], 'status': 'PASS',
+                                    'observations': {'correlated': reply['id'] == row['request']['id'],
+                                                     'reply': 'result' if 'result' in reply else 'error'}})
         finally:
             if engine.poll() is None:
                 engine.terminate()
                 engine.wait(timeout=4)
+    if args.evidence:
+        (args.evidence/'protocol-cases.json').write_text(json.dumps(results, indent=2)+'\n')
     print(json.dumps({'vectors':len(cases), 'wire_vectors':'PASS','engine':'PASS'}))
 
 

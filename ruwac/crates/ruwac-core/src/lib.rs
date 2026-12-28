@@ -186,6 +186,7 @@ pub fn start_with_store(store: Option<Store>) -> std::io::Result<Handle> {
                 m=rx.recv()=>match m {Some(m)=>m,None=>break},
                 _=timer.tick()=>{s.expire_histories();s.expire_pastes();s.schedule_checkpoint(); continue;},
             };
+            let saving = s.checkpoint_error.is_none();
             match m {
                 Message::Call(r, c, reply) => {
                     let control = r.version == 0
@@ -332,6 +333,11 @@ pub fn start_with_store(store: Option<Store>) -> std::io::Result<Handle> {
                         let _ = rev.send(s.revision);
                     }
                 }
+            }
+            // Attached views show whether history is being saved.
+            if saving != s.checkpoint_error.is_none() {
+                s.revision += 1;
+                let _ = rev.send(s.revision);
             }
             s.refresh_provider_images();
         }
@@ -1516,7 +1522,7 @@ impl State {
                 // Include every field of the projected frame and each visible
                 // terminal's epoch, foreground identity and selection serials.
                 let stamp = json!({
-                    "compact_cells":compact,"links":links,
+                    "compact_cells":compact,"links":links,"history_unsaved":self.checkpoint_error.is_some(),
                     "session":s.id,"session_name":s.name,"window":w.id,
                     "window_index":s.windows.iter().position(|id|id==&w.id),
                     "windows":s.windows.iter().filter_map(|id|self.windows.get(id)).enumerate().map(|(index,w)|json!({"id":w.id,"index":index,"name":w.name})).collect::<Vec<_>>(),
@@ -1539,7 +1545,7 @@ impl State {
                     return Ok(json!({"revision":self.revision,"unchanged":true}));
                 }
                 let panes=rects.iter().filter_map(|(id,r)|self.panes.get(id).map(|p|{ let mut grid = p.term.render_snapshot(compact); if links { let ranges = p.term.visible_links(); if !ranges.is_empty() { grid["links"] = json!(ranges); } } json!({"id":p.id,"grid":grid,"selection_offer":p.term.selection_serials().0,"selection_request":p.term.selection_serials().1,"selection_can_wait":p.term.selection_serials().1.is_some_and(|serial|p.term.selection_accepts_pending(serial)),"clipboard_offer":p.term.clipboard_serial(),"ended":p.ended,"restored":p.pty.is_none(),"exit_code":p.exit_code.or_else(||p.pty.as_ref().and_then(Pty::exit_code)),"rect":{"x":r.x,"y":r.y,"rows":r.rows,"cols":r.cols}})})).collect::<Vec<_>>();
-                let frame = json!({"revision":self.revision,"session":s.id,"session_name":s.name,"window":w.id,"window_index":s.windows.iter().position(|id|id==&w.id),"windows":s.windows.iter().filter_map(|id|self.windows.get(id)).enumerate().map(|(index,w)|json!({"id":w.id,"index":index,"name":w.name})).collect::<Vec<_>>(),"name":w.name,"rows":s.rows,"cols":s.cols,"active_pane":active,"layout":w.layout.json(),"zoom":zoom,"size_role":if c.non_sizing {"viewer"} else if s.size_policy.is_legacy() {"legacy"} else {"size_controller"},"size_policy":s.size_policy,"sizing":self.size_status(&s.id)?,"viewport":{"rows":c.rows,"cols":c.cols},"panes":panes});
+                let frame = json!({"revision":self.revision,"session":s.id,"session_name":s.name,"window":w.id,"window_index":s.windows.iter().position(|id|id==&w.id),"windows":s.windows.iter().filter_map(|id|self.windows.get(id)).enumerate().map(|(index,w)|json!({"id":w.id,"index":index,"name":w.name})).collect::<Vec<_>>(),"name":w.name,"rows":s.rows,"cols":s.cols,"active_pane":active,"layout":w.layout.json(),"zoom":zoom,"size_role":if c.non_sizing {"viewer"} else if s.size_policy.is_legacy() {"legacy"} else {"size_controller"},"size_policy":s.size_policy,"sizing":self.size_status(&s.id)?,"viewport":{"rows":c.rows,"cols":c.cols},"history_unsaved":self.checkpoint_error.is_some(),"panes":panes});
                 self.clients.get_mut(client).unwrap().render_stamp = Some((self.revision, stamp));
                 Ok(frame)
             }
