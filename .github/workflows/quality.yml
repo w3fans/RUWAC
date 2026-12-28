@@ -225,27 +225,6 @@ jobs:
           name: remote-voice-regressions
           path: ${{ runner.temp }}/voice-evidence/*/acceptance.json
           if-no-files-found: error
-      - name: Required web preview through the original SSH machine
-        run: |
-          evidence="$RUNNER_TEMP/web-preview-evidence"
-          install -d -m 700 -o generated-ssh-test -g generated-ssh-test "$evidence"
-          result=0
-          timeout --kill-after=10s 240s runuser -u generated-ssh-test -- \
-            env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
-            python3 -B engineering/verify.py run web-preview \
-            --binary "$CARGO_TARGET_DIR/debug/ruwac" --desktop "$CARGO_TARGET_DIR/debug/ruwac-desktop" \
-            --driver "$CARGO_TARGET_DIR/debug/examples/files-fixture" --evidence "$evidence/run" || result=$?
-          if [ "$result" -ne 0 ]; then
-            find "$evidence/run" \( -name web-preview.log -o -name GUI.log -o -name mutter.log \) -exec tail -n 40 {} +
-          fi
-          exit "$result"
-      - name: Upload web preview receipts
-        if: ${{ always() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: web-preview
-          path: ${{ runner.temp }}/web-preview-evidence/run/results.json
-          if-no-files-found: warn
       - name: Required idle engine resource bounds
         run: python3 -B engineering/verify.py run resources --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$RUNNER_TEMP/idle-resources"
       - name: Portable protocol vectors on the exact built engine

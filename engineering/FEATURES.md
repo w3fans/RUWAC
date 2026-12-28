@@ -157,7 +157,7 @@ Remote Web Preview routes through the verified SSH endpoint to a loopback servic
 - **Historical evidence** — v0.6.12 public acceptance records 16 Web Preview checks. v0.6.14 passed web-preview.
 - **Failure and cancellation** — Restrict preview to the authenticated loopback route and revoke it when the owning connection changes.
 - **Qualification** — fixture
-- **Known limitations** — Two generated SSH identities on one host with a test-only port translation. No separate machine or physical input.
+- **Known limitations** — Two generated SSH identities on one host with a test-only port translation. No separate machine or physical input. Runs on a desktop host before release, because hosted containers refuse the browser sandbox.
 - **Approved decisions** — Pending reconciliation
 
 ## RW-011 Agent launch and identity

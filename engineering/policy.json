@@ -2036,7 +2036,7 @@
         "ruwac/tests/integration/web_remote_tls.py"
       ],
       "status": "fixture",
-      "limitations": "Two generated SSH identities on one host with a test-only port translation. No separate machine or physical input.",
+      "limitations": "Two generated SSH identities on one host with a test-only port translation. No separate machine or physical input. Runs on a desktop host before release, because hosted containers refuse the browser sandbox.",
       "name": "SSH Web Preview",
       "components": [
         "ruwac/desktop/src/web_route.rs",
