@@ -150,14 +150,14 @@ Remote Web Preview routes through the verified SSH endpoint to a loopback servic
 
 - **Platforms** — Fedora desktop
 - **Source components** — ruwac/desktop/src/web_route.rs, ruwac/desktop/src/ssh_transport.rs
-- **Current verification** — Pending reconciliation
-- **Required testcases** — Pending reconciliation
+- **Current verification** — web-preview
+- **Required testcases** — WEB-PREVIEW-USES-ORIGINAL-SSH-MACHINE, WEB-PREVIEW-REFUSES-OTHER-ORIGINS, WEB-PREVIEW-REVOKED-WITH-CONNECTION, WEB-PREVIEW-CLOSE-KEEPS-TERMINALS, WEB-PREVIEW-RESTORES-DISCONNECTED
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/web_preview.py, ruwac/tests/integration/web_ssh_preview.py, ruwac/tests/integration/web_remote_tls.py
 - **Historical evidence** — v0.6.12 public acceptance records 16 Web Preview checks. v0.6.14 passed web-preview.
 - **Failure and cancellation** — Restrict preview to the authenticated loopback route and revoke it when the owning connection changes.
-- **Qualification** — separate-gate
-- **Known limitations** — Existing owned-display and loopback fixtures.
+- **Qualification** — fixture
+- **Known limitations** — Two generated SSH identities on one host with a test-only port translation. No separate machine or physical input.
 - **Approved decisions** — Pending reconciliation
 
 ## RW-011 Agent launch and identity
@@ -183,7 +183,7 @@ Fedora RPMs remain matched, with verified update and rollback paths and uninterr
 - **Platforms** — Fedora 45
 - **Source components** — ruwac/desktop/src/updates.rs, ruwac/crates/ruwac-cli/src/main.rs
 - **Current verification** — updates, release
-- **Required testcases** — Pending reconciliation
+- **Required testcases** — UPDATE-ONLY-RUWAC-PACKAGES, UPDATE-FAILURE-KEEPS-INSTALLED-VERSION, UPDATE-NEVER-TOUCHES-RUNNING-ENGINES, UPDATE-DEFERS-TO-SYSTEM-UPDATE, UPDATE-KEEPS-DESKTOP-MATCHED
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/test_package_update.py, ruwac/tests/integration/test_rpm_updates.py, ruwac/tests/integration/test_acceptance_gate.py, ruwac/tests/integration/rpm_packages.py
 - **Historical evidence** — v0.6.14 passed package-installation-rollback and signed RPM publication on Fedora 43, 44, 45 and Rawhide x86_64. The Fedora 45 update preserved the older live engine.
@@ -199,7 +199,7 @@ Published portable CLI has tested package identity, installability and explicit 
 - **Platforms** — Debian 12/13 CLI, Ubuntu 22.04/24.04 CLI
 - **Source components** — ruwac/crates/ruwac-cli/src/main.rs
 - **Current verification** — portable
-- **Required testcases** — Pending reconciliation
+- **Required testcases** — PORTABLE-PACKAGES-REPRODUCIBLE, PORTABLE-UNSAFE-CONTENT-REFUSED, PORTABLE-PUBLISHED-FILES-PRESERVED, PORTABLE-IDENTITY-VERIFIED
 - **Related feature contracts** — Pending reconciliation
 - **Evidence and contracts** — ruwac/tests/integration/test_portable_cli.py, ruwac/tests/integration/portable_cli.py
 - **Historical evidence** — The v0.6.13 public record verifies portable packages on Debian 12 and 13 and Ubuntu 22.04 and 24.04 userspaces, including a session-preserving upgrade.
@@ -230,14 +230,14 @@ Startup, memory, idle work and typing stay within measured release tolerances.
 
 - **Platforms** — Linux engine, Fedora desktop
 - **Source components** — ruwac/desktop/src/worker.rs, ruwac/crates/ruwac-core/src/lib.rs
-- **Current verification** — Pending reconciliation
-- **Required testcases** — Pending reconciliation
+- **Current verification** — idle
+- **Required testcases** — IDLE-HISTORY-SAVED-ONCE, IDLE-ENGINE-STOPS-WRITING, IDLE-ENGINE-CPU-BOUNDED, IDLE-ENGINE-MEMORY-BOUNDED
 - **Related feature contracts** — Pending reconciliation
-- **Evidence and contracts** — ruwac/tests/benchmarks/startup.py, ruwac/tests/benchmarks/typing_latency.py, spec/RUWAC_TYPING_LATENCY_2026-11-04.md
+- **Evidence and contracts** — ruwac/tests/integration/idle_resources.py, ruwac/tests/benchmarks/startup.py, ruwac/tests/benchmarks/typing_latency.py, spec/RUWAC_TYPING_LATENCY_2026-11-04.md
 - **Historical evidence** — v0.6.13 public acceptance records one hour over OpenSSH with twenty windows, 484 verified inputs and 120 forced drops. v0.6.14 passed the gated idle-resources workload.
 - **Failure and cancellation** — Require matched workloads and environments before interpreting changes in performance.
-- **Qualification** — separate-gate
-- **Known limitations** — Host-specific comparative checks. No synthetic or physical guarantee.
+- **Qualification** — partial
+- **Known limitations** — The idle engine is bounded on every change. Startup and typing latency remain host-specific comparative release checks.
 - **Approved decisions** — Pending reconciliation
 
 ## RW-016 Local agent screenshot attachment

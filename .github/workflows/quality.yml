@@ -113,6 +113,8 @@ jobs:
           python3 ruwac/tests/integration/test_package_update.py
       - name: Opt-in agent installer contracts
         run: python3 ruwac/tests/integration/test_agent_bootstrap.py
+      - name: Mobile voice adapter refusals
+        run: python3 ruwac/tests/integration/test_mobile_voice.py
       - name: Fail-closed local GDM recognition fixtures
         run: python3 ruwac/tests/integration/test_gdm_recognition.py
       - name: Rust formatting
@@ -223,6 +225,27 @@ jobs:
           name: remote-voice-regressions
           path: ${{ runner.temp }}/voice-evidence/*/acceptance.json
           if-no-files-found: error
+      - name: Required web preview through the original SSH machine
+        run: |
+          evidence="$RUNNER_TEMP/web-preview-evidence"
+          install -d -m 700 -o generated-ssh-test -g generated-ssh-test "$evidence"
+          timeout --kill-after=10s 240s runuser -u generated-ssh-test -- \
+            env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
+            python3 -B engineering/verify.py run web-preview \
+            --binary "$CARGO_TARGET_DIR/debug/ruwac" --desktop "$CARGO_TARGET_DIR/debug/ruwac-desktop" \
+            --driver "$CARGO_TARGET_DIR/debug/examples/files-fixture" --evidence "$evidence/run"
+      - name: Upload web preview receipts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: web-preview
+          path: |
+            ${{ runner.temp }}/web-preview-evidence/run/results.json
+            ${{ runner.temp }}/web-preview-evidence/run/web-preview.log
+            ${{ runner.temp }}/web-preview-evidence/run/fixtures/web-preview/native-cases.json
+          if-no-files-found: warn
+      - name: Required idle engine resource bounds
+        run: python3 -B engineering/verify.py run resources --binary "$CARGO_TARGET_DIR/debug/ruwac" --evidence "$RUNNER_TEMP/idle-resources"
       - name: Portable protocol vectors on the exact built engine
         run: python3 engineering/protocol.py --binary "$CARGO_TARGET_DIR/debug/ruwac"
       - name: Locked declarations and independent headless graph

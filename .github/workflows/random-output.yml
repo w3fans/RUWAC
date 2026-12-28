@@ -1,0 +1,29 @@
+name: Random terminal output
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: random-output
+  cancel-in-progress: false
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora@sha256:05e3c351a7e762aca8fb067a9a92c1f775a7c4fbb1382c97cdd87bd6fb5b162c
+    timeout-minutes: 30
+    steps:
+      - name: Install Fedora build tools
+        run: dnf install -y git cargo rust gcc
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      # Every pull request already runs 300 fixed cases. This looks for new ones.
+      - name: Search new random program output for ten minutes
+        env:
+          RUWAC_RANDOM_SECONDS: '600'
+        run: |
+          export RUWAC_RANDOM_SEED="${GITHUB_RUN_ID}000000"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          cargo test --release --locked --manifest-path ruwac/Cargo.toml -p ruwac-term --test random_output -- --nocapture

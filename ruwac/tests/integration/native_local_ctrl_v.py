@@ -124,9 +124,15 @@ try:
   consumed_before=set(root.glob('agent-clipboard-*.png'))
   text_sha=offer_text(b'generated text-only clipboard')
   (root/'expect-text-only').touch()
-  for code,state in ((29,True),(47,True),(47,False),(29,False),(45,True),(45,False)):
+  for code,state in ((29,True),(47,True),(47,False),(29,False)):
    key(code,state)
-  eventually(lambda:(root/'text-clipboard-verified').exists() and receipt.read_bytes()==before+b'\x16x',8)
+  # wl-paste briefly takes keyboard focus on this compositor to read the
+  # clipboard. A key typed meanwhile would reach its window, not the agent.
+  eventually((root/'text-clipboard-verified').exists,8)
+  focus('gui')
+  for state in (True,False):
+   key(45,state)
+  eventually(lambda:receipt.read_bytes()==before+b'\x16x',8)
   staged_after=set((root/'stage').rglob('*.png'))
   assert staged_after==staged_before and set(root.glob('agent-clipboard-*.png'))==consumed_before
   assert other_file.read_bytes()==b''

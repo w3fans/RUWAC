@@ -469,16 +469,71 @@
     "portable": {
       "argv": [
         "{python}",
-        "ruwac/tests/integration/test_portable_cli.py"
+        "ruwac/tests/integration/test_portable_cli.py",
+        "--evidence",
+        "{evidence}"
       ],
-      "seconds": 90
+      "seconds": 90,
+      "case_evidence": "portable-cases.json",
+      "required_cases": {
+        "PORTABLE-PACKAGES-REPRODUCIBLE": {
+          "observations": {
+            "tests_passed": 1
+          }
+        },
+        "PORTABLE-UNSAFE-CONTENT-REFUSED": {
+          "observations": {
+            "tests_passed": 1
+          }
+        },
+        "PORTABLE-PUBLISHED-FILES-PRESERVED": {
+          "observations": {
+            "tests_passed": 1
+          }
+        },
+        "PORTABLE-IDENTITY-VERIFIED": {
+          "observations": {
+            "tests_passed": 2
+          }
+        }
+      }
     },
     "updates": {
       "argv": [
         "{python}",
-        "ruwac/tests/integration/test_package_update.py"
+        "ruwac/tests/integration/test_package_update.py",
+        "--evidence",
+        "{evidence}"
       ],
-      "seconds": 90
+      "seconds": 90,
+      "case_evidence": "update-cases.json",
+      "required_cases": {
+        "UPDATE-ONLY-RUWAC-PACKAGES": {
+          "observations": {
+            "tests_passed": 1
+          }
+        },
+        "UPDATE-FAILURE-KEEPS-INSTALLED-VERSION": {
+          "observations": {
+            "tests_passed": 3
+          }
+        },
+        "UPDATE-NEVER-TOUCHES-RUNNING-ENGINES": {
+          "observations": {
+            "tests_passed": 2
+          }
+        },
+        "UPDATE-DEFERS-TO-SYSTEM-UPDATE": {
+          "observations": {
+            "tests_passed": 1
+          }
+        },
+        "UPDATE-KEEPS-DESKTOP-MATCHED": {
+          "observations": {
+            "tests_passed": 1
+          }
+        }
+      }
     },
     "release": {
       "argv": [
@@ -1043,83 +1098,83 @@
             ]
           ]
         },
-      "NATIVE-PRIMARY-LOCAL-TO-SSH": {
-        "observations": {
-          "selection_route": "mutter-unmodified-drag",
-          "paste_route": "mutter-middle-click",
-          "expected_hex": "5052494d4152595f6c6f63616c5f746f5f737368",
-          "inactive_receiver_bytes": 0,
-          "source_unchanged": true
-        },
-        "matching_observations": [
-          [
-            "desktop_primary_hex",
-            "expected_hex"
-          ],
-          [
-            "received_hex",
-            "expected_hex"
+        "NATIVE-PRIMARY-LOCAL-TO-SSH": {
+          "observations": {
+            "selection_route": "mutter-unmodified-drag",
+            "paste_route": "mutter-middle-click",
+            "expected_hex": "5052494d4152595f6c6f63616c5f746f5f737368",
+            "inactive_receiver_bytes": 0,
+            "source_unchanged": true
+          },
+          "matching_observations": [
+            [
+              "desktop_primary_hex",
+              "expected_hex"
+            ],
+            [
+              "received_hex",
+              "expected_hex"
+            ]
           ]
-        ]
-      },
-      "NATIVE-PRIMARY-SSH-TO-NESTED": {
-        "observations": {
-          "selection_route": "mutter-unmodified-drag",
-          "paste_route": "mutter-middle-click",
-          "expected_hex": "5052494d4152595f7373685f746f5f6e6573746564",
-          "inactive_receiver_bytes": 0,
-          "source_unchanged": true,
-          "independent_ssh_endpoints": true
         },
-        "matching_observations": [
-          [
-            "desktop_primary_hex",
-            "expected_hex"
-          ],
-          [
-            "received_hex",
-            "expected_hex"
+        "NATIVE-PRIMARY-SSH-TO-NESTED": {
+          "observations": {
+            "selection_route": "mutter-unmodified-drag",
+            "paste_route": "mutter-middle-click",
+            "expected_hex": "5052494d4152595f7373685f746f5f6e6573746564",
+            "inactive_receiver_bytes": 0,
+            "source_unchanged": true,
+            "independent_ssh_endpoints": true
+          },
+          "matching_observations": [
+            [
+              "desktop_primary_hex",
+              "expected_hex"
+            ],
+            [
+              "received_hex",
+              "expected_hex"
+            ]
           ]
-        ]
-      },
-      "NATIVE-PRIMARY-SSH-TO-LOCAL": {
-        "observations": {
-          "selection_route": "mutter-unmodified-drag",
-          "paste_route": "mutter-middle-click",
-          "expected_hex": "5052494d4152595f7373685f746f5f6c6f63616c",
-          "inactive_receiver_bytes": 0,
-          "source_unchanged": true
         },
-        "matching_observations": [
-          [
-            "desktop_primary_hex",
-            "expected_hex"
-          ],
-          [
-            "received_hex",
-            "expected_hex"
+        "NATIVE-PRIMARY-SSH-TO-LOCAL": {
+          "observations": {
+            "selection_route": "mutter-unmodified-drag",
+            "paste_route": "mutter-middle-click",
+            "expected_hex": "5052494d4152595f7373685f746f5f6c6f63616c",
+            "inactive_receiver_bytes": 0,
+            "source_unchanged": true
+          },
+          "matching_observations": [
+            [
+              "desktop_primary_hex",
+              "expected_hex"
+            ],
+            [
+              "received_hex",
+              "expected_hex"
+            ]
           ]
-        ]
-      },
-      "NATIVE-PRIMARY-LOCAL-TO-LOCAL": {
-        "observations": {
-          "selection_route": "mutter-unmodified-drag",
-          "paste_route": "mutter-middle-click",
-          "expected_hex": "5052494d4152595f6c6f63616c5f746f5f6c6f63616c",
-          "inactive_receiver_bytes": 0,
-          "source_unchanged": true
         },
-        "matching_observations": [
-          [
-            "desktop_primary_hex",
-            "expected_hex"
-          ],
-          [
-            "received_hex",
-            "expected_hex"
+        "NATIVE-PRIMARY-LOCAL-TO-LOCAL": {
+          "observations": {
+            "selection_route": "mutter-unmodified-drag",
+            "paste_route": "mutter-middle-click",
+            "expected_hex": "5052494d4152595f6c6f63616c5f746f5f6c6f63616c",
+            "inactive_receiver_bytes": 0,
+            "source_unchanged": true
+          },
+          "matching_observations": [
+            [
+              "desktop_primary_hex",
+              "expected_hex"
+            ],
+            [
+              "received_hex",
+              "expected_hex"
+            ]
           ]
-        ]
-      },
+        },
         "NATIVE-LOCAL-SHELL-PRIMARY-SELECTION": {
           "observations": {
             "selection_route": "mutter-unmodified-drag",
@@ -1475,6 +1530,87 @@
           }
         }
       }
+    },
+    "idle": {
+      "argv": [
+        "{python}",
+        "ruwac/tests/integration/idle_resources.py",
+        "--binary",
+        "{binary}",
+        "--evidence",
+        "{evidence}"
+      ],
+      "seconds": 60,
+      "case_evidence": "idle-cases.json",
+      "required_cases": {
+        "IDLE-HISTORY-SAVED-ONCE": {
+          "observations": {
+            "persistence_enabled": true,
+            "history_on_disk": true
+          }
+        },
+        "IDLE-ENGINE-STOPS-WRITING": {
+          "observations": {
+            "under_one_page": true
+          }
+        },
+        "IDLE-ENGINE-CPU-BOUNDED": {
+          "observations": {
+            "within_limit": true
+          }
+        },
+        "IDLE-ENGINE-MEMORY-BOUNDED": {
+          "observations": {
+            "within_limit": true
+          }
+        }
+      }
+    },
+    "web-preview": {
+      "argv": [
+        "{python}",
+        "-E",
+        "-B",
+        "ruwac/tests/integration/run_native_clipboard.py",
+        "--binary",
+        "{binary}",
+        "--gui",
+        "{desktop}",
+        "--driver",
+        "{driver}",
+        "--evidence",
+        "{evidence}",
+        "--web-preview"
+      ],
+      "seconds": 180,
+      "case_evidence": "native-cases.json",
+      "required_cases": {
+        "WEB-PREVIEW-USES-ORIGINAL-SSH-MACHINE": {
+          "observations": {
+            "checks_passed": 4
+          }
+        },
+        "WEB-PREVIEW-REFUSES-OTHER-ORIGINS": {
+          "observations": {
+            "checks_passed": 3
+          }
+        },
+        "WEB-PREVIEW-REVOKED-WITH-CONNECTION": {
+          "observations": {
+            "checks_passed": 3
+          }
+        },
+        "WEB-PREVIEW-CLOSE-KEEPS-TERMINALS": {
+          "observations": {
+            "checks_passed": 1
+          }
+        },
+        "WEB-PREVIEW-RESTORES-DISCONNECTED": {
+          "observations": {
+            "checks_passed": 2
+          }
+        }
+      }
     }
   },
   "suites": {
@@ -1498,7 +1634,8 @@
       "recovery",
       "history",
       "agent",
-      "local-image-hover"
+      "local-image-hover",
+      "idle"
     ],
     "full": [
       "inventory",
@@ -1518,7 +1655,8 @@
       "recovery",
       "history",
       "agent",
-      "local-image-hover"
+      "local-image-hover",
+      "idle"
     ],
     "native-paste": [
       "native-paste",
@@ -1531,6 +1669,12 @@
       "focus",
       "history",
       "local-image-hover"
+    ],
+    "resources": [
+      "idle"
+    ],
+    "web-preview": [
+      "web-preview"
     ]
   },
   "behaviors": [
@@ -1716,7 +1860,12 @@
       ],
       "status": "partial",
       "limitations": "The paste check covers headless behavior. Native PNG and explicit paste have dedicated child contracts. Older outer terminals retain the legacy Screen buffer fallback. Additional PRIMARY and RDP interoperability cases still need individually named gates. The named cross-SSH case verifies a nested unmodified drag, an independent desktop PRIMARY read, and a native middle-click into a different strictly authenticated direct SSH endpoint. Local and direct SSH shell cases also verify unmodified selection of ordinary ls output. Native middle-click also moves exact PRIMARY between an independent desktop entry and RUWAC in both directions. Named native transfers also cover local to local, local to direct SSH, direct SSH to local, direct SSH to RUWAC nested on a different authenticated endpoint, and between two nested RUWAC sessions backed by independent authenticated endpoints and engines. Those checks require byte-exact desktop PRIMARY and PTY delivery, unchanged source output, and zero input to inactive receivers. Additional remote combinations and external-host observations remain separate. Physical three-finger tap remains owner acceptance. Mouse-reporting application selection and delayed copy use a generated PTY producer and native compositor events. The named OSC 52 cases cover a generated application in local nested RUWAC with a native user click and an independent Wayland reader.",
-      "related_features": ["RW-016", "RW-017", "RW-018", "RW-019"],
+      "related_features": [
+        "RW-016",
+        "RW-017",
+        "RW-018",
+        "RW-019"
+      ],
       "name": "Clipboard selection and transfer ownership",
       "components": [
         "ruwac/desktop/src/clipboard.rs",
@@ -1878,21 +2027,30 @@
       "platforms": [
         "Fedora desktop"
       ],
-      "checks": [],
+      "checks": [
+        "web-preview"
+      ],
       "references": [
         "ruwac/tests/integration/web_preview.py",
         "ruwac/tests/integration/web_ssh_preview.py",
         "ruwac/tests/integration/web_remote_tls.py"
       ],
-      "status": "separate-gate",
-      "limitations": "Existing owned-display and loopback fixtures.",
+      "status": "fixture",
+      "limitations": "Two generated SSH identities on one host with a test-only port translation. No separate machine or physical input.",
       "name": "SSH Web Preview",
       "components": [
         "ruwac/desktop/src/web_route.rs",
         "ruwac/desktop/src/ssh_transport.rs"
       ],
       "failure_behavior": "Restrict preview to the authenticated loopback route and revoke it when the owning connection changes.",
-      "historical_evidence": "v0.6.12 public acceptance records 16 Web Preview checks. v0.6.14 passed web-preview."
+      "historical_evidence": "v0.6.12 public acceptance records 16 Web Preview checks. v0.6.14 passed web-preview.",
+      "required_testcases": [
+        "WEB-PREVIEW-USES-ORIGINAL-SSH-MACHINE",
+        "WEB-PREVIEW-REFUSES-OTHER-ORIGINS",
+        "WEB-PREVIEW-REVOKED-WITH-CONNECTION",
+        "WEB-PREVIEW-CLOSE-KEEPS-TERMINALS",
+        "WEB-PREVIEW-RESTORES-DISCONNECTED"
+      ]
     },
     {
       "id": "RW-011",
@@ -1954,7 +2112,14 @@
         "ruwac/crates/ruwac-cli/src/main.rs"
       ],
       "failure_behavior": "Retain read-only checks and preview restart impacts. Keep existing engines alive through normal package updates.",
-      "historical_evidence": "v0.6.14 passed package-installation-rollback and signed RPM publication on Fedora 43, 44, 45 and Rawhide x86_64. The Fedora 45 update preserved the older live engine."
+      "historical_evidence": "v0.6.14 passed package-installation-rollback and signed RPM publication on Fedora 43, 44, 45 and Rawhide x86_64. The Fedora 45 update preserved the older live engine.",
+      "required_testcases": [
+        "UPDATE-ONLY-RUWAC-PACKAGES",
+        "UPDATE-FAILURE-KEEPS-INSTALLED-VERSION",
+        "UPDATE-NEVER-TOUCHES-RUNNING-ENGINES",
+        "UPDATE-DEFERS-TO-SYSTEM-UPDATE",
+        "UPDATE-KEEPS-DESKTOP-MATCHED"
+      ]
     },
     {
       "id": "RW-013",
@@ -1977,7 +2142,13 @@
         "ruwac/crates/ruwac-cli/src/main.rs"
       ],
       "failure_behavior": "Refuse unverified updates and retain the prior installation if preparation fails.",
-      "historical_evidence": "The v0.6.13 public record verifies portable packages on Debian 12 and 13 and Ubuntu 22.04 and 24.04 userspaces, including a session-preserving upgrade."
+      "historical_evidence": "The v0.6.13 public record verifies portable packages on Debian 12 and 13 and Ubuntu 22.04 and 24.04 userspaces, including a session-preserving upgrade.",
+      "required_testcases": [
+        "PORTABLE-PACKAGES-REPRODUCIBLE",
+        "PORTABLE-UNSAFE-CONTENT-REFUSED",
+        "PORTABLE-PUBLISHED-FILES-PRESERVED",
+        "PORTABLE-IDENTITY-VERIFIED"
+      ]
     },
     {
       "id": "RW-014",
@@ -2018,21 +2189,30 @@
         "Linux engine",
         "Fedora desktop"
       ],
-      "checks": [],
+      "checks": [
+        "idle"
+      ],
       "references": [
+        "ruwac/tests/integration/idle_resources.py",
         "ruwac/tests/benchmarks/startup.py",
         "ruwac/tests/benchmarks/typing_latency.py",
         "spec/RUWAC_TYPING_LATENCY_2026-11-04.md"
       ],
-      "status": "separate-gate",
-      "limitations": "Host-specific comparative checks. No synthetic or physical guarantee.",
+      "status": "partial",
+      "limitations": "The idle engine is bounded on every change. Startup and typing latency remain host-specific comparative release checks.",
       "name": "Bounded idle resources and latency",
       "components": [
         "ruwac/desktop/src/worker.rs",
         "ruwac/crates/ruwac-core/src/lib.rs"
       ],
       "failure_behavior": "Require matched workloads and environments before interpreting changes in performance.",
-      "historical_evidence": "v0.6.13 public acceptance records one hour over OpenSSH with twenty windows, 484 verified inputs and 120 forced drops. v0.6.14 passed the gated idle-resources workload."
+      "historical_evidence": "v0.6.13 public acceptance records one hour over OpenSSH with twenty windows, 484 verified inputs and 120 forced drops. v0.6.14 passed the gated idle-resources workload.",
+      "required_testcases": [
+        "IDLE-HISTORY-SAVED-ONCE",
+        "IDLE-ENGINE-STOPS-WRITING",
+        "IDLE-ENGINE-CPU-BOUNDED",
+        "IDLE-ENGINE-MEMORY-BOUNDED"
+      ]
     },
     {
       "id": "RW-016",
